@@ -149,6 +149,7 @@ pub(super) fn rim_sample(r:Rect,radius:f32,inset:f32,b:behavior::Behavior,phase:
         let length=2.*(w+h-4.*a)+std::f32::consts::TAU*a;
         assert!(length>0. && (0.0..=1.0).contains(&phase));
         let landmark=match b.border{
+            6=>format!("{:.6}",(-phase).rem_euclid(1.)),
             8|9=>format!("{:.6}",phase.rem_euclid(1.)),
             10=>format!("{:.6}",(phase/2.+0.125).rem_euclid(1.)),
             _=>String::new(),

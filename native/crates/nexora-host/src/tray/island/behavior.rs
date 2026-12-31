@@ -153,6 +153,7 @@ impl Behavior {
     /// For explicit Album Colors only: genuine current artwork-derived tint.
     /// No snapshot or media provider is opened by the decorative renderer.
     pub fn color_context(self, at: f32, phase: f32, album:Option<u32>) -> (u32, u32) {
+        if self.border==0{return (0,0);}
         let album_palette=album.map(|t|{
             let tint=t&0xffffff;
             let mix=|a:u32,b:u32,percent:u32|[16,8,0].into_iter().fold(0u32,|out,shift|{
@@ -167,6 +168,11 @@ impl Behavior {
             3 => &[0x3968da,0x4fbeff,0x35ddc8],
             4 => &[0xf954ff,0x4067ff,0x35ffc4],
             5 => &[0xfe4c5b,0xf6b740,0x77e657,0x42dada,0x557bff,0xd254f0],
+            6 => &[0x9b70fb,0x594bc3,0x7dc8fa,0xcdc8ff,0x8062df],
+            7 => &[0xb6a1ff],
+            8 => &[0x9180ef,0x7fdfff,0xc7efff],
+            9 => &[0xa786ff,0x6ca9f4,0x86e9dc,0xd6bdff],
+            10 => &[0x6250d9,0x7ca7fa,0xe3bfff],
             11 => &[0xff7245,0xffc761,0xffedab,0xf57951],
             12 => &[0x62cbff,0xd3f8ff,0x62f1e8,0x6597fc],
             13 => &[0x9a81f7],
@@ -182,15 +188,31 @@ impl Behavior {
             let x=((a>>s)&255) as f32; let y=((b>>s)&255) as f32;
             acc | (((x + (y-x)*f).round() as u32)<<s)
         });
+        let relative=(at-phase).rem_euclid(1.);
+        let mix_color=|x:u32,y:u32,k:f32|[16,8,0].into_iter().fold(0u32,|out,shift|{
+            let a=((x>>shift)&255)as f32;let b=((y>>shift)&255)as f32;
+            out|(((a+(b-a)*k).round()as u32)<<shift)
+        });
+        // One cool head or two complementary heads with a continuous
+        // hue interpolation around the circle. No independent phase.
+        let head=if self.border==8||self.border==9{
+            let d=(relative*if self.border==9{2.}else{1.}).rem_euclid(1.);
+            let tail=if self.border==9{0.34}else{0.42};
+            Some(if d<tail{(1.-d/tail).powi(2)}else if d>0.94{((d-0.94)/0.06).powi(2)}else{0.})
+        }else{None};
+        let rgb=if let Some(head)=head{
+            let peak=if self.border==8{0xc8f2ff}else{
+                mix_color(0xeed0ff,0x87e9f0,0.5+0.5*(relative*std::f32::consts::TAU).cos())
+            };
+            mix_color(0x7964c8,peak,0.32+0.68*head)
+        }else{rgb};
         let level = match self.border {
-            7 => 0.35 + 0.65 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos()),
-            10 => 0.65+0.35*((2.*at-phase)*std::f32::consts::TAU).sin(),
-            8 | 9 => {
-                let d = ((at - phase)*if self.border==9{2.}else{1.}).rem_euclid(1.);
-                // Long trailing tail, short rounded leading edge, continuous across wrap.
-                let head = if d < 0.26 { (1. - d / 0.26).powi(2) } else if d > 0.94 { ((d - 0.94) / 0.06).powi(2) } else { 0. };
-                0.20 + 0.80 * head
-            }
+            // Signature: a gentle ribbon-shaped moving glint, not constant
+            // multicolor line. Breathing is deliberately spatially uniform.
+            6 => 0.40+0.60*(0.5+0.5*((at+phase)*std::f32::consts::TAU).cos()).powi(3),
+            7 => 0.22+0.78*(0.5-0.5*(phase*std::f32::consts::TAU).cos()),
+            10=>0.36+0.64*((2.*at-phase)*std::f32::consts::TAU).sin().mul_add(0.5,0.5).powf(1.25),
+            8|9=>0.16+0.84*head.unwrap_or(0.),
             _ => 1.,
         };
         (rgb, (self.brightness as f32 * 255. / 100. * level).round() as u32)
@@ -255,6 +277,22 @@ mod tests {
         }
         let paused=clock.advance(time+Duration::from_secs(30),100,false,1.,false);
         assert_eq!(paused,prev);
+    }
+    #[test]
+    fn named_lighting_signatures_remain_distinct_and_honest(){
+        let style=|mode|Behavior{border:mode,brightness:100,..Default::default()};
+        for t in [0.,0.25,0.5,0.75]{
+            assert_eq!(style(0).color(0.4,t),(0,0));
+            assert_eq!(style(13).color(0.4,t),style(13).color(0.,0.));
+            assert_eq!(style(7).color(0.8,t),style(7).color(0.,t));
+            let comet=style(8);let double=style(9);
+            assert!(comet.color(t,t).1>comet.color((t+0.5)%1.,t).1);
+            assert!(double.color(t,t).1.abs_diff(double.color((t+0.5)%1.,t).1)<=1);
+            assert_ne!(double.color(t,t).0,double.color((t+0.5)%1.,t).0);
+            assert_ne!(comet.color(t,t).0,comet.color((t+0.5)%1.,t).0);
+        }
+        assert_ne!(style(6).color(0.,0.5),style(7).color(0.,0.5));
+        assert_ne!(style(14).color_context(0.,0.,Some(0xcf5c82)),style(14).color_context(0.,0.,None));
     }
     #[test]
     fn every_existing_contour_uses_a_bounded_cyclic_palette() {

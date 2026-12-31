@@ -394,6 +394,7 @@ fn icon_paths(icon: Icon) -> &'static [&'static [(f32, f32)]] {
               (13.2, 16.8), (12.0, 21.0), (10.8, 16.8), (9.2, 14.8), (7.2, 13.2), (3.0, 12.0), (7.2, 10.8),
               (9.2, 9.2), (10.8, 7.2), (12.0, 3.0)],
         ],
+        Icon::Forward => &[&[(9.5,5.0),(16.5,12.0),(9.5,19.0)]],
         Icon::Back => &[
             &[(14.5, 5.0), (7.5, 12.0), (14.5, 19.0)],
         ],
@@ -521,13 +522,78 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
     unsafe { DeleteObject(pen) };
 }
 
+/// Type catalogue miniatures, never a live widget frame. The only numeric
+/// values are the same local time/date already available to the catalogue.
+/// A metric has empty axes (no fake curve), a note has no private text.
+fn widget_miniature(dc:Raw,glyph:Icon,r:Rect,time:[u16;8],ink:u32)->bool{
+    let side=(r.r-r.l).min(r.b-r.t);
+    if side<20{return false;}
+    let f=|x:f32,y:f32|glass::PointF{
+        x:r.l as f32+x*side as f32/24.,y:r.t as f32+y*side as f32/24.
+    };
+    let stroke=(side as f32/16.).clamp(1.,2.);
+    let path=|pts:&[(f32,f32)]|pts.iter().map(|&(x,y)|f(x,y)).collect::<Vec<_>>();
+    match glyph{
+        Icon::Clock=>{
+            let circle=(0..=16).map(|i|{
+                let a=i as f32*std::f32::consts::TAU/16.;
+                f(12.+8.8*a.sin(),12.-8.8*a.cos())
+            }).collect::<Vec<_>>();
+            let hand=|fraction:f32,reach:f32|{
+                let a=fraction*std::f32::consts::TAU;
+                vec![f(12.,12.),f(12.+reach*a.sin(),12.-reach*a.cos())]
+            };
+            let hour=(time[4]%12)as f32/12.+time[5]as f32/720.;
+            glass::lines(dc,&[circle,hand(hour,4.6),hand(time[5]as f32/60.,6.6)],stroke,ink)
+        }
+        Icon::Calendar=>{
+            let ok=glass::lines(dc,&[
+                path(&[(3.,5.),(21.,5.),(21.,21.),(3.,21.),(3.,5.)]),
+                path(&[(3.,9.),(21.,9.)]),path(&[(8.,3.),(8.,6.)]),path(&[(16.,3.),(16.,6.)])
+            ],stroke,ink);
+            if ok{
+                let area=scene::rect(r.l+3,r.t+(side*9/24),r.r-3,r.b-1);
+                label_center(dc,&format!("{}",time[3]),area,(side*10/24).max(8),600,ink);
+            }
+            ok
+        }
+        Icon::Chip=>{
+            glass::lines(dc,&[
+                path(&[(4.,4.),(4.,20.),(21.,20.)]),
+                path(&[(3.,8.),(5.,8.)]),path(&[(3.,14.),(5.,14.)]),
+                path(&[(10.,19.),(10.,21.)]),path(&[(16.,19.),(16.,21.)]),
+                path(&[(10.,12.),(15.,12.)])
+            ],stroke,ink)
+        }
+        Icon::Gpu=>{
+            // Two unfilled capacity tracks: the catalogue illustrates form,
+            // not observed utilization or a fictitious load history.
+            glass::lines(dc,&[
+                path(&[(3.,6.),(21.,6.),(21.,11.),(3.,11.),(3.,6.)]),
+                path(&[(3.,14.),(21.,14.),(21.,19.),(3.,19.),(3.,14.)])
+            ],stroke,ink)
+        }
+        Icon::Note|Icon::Check=>{
+            let note=path(&[(5.,3.),(19.,3.),(19.,21.),(5.,21.),(5.,3.)]);
+            if glyph==Icon::Check{
+                glass::lines(dc,&[note,path(&[(7.,8.),(8.5,9.5),(11.,6.5)]),
+                    path(&[(13.,8.),(17.,8.)]),path(&[(7.,14.),(10.,14.)]),path(&[(13.,14.),(17.,14.)])],stroke,ink)
+            }else{
+                glass::lines(dc,&[note,path(&[(8.,8.),(16.,8.)]),
+                    path(&[(8.,12.),(16.,12.)]),path(&[(8.,16.),(13.,16.)])],stroke,ink)
+            }
+        }
+        _=>false,
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn strict_icon_optical_grid() {
     let icons = [Icon::Home, Icon::Clock, Icon::Pc, Icon::Power, Icon::Sound,
         Icon::Options, Icon::Aurora, Icon::Back, Icon::Refresh, Icon::Widgets,
         Icon::Calendar, Icon::Note, Icon::Check, Icon::Network, Icon::Bluetooth,
-        Icon::Muted,Icon::Chip,Icon::Gpu,Icon::Uptime,
+        Icon::Muted,Icon::Chip,Icon::Gpu,Icon::Uptime,Icon::Forward,
         Icon::Shield, Icon::Moon, Icon::Photo, Icon::Disk, Icon::Sun, Icon::Cloud,
         #[cfg(feature = "gsmtc-media")] Icon::Music];
     for icon in icons {
@@ -705,6 +771,13 @@ fn page_gate(d:&Data,g:super::liquid::FrameGeometry)->super::morph_text::Gate{
     let target=d.shape(g.target,1.).area;let shape=d.shape(g.panel,g.progress);
     let w=target.r-target.l;
     super::morph_text::Gate{shape,offset:(shape.area.r-w).max(0),ramp:d.dip(12)}
+}
+// The decorative plate owns its whole fitted rectangle, not just whichever
+// top edge happens to be in the expanding shell. Unlike the plate, the
+// semantic metadata and transport retain their independent admission gates.
+#[cfg(feature="gsmtc-media")]
+fn music_player_plate_ready(d:&Data,g:super::liquid::FrameGeometry,player:Rect)->bool{
+    !g.morph || page_gate(d,g).opacity(player)>0
 }
 #[cfg(feature="gsmtc-media")]
 fn music_info_bounds(d:&Data,g:super::liquid::FrameGeometry)->Rect{
@@ -977,7 +1050,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     fill(dc, area, if hc || d.flat.get() { ground } else { outer });
     let pill=scene::pill(w,scene::COMPACT_W.min((w-80).max(1)));
     let page = d.page.get();
-    let (curve, now) = (d.curve.get(), Instant::now());
+    let now=Instant::now();
     let transforming=d.frame.get().is_some_and(|g|g.morph);
     // Moving surface keeps one exact silhouette, header and optional contour. Before
     // content reveal, avoid constructing a full GDI+ material that will be discarded.
@@ -1003,15 +1076,24 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             _=>(0x636ba7,0x457dba),
         };
         let (primary,secondary)=if l.preset==1{(0x566c9a,0x477ea5)}else{(primary,secondary)};
+        let b=d.behavior.get();
+        let (primary,secondary)=if b.enabled(true)&&!l.energy{
+            #[cfg(feature="gsmtc-media")]
+            let album=if b.border==14{track_art(d).map(|a|a.tint)}else{None};
+            #[cfg(not(feature="gsmtc-media"))] let album=None;
+            let a=b.color_context(0.12,0.,album).0;
+            let z=b.color_context(0.6,0.,album).0;
+            (blend(primary,a,28),blend(secondary,z,18))
+        }else{(primary,secondary)};
         let t=d.ambient_phase(now)*std::f32::consts::TAU;
         let drift=(t.sin()*25.) as i32;let drift2=((t*2.).cos()*17.) as i32;
         // Broad, feathered pools leave a genuinely neutral dark field between them.
         // Privacy is deliberately quieter: the orange source indicator is the focal point.
         let quiet=match page{
-            #[cfg(feature="gsmtc-media")] Page::Privacy=>0.65,
-            #[cfg(test)] Page::PrivacyFixture=>0.65,
-            Page::Clipboard=>0.65,
-            _=>1.,
+            #[cfg(feature="gsmtc-media")] Page::Privacy=>0.55,
+            #[cfg(test)] Page::PrivacyFixture=>0.55,
+            Page::Clipboard=>0.55,
+            _=>1.12,
         };
         let a=(quiet*l.ambient as f32*(1.04+0.14*t.sin())).round()as u32;
         let b=(quiet*l.ambient as f32*(0.70+0.12*(t*2.).cos())).round()as u32;
@@ -1027,8 +1109,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 glass::ambient(dc,local,theme(primary,8),(quiet*level*l.cursor as f32*0.70).min(42.)as u32);
             }
         }
-        let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
-        glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
+        let crown=0.27;
+        glass::reflection(dc,rect(0,0,w,h),dp(1).max(1)as f32,crown,blend(accent,ink,52));
     }
     if draw_contour { draw_border(dc, area, d, now); }
     // The large page's rails and labels must never creep out from underneath
@@ -1177,8 +1259,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             // Still picture: no voice capture, generated speech or activity implied.
             if hc{wash(rect(16,108,w-16,if small{323}else{384}),20,card,panel);}
             if !hc && look.theme != 4 {
-                glass::ambient(dc,rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323)),theme(0xbd8aff,8),135);
-                glass::ambient(dc,rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380)),theme(0x6aafff,8),75);
+                glass::ambient(dc,rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323)),theme(0xbd8aff,8),155);
+                glass::ambient(dc,rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380)),theme(0x6aafff,8),96);
             }
             if !hc && small {
                 let halo = size / 2 + 5;
@@ -1222,6 +1304,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let action=scene::aurora_action(w);
                 let left=action.l;let right=action.r;
                 page_entry_accent(rect(left,129,right,260),theme(0xbd8aff,8),active&&rendered);
+                txt("ЛОКАЛЬНЫЙ ПОМОЩНИК",left,116,right,137,11,600,low);
                 txt("Аврора",left,137,right,178,34,650,ink);
                 txt("Локальный диалог через Studio",left,185,right,213,17,500,ink);
                 txt(status,left,222,right,253,13,500,low);
@@ -1310,7 +1393,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             // Only already displayed local date/time is dynamic; never read private
             // note/photo/task data or sample system metrics on this page.
             if !small{
-                txt("Каталог видов, не список включённых виджетов",20,132,w-18,154,12,400,low);
+                txt("Каталог видов · схематичные миниатюры",20,132,w-18,154,12,400,low);
                 let rows=scene::widget_cards(w);
                 for (i,title) in ["Время и планы","Компьютер","Другие виды"].into_iter().enumerate(){
                     let r=rows[i*4];
@@ -1319,10 +1402,20 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 }
                 for (r,(glyph,title,detail)) in rows.into_iter().zip(scene::widget_list(&clock,&date)){
                     let group=scene::widget_list_row(d.fit_y(r.t),d.fit_y(r.b));
-                    let band=scene::rect(dp(r.l+4),dp(group.icon_top),dp(r.r-4),dp(group.detail_bottom));
+                    // Include the entire thumbnail AND both caption bands
+                    // in the same reveal box, not just the old glyph extents.
+                    let band=scene::rect(dp(r.l+2),dp((group.icon_top-2).min(group.title_top)),dp(r.r-4),
+                        dp((group.icon_top+group.icon_size+2).max(group.detail_bottom)));
                     let gate=super::morph_text::group(dc,band);
                     if !gate.visible{continue;}
-                    stroke_icon(dc,glyph,dp(r.l+4),dp(group.icon_top),dp(group.icon_size),blend(ink,low,28));
+                    let glyph_bounds=scene::rect(dp(r.l+2),dp(group.icon_top-2),dp(r.l+group.icon_size+6),dp(group.icon_top+group.icon_size+2));
+                    if !hc{wash(glyph_bounds,7,blend(card,ink,5),panel);}
+                    let glyph_ink=blend(ink,low,28);
+                    let x=dp(r.l+4);let y=dp(group.icon_top);let size=dp(group.icon_size);
+                    let mini=scene::rect(x,y,x+size,y+size);
+                    if hc||!widget_miniature(dc,glyph,mini,time,glyph_ink){
+                        stroke_icon(dc,glyph,x,y,size,glyph_ink);
+                    }
                     label(dc,title,scene::rect(dp(r.l+34),dp(group.title_top),dp(r.r-4),dp(group.title_bottom)),dp(group.title_size),600,ink);
                     label(dc,detail,scene::rect(dp(r.l+34),dp(group.title_bottom),dp(r.r-4),dp(group.detail_bottom)),dp(group.detail_size),400,low);
                 }
@@ -1427,7 +1520,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let surface=rect(16,122,w-16,278);
                 if hc{wash(surface,17,card,panel);}
                 page_entry_accent(surface,theme(0x25b5d6,8),cpu_value.is_some()||used.is_some());
-                rounded(dc,rect(w/2,134,w/2+1,232),dp(1),blend(edge,panel,48));
+                rounded(dc,rect(w/2,142,w/2+1,224),dp(1),blend(edge,panel,26));
                 for (r,(name,value,fraction,color)) in scene::pc_metric_fields(w).into_iter().zip([
                     ("CPU",cpu,cpu_value,0x25b5d6),("RAM",ram,used,0x9d87ff)
                 ]){
@@ -1439,12 +1532,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let history=d.load_history.borrow().series(name=="RAM");
                         let points:Vec<_>=history.iter().rev().take_while(|v|v.is_some()).copied().flatten().collect();
                         if points.len()>=2{
-                            let top=195;let bottom=231;
+                            let top=189;let bottom=218;
                             let line:Vec<_>=points.iter().rev().enumerate().map(|(i,value)|
                                 at(l+(right-l)*i as i32/(points.len()-1)as i32,bottom-(bottom-top)*(*value as i32)/1000)).collect();
                             let mut under=line.clone();under.push(at(right,bottom));under.push(at(l,bottom));
                             let _=glass::polygon(dc,&under,blend(panel,metric,8));
                             let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
+                            txt(&format!("Замеров: {}",points.len()),l,220,right,238,11,400,low);
                         }else{txt("Первое измерение",l,197,right,228,12,400,low);}
                     }else{txt("Нет измерения",r.l,195,r.r,231,12,400,low);}
                 }
@@ -1614,7 +1708,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         if pos>l{rounded(dc,rect(l,rail_y,pos,rail_y+6),dp(6),metric_ink(color));}
                     }
                 }
-                txt("Быстрые настройки",24,318,w-24,336,12,600,low);
+                txt("Быстрые настройки",24,318,w/2,336,12,600,ink);
+                label_right(dc,"Открывают настройки",rect(w/2,318,w-24,336),dp(11),400,low);
             } else {
                 let [clock,cpu,ram,strip]=scene::home_cards(w);
                 let small=scene::narrow(w);
@@ -1954,7 +2049,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if layout!=MediaLayout::LyricsOnly {
                 let player=rect(a.l,a.t,a.r,a.b);
                 let solo=scene::media_wide_solo(w,layout);
-                if !solo || hc{wash(player,18,card,panel);}
+                let plate_ready=d.frame.get().is_none_or(|g|music_player_plate_ready(d,g,player));
+                if plate_ready && (!solo || hc){wash(player,18,card,panel);}
                 let cover=scene::media_cover(w,layout);
                 let info=scene::media_info(w,layout);
                 let (l,top)=(cover.l,cover.t);
@@ -1962,21 +2058,25 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let art_image=(!hc).then(||track_art(d)).flatten();
                 let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
                 let player_accent=blend(accent,art_accent,44);
-                if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,(a.l+255).min(a.r-8),a.t+142),art_accent,70);
-                    glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
-                if !solo{primary_crown(player,18,player_accent);}
-                if solo{page_entry_accent(player,player_accent,art_image.is_some());}
+                if plate_ready {
+                    // Both album-light pools are confined to that same complete plate.
+                    if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,(a.l+255).min(a.r-8),a.t+142),art_accent,70);
+                        glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
+                    if !solo{primary_crown(player,18,player_accent);}
+                    if solo{page_entry_accent(player,player_accent,art_image.is_some());}
+                }
                 // Only the actual layered moving-page pass has a later shared
                 // cover/header draw. Avoid a stationary second plate there;
                 // keep the complete resting fallback in all other paint paths.
                 let travelling=!draw_contour&&super::morph_text::active(dc)
                     &&d.frame.get().and_then(|g|travelling_cover(d,g)).is_some();
                 if !travelling{
-                    wash(art,13,if art_image.is_some(){blend(tile,art_accent,35)}else{blend(tile,ink,4)},panel);
+                    wash(art,18,if art_image.is_some(){blend(tile,art_accent,26)}else{blend(tile,theme(0x9c7fdc,8),24)},panel);
                     let sz=dp(cover.r-cover.l-2).min(dp(d.fit_y(cover.b-1)-d.fit_y(top+1))).max(1);
                     if !art_image.is_some_and(|a|a.draw(dc,dp(l+1),dp(d.fit_y(top+1)),sz)){
                         if solo{
-                            let glyph=dp(54).min(sz);
+                            if !hc&&look.theme!=4{glass::ambient(dc,rect(cover.l+8,cover.t+10,cover.r-8,cover.b-8),accent,42);}
+                            let glyph=dp(58).min(sz);
                             stroke_icon(dc,Icon::Music,dp(l+1)+(sz-glyph)/2,dp(d.fit_y(top+1))+(sz-glyph)/2,glyph,low);
                         }else{icon(Icon::Music,l+(cover.r-cover.l-36)/2,top+(cover.b-cover.t-36)/2,36,low);}
                     }
@@ -1989,7 +2089,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let info_box=rect(info.l-2,info.t-2,info.r+2,source_bottom+2);
                 let group=super::morph_text::group(dc,info_box);
                 if group.visible && d.frame.get().filter(|g|g.morph).is_none_or(|g|music_info_ready(d,g)){
-                    txt(title,info.l,info.t,info.r,title_bottom,if solo{24}else{20},650,ink);
+                    txt(title,info.l,info.t,info.r,title_bottom,if solo{26}else{20},650,ink);
                     txt(if !d.media_enabled.get()||v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info.l,artist_top,info.r,artist_bottom,if solo{16}else{14},500,low);
                     txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info.l,album_top,info.r,album_bottom,if solo{15}else{13},400,low);
                     txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info.l,source_top,info.r,source_bottom,if solo{14}else{13},400,low);
@@ -2046,7 +2146,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         symbol(act,(logical.l+logical.r)/2,(logical.t+logical.b)/2,if main{11}else{9},glyph);
                     }
                     let (left,right)=if solo{(info.l,info.r)}else{(a.l+16,a.r-12)};
-                    txt(if v.result.is_empty(){v.state}else{v.result},left,if solo{360}else{359},right,375,12,500,low);
+                    txt(if v.result.is_empty(){v.state}else{v.result},left,if solo{360}else{359},right,375,12,600,ink);
                     let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
                     txt(mode,left,375,right,389,11,400,low);
                 }else{
@@ -2167,6 +2267,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let area=rect(r.l,r.t,r.r,r.b);
             if hot {
                 box_(area,12,blend(card,ink,8),blend(edge,ink,16));
+                if w>=620{icon(Icon::Forward,r.r-16,r.t+5,12,low);}
             } else if w<620 {
                 wash(area,12,tile,panel);
             }
@@ -2263,9 +2364,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if let Some(ic) = b.icon {
                 stroke_icon(dc, ic, dp(x), dp(y), dp(size), low);
             }
-            let left = x + size + 8;
-            txt(&b.text, left, r.t + 8, r.r - 8, r.t + 36, 16, 600, ink);
-            txt(&detail,left,r.t+36,r.r-8,r.b-7,12,400,low);
+            let left=x+size+8;
+            let right=if w>=550{r.r-34}else{r.r-8};
+            if w>=550{icon(Icon::Forward,r.r-24,(r.t+r.b)/2-8,16,low);}
+            txt(&b.text,left,r.t+8,right,r.t+36,16,600,ink);
+            txt(&detail,left,r.t+36,right,r.b-7,12,400,low);
             continue;
         }
         let stack = quick;
@@ -2316,7 +2419,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 if quick { low } else { fore },
             );
         } else if wide > 24 && !b.text.is_empty() {
-            if b.icon.is_none() {
+            if page==Page::Tools && b.target==Target::Tab(Page::Clipboard) && w>=550{
+                txt(&b.text,l,r.t,r.r-30,r.b,13,500,fore);
+                icon(Icon::Forward,r.r-24,(r.t+r.b)/2-8,16,low);
+            }else if b.icon.is_none() {
                 label_center(dc, &b.text, rect(l, r.t, r.r - 7, r.b), dp(13), 600, fore);
             } else {
                 txt(&b.text, l, r.t, r.r - 4, r.b, 13, 500, fore);
@@ -2478,6 +2584,16 @@ fn assert_intermediate_geometry(d:&Data){
             let target=scene::rect(0,0,width,Page::Music.size().1);
             let row=scene::compact_layout_sized(width.max(scene::COMPACT_ENVELOPE_W),145,190);
             let mut seen=0;
+            let box_=scene::media_player(width,layout);
+            let plate=scene::rect(d.dip(box_.l),d.dip(d.fit_y(box_.t)),d.dip(box_.r),d.dip(d.fit_y(box_.b)));
+            for source in 0..3{
+                for p in [0.,0.522,0.627,0.75]{
+                    let g=FrameGeometry::new(row,source,target,p,true);
+                    assert!(!music_player_plate_ready(d,g,plate),"partially exposed player plate {layout:?} {width} DIP p={p}");
+                }
+                assert!(music_player_plate_ready(d,FrameGeometry::new(row,source,target,1.,true),plate));
+                assert!(music_player_plate_ready(d,FrameGeometry::new(row,source,target,1.,false),plate));
+            }
             for (from,to) in [(0i32,200i32),(200,0),(0,50),(50,16),(16,150),(150,0)]{
                 for n in 0..=(to-from).abs(){
                     let step=if to>=from{from+n}else{from-n};

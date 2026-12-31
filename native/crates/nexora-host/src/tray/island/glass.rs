@@ -252,8 +252,9 @@ fn panel_fill(r:Rect,radius:f32,color:u32,line:u32,px:f32)->Option<Brush>{
         (mix(edge, 0xffff_ffff, 68), 0xff080a12)
     };
     if tall && !light && (18. * px..=24. * px).contains(&radius) {
-        // No broad grey wash: a dark ink foundation with a restrained tinted crown.
-        diagonal(r, mix(body, edge, 13), mix(body, shade, 23))
+        // A smoky neutral core, a visibly lit upper-left crown and a deep
+        // graphite foot. Same gradient is used on the moving owned surface.
+        diagonal(r, mix(body, edge, 20), mix(body, shade, 29))
     } else {
         gradient(r, mix(body, shine, top), mix(body, shade, foot))
     }
@@ -576,13 +577,19 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
     if points.len()<2 {return;}
     // Widen the soft spill within the existing rounded mask; do not create a
     // second window or make the transparent click-through gap visible.
-    let inner_points=if p>0. && inner!=0 {contour_points(r,radius,inset+3.*p*px)}else{Vec::new()};
+    let inner_inset=inset+5.*p*px;
+    let inner_points=if p>0.&&(inner!=0||behavior.glow!=0){
+        contour_points(r,radius,inner_inset)
+    }else{Vec::new()};
     #[cfg(all(test,feature="gsmtc-media"))]
     super::liquid_qa::rim_sample(r,radius,inset,behavior,phase,p,album);
-    let layers=[(&points,inset,width+8.*p*px,p*behavior.glow as f32/100.*0.13),
-        (&inner_points,inset+3.*p*px,width+5.*p*px,p*inner as f32/100.*0.14),
-        (&points,inset,width+(3.+p)*px,behavior.glow as f32/100.*(0.24+0.10*p)),
-        (&points,inset,width,1.)];
+    // Keep approved compact optics and extend only the growing body. The
+    // broad 14-DIP maximum spill sits INSIDE the existing rounded clip and
+    // bounded border cache band; translucent falloff, sharp independent core.
+    let layers=[(&inner_points,inner_inset,width+14.*p*px,p*behavior.glow as f32/100.*0.30),
+        (&inner_points,inner_inset,width+8.*p*px,p*inner as f32/100.*0.26),
+        (&points,inset,width+(3.+3.*p)*px,behavior.glow as f32/100.*(0.24+0.23*p)),
+        (&points,inset,width+0.5*p*px,1.)];
     for (path,layer_inset,stroke,strength) in layers {
         if strength<=0.||path.len()<2{continue;}
         let mut pen=null_mut();
@@ -604,7 +611,8 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
         for edge in path.windows(2) {
             let at=((edge[0].1+edge[1].1)*0.5).rem_euclid(1.);
             let (rgb,opacity)=behavior.color_context(at,phase,album);
-            let color = ((opacity as f32*strength).round() as u32)<<24 | rgb;
+            let hue=if strength>=1.{mix(0xff00_0000|rgb,0xffff_ffff,(p*10.)as u32)&0x00ff_ffff}else{rgb};
+            let color = ((opacity as f32*strength).round() as u32)<<24 | hue;
             let segment=[edge[0].0,edge[1].0];
             unsafe {
                 if GdipSetPenColor(pen,color)==0 { GdipDrawLines(graphics.0,pen,segment.as_ptr(),2); }

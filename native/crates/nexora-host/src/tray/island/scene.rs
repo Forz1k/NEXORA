@@ -76,6 +76,7 @@ pub(super) enum Icon {
     Options,
     Aurora,
     Back,
+    Forward,
     Widgets,
     Chip,
     Gpu,
@@ -427,7 +428,7 @@ pub(super) fn widget_list_row(top:i32,bottom:i32)->WidgetListRow{
     let a=title_size+if h>=40{5}else{3};let b=detail_size+if h>=40{4}else{3};
     let title_top=middle-(a+b)/2;
     let title_bottom=title_top+a;
-    let icon_size=18.min(h-2).max(1);
+    let icon_size=22.min(h-4).max(1);
     WidgetListRow{icon_top:middle-icon_size/2,icon_size,title_top,title_bottom,
         detail_bottom:title_bottom+b,title_size,detail_size}
 }
