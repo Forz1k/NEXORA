@@ -225,7 +225,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -376,7 +376,7 @@ fn living_glass_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -512,8 +512,8 @@ fn premium_motion_phase_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
-    let full_cycle=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-5-motion-composition-final-art");
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
+    let full_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness"));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx314-premium-motion");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -611,10 +611,11 @@ fn premium_motion_phase_matrix(){
 #[test]
 #[ignore="explicit exact hosted V3.1.5 composition evidence"]
 fn motion_composition_grid(){
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
     use crate::island_media_center::MediaLayout;
     for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
-        ("GITHUB_REF","refs/heads/design/island-3-1-5-motion-composition-final-art"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
     let root=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx315-composition");
