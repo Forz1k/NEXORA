@@ -171,6 +171,7 @@ struct Meter {
     start: Instant,
     phase: &'static str,
     next: Instant,
+    bounded_intervals: bool,
     rows: Vec<(&'static str, &'static str, u128, Resources)>,
 }
 impl Meter {
@@ -198,11 +199,27 @@ impl Meter {
 
     fn end(&mut self) {
         self.sample("end");
+        if self.bounded_intervals {
+            self.phase = "";
+        }
         TRACE.with_borrow_mut(|slot| {
             if let Some(t) = slot {
                 t.phase = "";
             }
         });
+    }
+
+    fn periodic(&mut self, now: Instant) {
+        if now >= self.next {
+            // V317 measures explicit intervals only. There may be an unmeasured
+            // warmup/retarget between them; stay on the same bounded timer cadence
+            // but never stamp a post-end sample as the previous measured phase.
+            if self.bounded_intervals && self.phase.is_empty() {
+                self.next = now + SAMPLE_EVERY;
+            } else {
+                self.sample("periodic");
+            }
+        }
     }
 
     fn pump(&mut self, w: Raw, until: Instant, mut settled: impl FnMut() -> bool) {
@@ -218,9 +235,7 @@ impl Meter {
             }
             let now = Instant::now();
             assert!(now.duration_since(self.start) < RUN_CAP, "bounded workload");
-            if now >= self.next {
-                self.sample("periodic");
-            }
+            self.periodic(now);
             if now >= until || settled() {
                 break;
             }
@@ -235,6 +250,24 @@ impl Meter {
     fn dwell(&mut self, w: Raw, ms: u64) {
         self.pump(w, Instant::now() + Duration::from_millis(ms), || false);
     }
+}
+
+// Numeric sampling only; no HWND, real provider, sleep, or fixture environment needed.
+#[test]
+fn v317_meter_never_records_a_post_end_periodic_as_the_previous_phase() {
+    let now = Instant::now();
+    let mut meter = Meter { start: now, phase: "", next: now, bounded_intervals: true, rows: vec![] };
+    meter.begin("first");
+    meter.periodic(meter.next);
+    meter.end();
+    let due = meter.next;
+    meter.periodic(due);
+    assert_eq!(meter.next, due + SAMPLE_EVERY);
+    assert_eq!(meter.rows.len(), 3);
+    meter.begin("second");
+    meter.end();
+    assert_eq!(meter.rows.iter().map(|(phase, tag, _, _)| (*phase,*tag)).collect::<Vec<_>>(),
+        [("first","begin"),("first","periodic"),("first","end"),("second","begin"),("second","end")]);
 }
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -338,6 +371,7 @@ fn hosted_owned_performance() {
         start,
         phase: "",
         next: start,
+        bounded_intervals: scope317::active(),
         rows: Vec::with_capacity(512),
     };
     meter.begin("startup");

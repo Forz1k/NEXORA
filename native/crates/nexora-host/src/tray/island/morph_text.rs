@@ -11,6 +11,14 @@ pub(super) struct Gate {
     pub ramp: i32,
 }
 impl Gate {
+    /// Conservative pixel-space culling for a public route's specified paint
+    /// bounds. Two extra pixels preserve antialias/rounding at the actual rim;
+    /// a partly visible or ambiguous bound must still paint normally.
+    pub(super) fn may_touch(self,r:Rect)->bool {
+        let a=self.shape.area;
+        r.r>r.l && r.b>r.t && r.r+self.offset>a.l-2 && r.l+self.offset<a.r+2
+            && r.b>a.t-2 && r.t<a.b+2
+    }
     pub(super) fn opacity(self, r: Rect) -> u32 {
         if r.r <= r.l || r.b <= r.t { return 0; }
         let a=self.shape.area;
@@ -127,6 +135,20 @@ pub(super) fn after(dc:Raw,before:Before){
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn coarse_public_cull_never_skips_an_admitted_ink_rect(){
+        let rect=super::super::scene::rect;
+        for offset in [0,12,60,130]{
+            let gate=Gate{shape:Shape{area:rect(40,0,240,90),radius:20.},offset,ramp:12};
+            for x in (-200..280).step_by(9){for y in (-40..140).step_by(7){
+                let a=rect(x,y,x+17,y+14);
+                if !gate.may_touch(a){
+                    assert_eq!(gate.opacity(a),0);
+                    // No contained pixel can survive even the actual curved mask.
+                    for p in a.l+offset..a.r+offset{for q in a.t..a.b{assert_eq!(gate.shape.cover(p,q),0);}}
+                }
+            }}
+        }
+    }
     #[test] fn reveal_requires_the_whole_line_including_rounded_corners() {
         let rect=super::super::scene::rect;
         let gate=Gate{shape:Shape{area:rect(40,0,240,90),radius:20.},offset:0,ramp:12};

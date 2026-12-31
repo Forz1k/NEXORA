@@ -510,6 +510,7 @@ struct Data {
     standalone: bool,
     studio_route: Option<Weak<dyn StudioRoute>>,
     aurora_presented: Cell<bool>,
+    aurora_motion_art: RefCell<Option<glass::AuroraMotionArt>>,
     aurora_result: Cell<RouteResult>,
     widgets_result: Cell<RouteResult>,
     notes_fence: RefCell<Option<NotesFence>>,
@@ -1609,6 +1610,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
+        self.aurora_motion_art.borrow_mut().take();
         self.leave_route_keyboard(w,true);
         self.cancel_compact_press();self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
         #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
@@ -1666,6 +1668,7 @@ impl Data {
         let moving=self.qa_morph_progress.get().map_or(moving,|p|
             p>0.&&p<1.&&!self.flat.get()&&!self.region_failed.get());
         if !moving || force || dpi_changed {self.prepared.borrow_mut().take();}
+        if !moving || self.page.get()!=Page::Aurora || self.private_pixel_surface(){self.aurora_motion_art.borrow_mut().take();}
         let allowed=self.field_allowed();
         if !allowed || moving || t>0. { self.sync_field(0); }
         if !allowed { self.magnet.set(Default::default()); }
@@ -2098,6 +2101,7 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.aurora_motion_art.borrow_mut().take();
             self.leave_route_keyboard(w,true);
             self.cancel_compact_press();
             self.prepared.borrow_mut().take();
@@ -2354,6 +2358,7 @@ impl Island {
             standalone,
             studio_route,
             aurora_presented: Cell::new(false),
+            aurora_motion_art: RefCell::new(None),
             aurora_result: Cell::new(RouteResult::Ready),
             widgets_result: Cell::new(RouteResult::Ready),
             notes_fence: RefCell::new(None),

@@ -135,8 +135,34 @@ fn numeric_run(dc:Raw,s:&str)->Option<NumericRun>{
     }
     Some(result)
 }
+struct RouteFonts { dc:Raw, entries:Vec<(i32,i32,Raw)> }
+impl Drop for RouteFonts {
+    fn drop(&mut self){for (_,_,font) in self.entries.drain(..){unsafe{DeleteObject(font);}}}
+}
+thread_local!{static ROUTE_FONTS:std::cell::RefCell<Option<RouteFonts>>=const{std::cell::RefCell::new(None)};}
+struct RouteFontScope(Option<RouteFonts>);
+impl RouteFontScope {
+    fn enter(dc:Raw)->Self{Self(ROUTE_FONTS.replace(Some(RouteFonts{dc,entries:Vec::with_capacity(16)})))}
+}
+impl Drop for RouteFontScope{
+    fn drop(&mut self){ROUTE_FONTS.replace(self.0.take());}
+}
+// Fonts carry no rendered text or pixels; the selected original font on each
+// DC is restored before a scoped handle can be deleted. Font creation failure
+// and the small bound retain the normal per-label creation path.
+fn drawing_font(dc:Raw,size:i32,weight:i32)->(Raw,bool){
+    let Some(font)=ROUTE_FONTS.with_borrow_mut(|cache|{
+        let cache=cache.as_mut().filter(|c|c.dc==dc)?;
+        if let Some((_,_,font))=cache.entries.iter().find(|&&(s,w,_)|s==size&&w==weight){return Some(*font);}
+        if cache.entries.len()>=16{return None;}
+        let font=super::typography::make_font(size,weight);
+        if font.is_null(){return None;}
+        cache.entries.push((size,weight,font));Some(font)
+    })else{return (super::typography::make_font(size,weight),false);};
+    (font,true)
+}
 fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {
-    let font = super::typography::make_font(size, weight);
+    let (font,scoped) = drawing_font(dc,size,weight);
     let old = if font.is_null() {
         null_mut()
     } else {
@@ -191,9 +217,47 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
             if !old.is_null() {
                 SelectObject(dc, old);
             }
-            DeleteObject(font)
+            if !scoped{DeleteObject(font);}
         };
     }
+}
+#[cfg(test)]
+pub(super) struct PaintTestDib{pub(super) dc:Raw,bitmap:Raw,old:Raw,pixels:*mut u32,len:usize}
+#[cfg(test)]
+impl PaintTestDib{
+    pub(super) fn new(w:i32,h:i32)->Self{
+        #[link(name="gdi32")]
+        unsafe extern "system"{fn CreateDIBSection(dc:Raw,header:*const u8,usage:u32,bits:*mut Raw,section:Raw,offset:u32)->Raw;}
+        let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
+        let mut bits=null_mut();let info=[40,w,-h,1|(32<<16),0,0,0,0,0,0,0];
+        let bitmap=unsafe{CreateDIBSection(dc,info.as_ptr().cast(),0,&mut bits,null_mut(),0)};assert!(!bitmap.is_null()&&!bits.is_null());
+        let old=unsafe{SelectObject(dc,bitmap)};assert!(!old.is_null()&&old as isize!=-1);
+        Self{dc,bitmap,old,pixels:bits.cast(),len:(w*h)as usize}
+    }
+    fn flush(){#[link(name="gdi32")] unsafe extern "system"{fn GdiFlush()->i32;} unsafe{GdiFlush();}}
+    pub(super) fn reset(&self,color:u32){Self::flush();unsafe{std::slice::from_raw_parts_mut(self.pixels,self.len)}.fill(color);}
+    pub(super) fn snapshot(&self)->Vec<u32>{Self::flush();unsafe{std::slice::from_raw_parts(self.pixels,self.len)}.to_vec()}
+}
+#[cfg(test)]
+impl Drop for PaintTestDib{fn drop(&mut self){unsafe{SelectObject(self.dc,self.old);DeleteObject(self.bitmap);DeleteDC(self.dc);}}}
+#[cfg(test)]
+#[test]
+fn scoped_route_fonts_match_original_owned_dib_without_persisting_handles(){
+    let dib=PaintTestDib::new(320,132);
+    let paint=||{
+        for (i,(text,size,weight)) in [("Ресурсы компьютера",12,600),("CPU",13,500),("27,0%",25,650),
+            ("Нет измерений",12,400),("RAM",13,500),("14,0 / 32,0 ГБ",25,650)].into_iter().enumerate(){
+            let y=(i as i32/2)*44;let x=(i as i32%2)*160;
+            label(dib.dc,text,scene::rect(x+2,y+2,x+157,y+42),size,weight,rgb(0xf3f2fa));
+        }
+    };
+    dib.reset(0x0011_121a);paint();let original=dib.snapshot();
+    dib.reset(0x0011_121a);
+    {let _scope=RouteFontScope::enter(dib.dc);paint();
+        ROUTE_FONTS.with_borrow(|slot|assert_eq!(slot.as_ref().unwrap().entries.len(),4));
+    }
+    assert!(ROUTE_FONTS.with_borrow(|slot|slot.is_none()));
+    assert_eq!(dib.snapshot(),original,"scoped HFONT reuse changed actual own-window glyph pixels");
 }
 pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
@@ -1260,11 +1324,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let rect=|l,t,r,b|scene::rect(px(l),py(d.fit_y(t)),px(r),py(d.fit_y(b)));
     let frame_gate=d.frame.get().filter(|_|flow.is_some()).map(|g|page_gate(d,g));
     let on_surface=|bounds:Rect|frame_gate.is_none_or(|gate|gate.opacity(bounds)>0);
-    // Cheap coarse skip before font creation, measurement or icon tessellation.
-    // The existing per-glyph gate still performs the precise rounded-rim test.
+    let optimize_public=!draw_contour && flow.is_some() && matches!(page,Page::Pc|Page::Widgets|Page::Aurora) && !d.private_pixel_surface();
+    let _fonts=optimize_public.then(||RouteFontScope::enter(dc));
+    let touches=|bounds:Rect|!optimize_public||frame_gate.is_none_or(|gate|gate.may_touch(bounds));
+    // No clipped ink is turned into an artificially complete line. Reject a
+    // wholly exterior allocated rect before making a font, not a partially
+    // admitted row. Existing per-glyph/rounded-rim gates stay authoritative.
     let txt=|s:&str,l,t,r,b,sz,bold,c|{
         let bounds=rect(l,t,r,b);
-        if r>l&&b>t&&frame_gate.is_none_or(|g|bounds.t<g.shape.area.b&&bounds.b>g.shape.area.t){
+        if r>l&&b>t&&touches(bounds)&&frame_gate.is_none_or(|g|bounds.t<g.shape.area.b&&bounds.b>g.shape.area.t){
             label(dc,s,bounds,dp(sz),bold,c);
         }
     };
@@ -1345,28 +1413,37 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             // Still picture: no voice capture, generated speech or activity implied.
             if hc{wash(rect(16,108,w-16,if small{323}else{384}),20,card,panel);}
             if !hc && look.theme != 4 {
-                glass::ambient(dc,rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323)),theme(0xbd8aff,8),155);
-                glass::ambient(dc,rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380)),theme(0x6aafff,8),96);
+                let a=rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323));
+                let b=rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380));
+                if touches(a){glass::ambient(dc,a,theme(0xbd8aff,8),155);}
+                if touches(b){glass::ambient(dc,b,theme(0x6aafff,8),96);}
             }
             if !hc && small {
                 let halo = size / 2 + 5;
-                box_(rect(center - halo, top - 5, center + halo, top + size + 5), halo, panel, accent);
+                let bounds=rect(center - halo, top - 5, center + halo, top + size + 5);
+                if touches(bounds){box_(bounds, halo, panel, accent);}
             }
             // Exact approved original portrait. No animation or voice is implied.
-            let rendered=if hc{false}else if small{glass::avatar(dc,px(center-size/2),py(d.fit_y(top)),dp(size))}
-                else{
-                    // Settle into precisely the accepted portrait box. In
-                    // flight shrink uniformly (including its original aspect)
-                    // to the assigned left column, never squash it to the rim.
-                    let end_w=dp(206);
-                    let (size,height)=route_flow::contain_portrait(end_w,dp(272),
-                        dp((w/2-32).max(1)),dp(d.fit_y(384)-d.fit_y(112)));
-                    let left=if size==end_w{px(center-103)}else{px(center)-size/2};
-                    glass::portrait(dc,left,py(d.fit_y(112)),size,height)
-                };
+            let (left,art_top,art_w,art_h)=if small{
+                (px(center-size/2),py(d.fit_y(top)),dp(size),dp(size))
+            }else{
+                // Settle into precisely the accepted portrait box. In flight
+                // shrink uniformly, never squash the approved source to the rim.
+                let end_w=dp(206);
+                let (size,height)=route_flow::contain_portrait(end_w,dp(272),
+                    dp((w/2-32).max(1)),dp(d.fit_y(384)-d.fit_y(112)));
+                let left=if size==end_w{px(center-103)}else{px(center)-size/2};
+                (left,py(d.fit_y(112)),size,height)
+            };
+            let art=scene::rect(left,art_top,left+art_w,art_top+art_h);
+            let fresh=||if small{glass::avatar(dc,left,art_top,art_w)}else{glass::portrait(dc,left,art_top,art_w,art_h)};
+            let rendered=if hc{false}else if !touches(art){true}else if optimize_public{
+                glass::moving_aurora(d,dc,!small,art) || fresh()
+            }else{fresh()};
             if !rendered {
                 let y = top + size / 2;
-                box_(rect(center - 36, y - 36, center + 36, y + 36), 36, panel, ink);
+                let bounds=rect(center - 36, y - 36, center + 36, y + 36);
+                if touches(bounds){box_(bounds, 36, panel, ink);}
                 icon(Icon::Aurora, center - 15, y - 15, 30, ink);
             }
             let active = d
@@ -1502,7 +1579,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 for (i,title) in ["Время и планы","Компьютер","Другие виды"].into_iter().enumerate(){
                     let r=rows[i*4];
                     txt(title,r.l+4,178,r.r-4,204,14,600,ink);
-                    rounded(dc,rect(r.l+4,207,r.r-4,208),dp(1),blend(edge,panel,45));
+                    let divider=rect(r.l+4,207,r.r-4,208);
+                    if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,45));}
                 }
                 for (r,(glyph,title,detail)) in rows.into_iter().zip(scene::widget_list(&clock,&date)){
                     let group=scene::widget_list_row(d.fit_y(r.t),d.fit_y(r.b));
@@ -1644,7 +1722,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let surface=rect(16,122,w-16,278);
                 if hc{wash(surface,17,card,panel);}
                 page_entry_accent(surface,theme(0x25b5d6,8),cpu_value.is_some()||used.is_some());
-                rounded(dc,rect(w/2,142,w/2+1,224),dp(1),blend(edge,panel,26));
+                let divider=rect(w/2,142,w/2+1,224);
+                if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,26));}
                 for (r,(name,value,fraction,color)) in scene::pc_metric_fields(w).into_iter().zip([
                     ("CPU",cpu,cpu_value,0x25b5d6),("RAM",ram,used,0x9d87ff)
                 ]){
@@ -1660,13 +1739,21 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             let line:Vec<_>=points.iter().rev().enumerate().map(|(i,value)|
                                 at(l+(right-l)*i as i32/(points.len()-1)as i32,bottom-(bottom-top)*(*value as i32)/1000)).collect();
                             let mut under=line.clone();under.push(at(right,bottom));under.push(at(l,bottom));
-                            let _=glass::polygon(dc,&under,blend(panel,metric,8));
-                            let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
+                            let graph=rect(l,top,right,bottom);
+                            // Stroke thickness is in native pixels, even if a
+                            // very short workarea compresses its logical Y span.
+                            let padding=dp(2).max(1)+2;
+                            let graph=scene::rect(graph.l-padding,graph.t-padding,graph.r+padding,graph.b+padding);
+                            if touches(graph){
+                                let _=glass::polygon(dc,&under,blend(panel,metric,8));
+                                let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
+                            }
                             txt(&format!("Замеров: {}",points.len()),l,220,right,238,11,400,low);
                         }else{txt(if is_live{"Текущий замер · без истории"}else{"Разовое измерение"},l,197,right,228,12,400,low);}
                     }else{txt(if is_live{"Нет свежего замера"}else{"Нет измерения"},r.l,195,r.r,231,12,400,low);}
                 }
-                rounded(dc,rect(30,239,w-30,240),dp(1),blend(edge,panel,45));
+                let divider=rect(30,239,w-30,240);
+                if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,45));}
                 txt("GPU и VRAM · Нет измерений",30,244,w-30,270,12,400,low);
             }else{
                 let cards=scene::pc_cards(w);
@@ -1674,9 +1761,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     ("CPU",cpu,cpu_value,0x25b5d6),("GPU","—".into(),None,0x65dfd2),
                     ("RAM",ram,used,0x9d87ff),("VRAM","—".into(),None,0xffd287)
                 ]){
+                    let bounds=rect(r.l,r.t,r.r,r.b);
+                    if !touches(bounds){continue;}
                     let measured=fraction.is_some();let metric=metric_ink(color);
                     let top=if measured{blend(card,metric,18)}else{panel};
-                    wash(rect(r.l,r.t,r.r,r.b),15,top,card);
+                    wash(bounds,15,top,card);
                     if measured{primary_crown(rect(r.l,r.t,r.r,r.b),15,metric);}
                     txt(title,r.l+14,r.t+9,r.r-10,r.t+29,13,500,low);
                     txt(&value,r.l+14,r.t+30,r.r-9,r.t+56,14,650,if measured{ink}else{low});
@@ -1696,7 +1785,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let gy = scene::pc_groups_top(target_w);
             let mid = w / 2;
             let quiet = |value: &str| if value == "—" { low } else { ink };
-            rounded(dc, rect(30, sy + 1, w - 30, sy + 3), dp(2), rail);
+            let divider=rect(30,sy+1,w-30,sy+3);
+            if touches(divider){rounded(dc,divider,dp(2),rail);}
             txt("Система",30,sy+8,w-28,sy+if narrow{32}else{28},15,600,ink);
             let logical = n.logical.map_or_else(|| "—".to_owned(), |v| v.to_string());
             let uptime = n.uptime_ms.map_or_else(
@@ -1716,7 +1806,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 (16, mid - 4, "Питание", power),
                 (mid + 4, w - 16, "Звук", "Громкость вывода"),
             ] {
-                rounded(dc, rect(l + 14, gy + 1, r - 12, gy + 3), dp(2), rail);
+                let divider=rect(l+14,gy+1,r-12,gy+3);
+                if touches(divider){rounded(dc,divider,dp(2),rail);}
                 let (top, step) = if narrow { (4, 22) } else { (8, 24) };
                 txt(name, l + 14, gy + top, r - 12, gy + top + 22, 15, 600, ink);
                 txt(

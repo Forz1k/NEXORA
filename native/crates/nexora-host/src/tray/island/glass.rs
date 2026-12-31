@@ -494,10 +494,13 @@ pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: 
         ok
     }
 }
+fn portrait_pixels()->&'static [u32]{
+    static PIXELS:OnceLock<Vec<u32>>=OnceLock::new();
+    PIXELS.get_or_init(||words(include_bytes!("../../../assets/aurora-portrait-256x336.bgra")))
+}
 /// The existing approved 900×1180 Aurora portrait, downsampled offline.
 pub(super) fn portrait(dc:Raw,x:i32,y:i32,width:i32,height:i32)->bool {
-    static PIXELS:OnceLock<Vec<u32>>=OnceLock::new();
-    let pixels=PIXELS.get_or_init(||words(include_bytes!("../../../assets/aurora-portrait-256x336.bgra")));
+    let pixels=portrait_pixels();
     let Some(g)=Graphics::new(dc) else{return false};
     let mut bitmap=null_mut();
     if pixels.len()!=256*336 || unsafe{GdipCreateBitmapFromScan0(256,336,256*4,0x0026_200a,pixels.as_ptr().cast(),&mut bitmap)}!=0{return false;}
@@ -519,12 +522,68 @@ pub(super) fn mark(dc: Raw, x: i32, y: i32, size: i32) -> bool {
         PIXELS.get_or_init(|| words(include_bytes!("../../../assets/nexora-mark-64.bgra")));
     picture(dc, pixels, 64, x, y, size)
 }
+fn avatar_pixels()->&'static [u32]{
+    static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();
+    PIXELS.get_or_init(|| words(include_bytes!("../../../assets/aurora-avatar-176.bgra")))
+}
 /// The approved Aurora portrait in its ring, 176x176 straight BGRA with a baked soft glow.
 pub(super) fn avatar(dc: Raw, x: i32, y: i32, size: i32) -> bool {
-    static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();
-    let pixels =
-        PIXELS.get_or_init(|| words(include_bytes!("../../../assets/aurora-avatar-176.bgra")));
-    picture(dc, pixels, 176, x, y, size)
+    picture(dc, avatar_pixels(), 176, x, y, size)
+}
+/// Only an immutable public source image, never a scaled or composited frame.
+/// The backing bytes are process-lifetime embedded assets. One handle is
+/// owned by the tray's Data during Aurora motion and disposed at either
+/// endpoint, page/visibility loss or Data drop. The native draw has exactly
+/// the same interpolation/pixel-offset modes as the original render.
+pub(super) struct AuroraMotionArt{image:Raw,portrait:bool}
+impl Drop for AuroraMotionArt{fn drop(&mut self){unsafe{GdipDisposeImage(self.image);}}}
+impl AuroraMotionArt{
+    fn new(portrait:bool)->Option<Self>{
+        let (pixels,w,h)=if portrait{(portrait_pixels(),256,336)}else{(avatar_pixels(),176,176)};
+        if pixels.len()!=(w*h)as usize{return None;}
+        let mut image=null_mut();
+        let status=unsafe{GdipCreateBitmapFromScan0(w,h,w*4,0x0026_200a,pixels.as_ptr().cast(),&mut image)};
+        if status!=0||image.is_null(){if !image.is_null(){unsafe{GdipDisposeImage(image);}}return None;}
+        Some(Self{image,portrait})
+    }
+    fn draw(&self,g:&Graphics,r:Rect)->bool{
+        unsafe{GdipSetInterpolationMode(g.0,7);GdipDrawImageRectI(g.0,self.image,r.l,r.t,r.r-r.l,r.b-r.t)==0}
+    }
+}
+pub(super) fn moving_aurora(d:&super::Data,dc:Raw,portrait:bool,r:Rect)->bool{
+    let Some(g)=Graphics::new(dc)else{return false;};
+    // Never hold a slot borrow across native rendering. Failed bitmap creation
+    // or draw uses the caller's original uncached path and clears this slot.
+    let Some(art)=d.aurora_motion_art.borrow_mut().take().filter(|a|a.portrait==portrait)
+        .or_else(||AuroraMotionArt::new(portrait))else{return false;};
+    let ok=art.draw(&g,r);
+    if ok && d.page.get()==super::scene::Page::Aurora && d.frame.get().is_some_and(|f|f.morph)
+        && !d.suppressed.get()&&!d.region_failed.get()&&!d.private_pixel_surface(){
+        let mut slot=d.aurora_motion_art.borrow_mut();
+        if slot.is_none(){*slot=Some(art);}
+    }
+    ok
+}
+
+#[cfg(test)]
+#[test]
+fn moving_aurora_source_reuse_preserves_native_interpolation_bytes(){
+    let dib=super::paint::PaintTestDib::new(280,340);
+    for portrait in [false,true]{
+        let g=Graphics::new(dib.dc).unwrap();
+        let art=AuroraMotionArt::new(portrait).unwrap();drop(g);
+        for (x,y,w,h,body) in [(7,14,92,122,0x0018_1820),(24,17,206,272,0x0023_2938),
+            (52,41,136,180,0x00a0_a0b0),(24,17,206,272,0x0011_121a)]{
+            let h=if portrait{h}else{w};
+            let r=super::scene::rect(x,y,x+w,y+h);
+            dib.reset(body);
+            assert!(if portrait{super::glass::portrait(dib.dc,x,y,w,h)}else{avatar(dib.dc,x,y,w)});
+            let original=dib.snapshot();
+            dib.reset(body);
+            let g=Graphics::new(dib.dc).unwrap();assert!(art.draw(&g,r));drop(g);
+            assert_eq!(dib.snapshot(),original,"immutable source reuse changed native raster: {portrait} {w}x{h}");
+        }
+    }
 }
 
 /// A continuous clockwise rounded contour parameterized by real arc length; phase is not reset
