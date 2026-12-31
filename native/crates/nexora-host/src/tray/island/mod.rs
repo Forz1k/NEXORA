@@ -151,6 +151,8 @@ struct HighContrast {
     scheme: *mut u16,
 }
 fn high_contrast() -> bool {
+    #[cfg(all(test,feature="gsmtc-media"))]
+    if let Some(value)=liquid_qa::handoff_hc_override(){return value;}
     let mut hc = HighContrast {
         size: size_of::<HighContrast>() as _,
         flags: 0,

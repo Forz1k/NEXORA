@@ -566,6 +566,26 @@ pub(super) fn home_status_cells(w:i32)->[Rect;6]{
         rect(x,y,x+width,y+row_h)
     })
 }
+fn focus_label(f:super::Focus)->&'static str{
+    match f{super::Focus::Idle=>"Старт",super::Focus::Running(_)=>"Пауза",
+        super::Focus::Paused(_)=>"Продолжить",super::Focus::Done=>"Скрыть"}
+}
+// Four (optionally five) real labels, icons and rectangles, shared by settled
+// hit construction and passive paint. No full control table, writes or polling.
+pub(super) fn home_bottom(d:&Data,w:i32)->impl Iterator<Item=(Rect,Target,&'static str,Option<Icon>)> {
+    let captions=!narrow(w);
+    let focus=d.focus.get();
+    let name=if captions&&focus==super::Focus::Idle{
+        if w>=700{"Запустить таймер"}else{"Начать таймер"}
+    }else{focus_label(focus)};
+    let studio=d.studio_route.is_some().then(||(
+        Target::Aurora,if w<700{"Аврора"}else{d.aurora_result.get().label()},Icon::Aurora));
+    let count=if studio.is_some(){5}else{4};
+    [(Target::Focus,name,Icon::Clock),(Target::Presets,"Интервал",Icon::Options),
+     (Target::Tab(Page::Timer),"Управление",Icon::Clock),(Target::Tab(Page::Power),"Питание",Icon::Power)]
+        .into_iter().chain(studio).enumerate().map(move |(i,(target,label,icon))|
+            (home_action(w,i as i32,count),target,label,captions.then_some(icon)))
+}
 fn home_action(w: i32, i: i32, count: i32) -> Rect {
     let gap = if narrow(w) { 5 } else { 10 };
     let width = (w - 32 - gap * (count - 1)) / count;
@@ -609,12 +629,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
     };
     let page = d.page.get();
     let f = d.focus.get();
-    let name = match f {
-        super::Focus::Idle => "Старт",
-        super::Focus::Running(_) => "Пауза",
-        super::Focus::Paused(_) => "Продолжить",
-        super::Focus::Done => "Скрыть",
-    };
+    let name=focus_label(f);
     if page == Page::Volume {
         add(
             rect(18, 183, 130, 219),
@@ -829,42 +844,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             if w >= 620 {
                 add(home_wide(w).media_action, Target::Tab(Page::Music), "Открыть музыку", Some(Icon::Music), false);
             }
-            let route = d.studio_route.is_some();
-            let count = if route { 5 } else { 4 };
-            let mut actions = vec![
-                (
-                    Target::Focus,
-                    if captions && f == super::Focus::Idle {
-                        if w>=700 {"Запустить таймер"}else{"Начать таймер"}
-                    } else {
-                        name
-                    },
-                    Icon::Clock,
-                ),
-                (Target::Presets, "Интервал", Icon::Options),
-                (Target::Tab(Page::Timer), "Управление", Icon::Clock),
-                (Target::Tab(Page::Power), "Питание", Icon::Power),
-            ];
-            if route {
-                actions.push((
-                    Target::Aurora,
-                    if w < 700 {
-                        "Аврора"
-                    } else {
-                        d.aurora_result.get().label()
-                    },
-                    Icon::Aurora,
-                ));
-            }
-            for (i, (target, text, icon)) in actions.into_iter().enumerate() {
-                add(
-                    home_action(w, i as i32, count),
-                    target,
-                    text,
-                    captions.then_some(icon),
-                    false,
-                );
-            }
+            for (area,target,text,icon) in home_bottom(d,w){add(area,target,text,icon,false);}
         }
         #[cfg(feature = "gsmtc-media")]
         Page::Music => {

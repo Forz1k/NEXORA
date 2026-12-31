@@ -125,7 +125,7 @@ mod tests{
     #[test]
     #[ignore="explicit hosted owned Island; synthetic route sink; never opens Settings"]
     fn owned_keyboard_routes(){
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance")));
         for (key,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),
             ("RUNNER_OS","Windows"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
             ("NEXORA_ISLAND_HOSTED_HWND","1")]{

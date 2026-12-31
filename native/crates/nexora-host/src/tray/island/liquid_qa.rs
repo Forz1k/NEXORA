@@ -215,6 +215,7 @@ pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
             t.buffers.push(unsafe{std::slice::from_raw_parts(bits.as_ptr().cast(),bits.len()*4)}.to_vec());
         }
     });
+    handoff318::after_present(d);
 }
 #[link(name="user32")]
 unsafe extern "system"{
@@ -231,7 +232,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -382,7 +383,7 @@ fn living_glass_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -518,11 +519,11 @@ fn premium_motion_phase_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
-    let full_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection"));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance")));
+    let full_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance"));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx314-premium-motion");
     std::fs::create_dir(&dir).expect("fresh owned output");
-    let compact_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection"));
+    let compact_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance"));
     let island=Island::open(false).expect("own HWND");
     let d=&island.data;let w=d.window.get();
     d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
@@ -641,15 +642,15 @@ fn premium_motion_phase_matrix(){
 #[test]
 #[ignore="explicit exact hosted V3.1.5 composition evidence"]
 fn motion_composition_grid(){
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance")));
     use crate::island_media_center::MediaLayout;
     for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    let dense=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection"));
-    let all_routes=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-7-visual-perfection");
+    let dense=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance"));
+    let all_routes=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-7-visual-perfection" | "refs/heads/design/island-3-1-8-visual-performance"));
     let root=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx315-composition");
     std::fs::create_dir(&root).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -913,3 +914,9 @@ fn motion_composition_grid(){
         println!("NX317_COMPOSITION_GRID scenarios=12 grid=344 raw_flows=12 reversals=YES providers=OFF desktop=NOT_CAPTURED");
     }else{println!("{}_COMPOSITION_GRID scenarios=4 grid={} raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED",if dense{"NX316"}else{"NX315"},if dense{104}else{56});}
 }
+
+
+// V318 fixed-phase/pure synthetic owned window reference, not a runtime entry.
+#[path="handoff_318_qa.rs"]
+mod handoff318;
+pub(super) fn handoff_hc_override()->Option<bool>{handoff318::high_contrast_override()}

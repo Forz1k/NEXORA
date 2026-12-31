@@ -982,6 +982,45 @@ fn material_surface(look:super::look::Look,hc:bool,dark:u32,pure:u32,system:i32)
             3=>blend(rgb(dark),rgb(0x442134),24),_=>rgb(dark)}
     }else{rgb(dark)}
 }
+// The passive projection and the settled painter use the same material
+// primitives. No HWND events, eligibility checks or settings are owned here.
+fn paint_box(dc:Raw,dpi:i32,r:Rect,rad:i32,color:u32,line:u32,hc:bool){
+    let dp=|v|(v*dpi+48)/96;let (radius,unit)=(dp(rad),dp(1));
+    if !hc && glass::panel(dc,r,radius as f32,color,line,unit.max(1) as f32){return;}
+    rounded(dc,r,dp(2*rad),line);
+    rounded(dc,inset(r,unit.max(1)),dp(2*rad-2),color);
+}
+#[allow(clippy::too_many_arguments)]
+fn paint_wash(dc:Raw,dpi:i32,r:Rect,rad:i32,top:u32,foot:u32,ink:u32,hc:bool){
+    let dp=|v|(v*dpi+48)/96;let radius=dp(rad);
+    if hc{paint_box(dc,dpi,r,rad,top,ink,true);}
+    else if !glass::wash(dc,r,radius as f32,top,foot){rounded(dc,r,dp(2*rad),foot);}
+}
+#[derive(Clone,Copy)]
+struct PassiveStyle{
+    dpi:i32,hc:bool,pure:bool,card:u32,panel:u32,tile:u32,edge:u32,accent:u32,active:u32,ink:u32,low:u32,
+}
+impl PassiveStyle{
+    fn new(look:super::look::Look,dpi:i32,hc:bool)->Self{
+        let surface=|dark,pure,system|material_surface(look,hc,dark,pure,system);
+        let theme=|v,system|if hc{unsafe{GetSysColor(system)}}else{rgb(look.tint(v))};
+        let card=surface(0x1b1e2d,0x25223a,5);
+        Self{dpi,hc,pure:look.theme==4,card,panel:surface(0x11121a,0x151025,5),
+            tile:surface(0x20232e,0x28243d,5),edge:surface(0x494b54,0x514c68,8),
+            accent:theme(0xd2a8ff,8),active:blend(card,theme(0x65429b,5),40),
+            ink:surface(0xf3f2fa,0xfcfbff,8),low:surface(0xb3b1c3,0xd3c8f5,8)}
+    }
+    fn plate(self,dc:Raw,r:Rect,selected:bool,tab:bool){
+        if selected{
+            let face=if self.pure&&!self.hc{blend(self.panel,self.accent,16)}else{self.active};
+            let edge=if tab{blend(self.edge,self.accent,80)}else{self.accent};
+            paint_box(dc,self.dpi,r,12,face,edge,self.hc);
+        }else if !tab{
+            if self.hc{paint_box(dc,self.dpi,r,12,self.tile,self.edge,true);}
+            else{paint_wash(dc,self.dpi,r,12,self.card,self.panel,self.ink,false);}
+        }
+    }
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -1006,38 +1045,24 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     // Keep the material neutral even in Sakura; accent only interaction and local reflection.
     // Pure still uses its existing light color transformation, high contrast uses OS colors.
     let surface=|dark,pure,system|material_surface(look,hc,dark,pure,system);
+    let style=PassiveStyle::new(look,dpi,hc);
     let ground = surface(0x09090e, 0x080a13, 5);
-    let panel = surface(0x11121a, 0x151025, 5);
-    let card = surface(0x1b1e2d, 0x25223a, 5);
+    let panel = style.panel;
+    let card = style.card;
     let rail = surface(0x383a40, 0x37364b, 5);
-    let tile = surface(0x20232e, 0x28243d, 5);
-    let edge = surface(0x494b54, 0x514c68, 8);
+    let tile = style.tile;
+    let edge = style.edge;
     let outer = surface(0x656974, 0x8f77b2, 8);
-    let ink = surface(0xf3f2fa, 0xfcfbff, 8);
-    let low = surface(0xb3b1c3, 0xd3c8f5, 8);
-    let accent = theme(0xd2a8ff, 8);
+    let ink = style.ink;
+    let low = style.low;
+    let accent = style.accent;
     // Pure is light, so do not run the high-luminance green through a hue shift.
     let metric_ink=|c:u32|if look.theme==4 && !hc {
         rgb(if c==0x4be08d || c==0x25b5d6 {0x126057}else{0x6840a5})
     }else{theme(c,13)};
-    let active = blend(card, theme(0x65429b, 5), 40);
-    let box_ = |r: Rect, radius: i32, color, line| {
-        let px = dp(1).max(1) as f32;
-        if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
-            return;
-        }
-        rounded(dc, r, dp(radius * 2), line);
-        rounded(dc, inset(r, dp(1).max(1)), dp(radius * 2 - 2), color);
-    };
-    // Only the shell and selected/hovered controls need an illuminated outline.
-    // Surfaces remain readable in Pure and High Contrast without relying on hue.
-    let wash = |r: Rect, radius: i32, top: u32, foot: u32| {
-        if hc {
-            box_(r, radius, top, ink);
-        } else if !glass::wash(dc, r, dp(radius) as f32, top, foot) {
-            rounded(dc, r, dp(radius * 2), foot);
-        }
-    };
+    let active = style.active;
+    let box_ = |r,radius,color,line| paint_box(dc,dpi,r,radius,color,line,hc);
+    let wash = |r,radius,top,foot| paint_wash(dc,dpi,r,radius,top,foot,ink,hc);
     let txt = |s: &str, l, t, r, b, sz, bold, c| {
         if r > l && b > t {
             label(dc, s, rect(l, t, r, b), dp(sz), bold, c)
@@ -1482,7 +1507,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 page_entry_accent(rect(left,129,right,260),theme(0xbd8aff,8),active&&rendered);
                 txt("ЛОКАЛЬНЫЙ ПОМОЩНИК",left,116,right,137,11,600,low);
                 txt("Аврора",left,137,right,178,34,650,ink);
-                txt("Локальный диалог через Studio",left,185,right,213,17,500,ink);
+                let subtitle=if flow.is_some() && right-left<278 {"Диалог в Studio"}else{"Локальный диалог через Studio"};
+                txt(subtitle,left,185,right,213,17,500,ink);
                 txt(status,left,222,right,253,13,500,low);
                 if !active{
                     // Honest guidance in the unused right column when there is
@@ -2449,7 +2475,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if r.t==65{
                 if 65-flow.lift<41 || w<340{continue;}
                 if let Target::Tab(p)=b.target && let Some(i)=Page::TABS.iter().position(|v|*v==p){
-                    r=scene::tab_rect_projected(w,i,target_w>=620 && w>=485);
+                    r=scene::tab_rect_projected(w,i,horizontal_tabs(w,target_w));
                 }
             }else if page==Page::Aurora && b.target==Target::Aurora{
                 r=scene::aurora_action_layout(w,scene::narrow(target_w));
@@ -2596,7 +2622,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if tab {
             let c = if b.primary || hot { ink } else { low };
             if let Some(ic) = b.icon {
-                if w < 620 && !(flow.is_some() && target_w>=620 && w>=485) {
+                if flow.is_some() && target_w>=400 && w<400 {
+                    icon(ic,(r.l+r.r)/2-8,(r.t+r.b)/2-8,16,c);
+                } else if !horizontal_tabs(w,if flow.is_some(){target_w}else{w}) {
                     icon(ic, (r.l + r.r) / 2 - 7, r.t + 3, 14, c);
                     label_center(
                         dc,
@@ -2607,14 +2635,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         c,
                     );
                 } else {
-                    let block = tab_block(&b.text).min(wide - 4);
+                    let name=if flow.is_some() && let Target::Tab(p)=b.target{nav_caption(p,w)}else{&b.text};
+                    let block = tab_block(name).min(wide - 4);
                     let x = (r.l + r.r - block) / 2;
                     let y = (r.t + r.b) / 2 - 8;
                     // Same outline in all selection states and sizes. The
                     // existing pill and text weight indicate selected page.
                     icon(ic, x, y, 16, c);
                     let weight = if b.primary { 600 } else { 500 };
-                    txt(&b.text, x + 22, r.t, r.r - 2, r.b, 13, weight, c);
+                    txt(name, x + 22, r.t, r.r - 2, r.b, 13, weight, c);
                 }
             }
             continue;
@@ -2732,7 +2761,7 @@ fn player_name(source: &str) -> &str {
 }
 // Nominal tab block widths at Inter 13 (icon + gap + advance with GDI rounding).
 fn tab_block(text:&str)->i32{22+match text{
-    "Главная"=>57,"Музыка"=>55,"ПК"=>22,"Инструменты"=>94,"Виджеты"=>64,"Аврора"=>52,_=>64
+    "Дом"=>32,"Инстр."=>46,"Главная"=>57,"Музыка"=>55,"ПК"=>22,"Инструменты"=>94,"Виджеты"=>64,"Аврора"=>52,_=>64
 }}
 fn tab_vertical_size(width:i32)->i32{if width<400{10}else if width<500{11}else{12}}
 
@@ -2786,6 +2815,19 @@ pub(super) fn assert_typography_key_fit(d:&Data){
         assert!(text_fits_in(d,"Открыть в Studio",13,600,action.l+8,action.r-7),"Aurora CTA text fit {width}");
         if !scene::narrow(width){
             assert!(text_fits_in(d,"Локальный диалог через Studio",17,500,action.l,action.r),"Aurora subtitle fit {width}");
+        }
+    }
+    for width in [410,479,480,500,549,550,551,575,614,615,619,620,640]{
+        let horizontal=horizontal_tabs(width,640);
+        for (i,p) in Page::TABS.iter().copied().enumerate(){
+            let slot=scene::tab_rect_projected(width,i,horizontal);
+            let name=nav_caption(p,width);
+            let (left,right,points,weight)=if horizontal{
+                let block=tab_block(name).min(slot.r-slot.l-4);
+                ((slot.l+slot.r-block)/2+22,slot.r-2,13,600)
+            }else{(slot.l+1,slot.r-1,tab_vertical_size(width),500)};
+            assert!(text_fits_in(d,name,points,weight,left,right),
+                "projected nav label {name} does not fit {width} DIP at {} effective DPI",d.dpi());
         }
     }
     d.page.set(prior_page);
@@ -3261,35 +3303,42 @@ fn travelling_timer_caption(d:&Data,g:super::liquid::FrameGeometry,clock:Rect)->
 fn shell_gate(d:&Data,g:super::liquid::FrameGeometry)->super::morph_text::Gate{
     super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)}
 }
-// Passive navigation borrows the real tab layout, no selected backplate,
-// control target, hover, or other interaction exists during morph.
+// Passive navigation borrows the real layout and selected material; these are
+// only pixels. The settled input/keyboard table is never used for dispatch here.
 fn passive_nav_bounds(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
     let r=scene::rect(a.l+dp(16),dp(65),a.r-dp(16),dp(99));
     (d.logical(a.r-a.l)>=410&&gate.opacity(r)>=160).then_some(r)
 }
-fn paint_passive_nav(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,low:u32){
-    let gate=shell_gate(d,g);let a=gate.shape.area;
-    let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
-    let width=((a.r-a.l)*96+dpi/2)/dpi;let wide=width>=500;
+// Use one policy for the whole rail. Horizontal full labels need the real
+// wide grid; an intermediate aperture uses the stacked, equal-width family
+// instead of forcing six icon/text pairs into half a settled row.
+fn horizontal_tabs(width:i32,target:i32)->bool{width>=620 || (target>=620&&width>=550)}
+fn nav_caption(p:Page,width:i32)->&'static str{
+    if width<615{match p{Page::Tools=>"Инстр.",Page::Home if width>=550=>"Дом", _=>p.nav().0}}else{p.nav().0}
+}
+fn paint_passive_nav(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,style:PassiveStyle){
+    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|(v*style.dpi+48)/96;
+    let width=d.logical(a.r-a.l);let wide=horizontal_tabs(width,g.target.r-g.target.l);
     let Some(band)=passive_nav_bounds(d,g)else{return;};
     let opacity=gate.opacity(band);
     for (index,p) in Page::TABS.iter().copied().enumerate(){
         let slot=scene::tab_rect_projected(width,index,wide);
-        let (mut name,glyph)=p.nav();
-        if width<520&&p==Page::Tools{name="Инстр.";}
+        let (name,glyph)=(nav_caption(p,width),p.nav().1);
         let r=scene::rect(a.l+dp(slot.l),band.t,a.l+dp(slot.r),band.b);
         if gate.opacity(r)==0{continue;}
-        let color=anchor_color(dc,r,if p==d.page.get(){ink}else{low},opacity);
+        let selected=p==d.page.get();
+        if selected{style.plate(dc,r,true,true);}
+        let color=anchor_color(dc,r,if selected{style.ink}else{style.low},opacity);
         if wide{
-            let size=if width>=620{13}else if width>=580{12}else{11};
-            let block=dp((((tab_block(name)-22)*size+12)/13+20).min(slot.r-slot.l-2));
-            let x=(r.l+r.r-block)/2;let y=(r.t+r.b-dp(14))/2;
-            stroke_icon(dc,glyph,x,y,dp(14),color);
-            label(dc,name,scene::rect(x+dp(19),r.t,r.r-dp(1),r.b),dp(size),500,color);
+            let block=tab_block(name).min(slot.r-slot.l-4);
+            let x=(slot.l+slot.r-block)/2;
+            stroke_icon(dc,glyph,a.l+dp(x),r.t+dp(9),dp(16),color);
+            label(dc,name,scene::rect(a.l+dp(x+22),r.t,r.r-dp(2),r.b),
+                dp(13),if selected{600}else{500},color);
         }else{
-            stroke_icon(dc,glyph,(r.l+r.r-dp(14))/2,r.t+dp(1),dp(14),color);
-            label_center(dc,name,scene::rect(r.l,r.t+dp(17),r.r,r.b),dp(10),500,color);
+            stroke_icon(dc,glyph,(r.l+r.r-dp(14))/2,r.t+dp(3),dp(14),color);
+            label_center(dc,name,scene::rect(r.l+dp(1),r.t+dp(17),r.r-dp(1),r.b),dp(tab_vertical_size(width)),500,color);
         }
     }
 }
@@ -3399,8 +3448,13 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
     let ease=|x:f32|{let x=x.clamp(0.,1.);x*x*(3.-2.*x)};
     let mix=|a:i32,b:i32,t:f32|a+((b-a)as f32*t).round()as i32;
     let rect_mix=|a:Rect,b:Rect,t:f32|scene::rect(mix(a.l,b.l,t),mix(a.t,b.t,t),mix(a.r,b.r,t),mix(a.b,b.b,t));
-    let projected=[rect_mix(horizontal[0],vertical[0],ease(u*2.-1.)),
-        rect_mix(horizontal[1],vertical[1],ease(u*2.))];
+    // The projected rows land on the SAME y coordinates as Home's final
+    // metrics, including its compressed work-area fit. Initially the stacked
+    // conservative areas leave room for the rest of each label.
+    let room=if wide_target{ease(((h-300)as f32/85.).min((width-380)as f32/115.))}else{0.};
+    let landed=|y|scene::rect(divider+dp(16),a.t+dp(d.fit_y(y)),right_metric,a.t+dp(d.fit_y(y+47)));
+    let projected=[rect_mix(rect_mix(horizontal[0],vertical[0],ease(u*2.-1.)),landed(163),room),
+        rect_mix(rect_mix(horizontal[1],vertical[1],ease(u*2.)),landed(230),room)];
     let [cpu,ram]=if fits(projected){projected}else{horizontal};
     let metrics=(width>=255&&fits([cpu,ram])).then_some([cpu,ram]);
     let summary=if metrics.is_none(){
@@ -3408,11 +3462,12 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
         (gate.opacity(r)>0).then_some(r)
     }else{None};
     let media=metrics.and_then(|pair|{
-        let r=scene::rect(a.l+dp(32),metric_top,divider-dp(16),ram.b);
+        let r=scene::rect(a.l+dp(32),mix(metric_top,a.t+dp(d.fit_y(157)),room),divider-dp(16),
+            mix(ram.b,(a.t+dp(d.fit_y(296))).max(ram.b),room));
         (wide_target&&r.r-r.l>=dp(140)&&r.b-r.t>=dp(79)&&gate.opacity(r)>0
             &&pair.into_iter().all(|v|!rects_near(v,r,dp(5)))).then_some(r)
     });
-    let content_bottom=metrics.map_or(summary.map_or(title.b,|r|r.b),|[cpu,ram]|cpu.b.max(ram.b));
+    let content_bottom=metrics.map_or(summary.map_or(title.b,|r|r.b),|[cpu,ram]|cpu.b.max(ram.b)).max(media.map_or(0,|r|r.b));
     // Admit all full route labels at the actual selected font and physical
     // pixel widths. The six-column row must not depend on an estimated DIP
     // width for Cyrillic glyphs; use two rows until it genuinely fits.
@@ -3438,16 +3493,17 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
     });
     let actions=footer.and_then(|f|{
         let y=(f.b+dp(7)).max(a.t+dp(d.fit_y(500)));
-        let r=scene::rect(route_left,y,route_right,y+dp(23));
-        (right-left>=dp(340)&&gate.opacity(r)>0).then_some(r)
+        let end=a.t+dp(d.fit_y(538));
+        let r=scene::rect(route_left,y,route_right,end.min(a.b-dp(10)));
+        (right-left>=dp(340)&&r.b-r.t>=dp(20)&&gate.opacity(r)>0).then_some(r)
     });
     Some(HomeProjection{title,nav,weather,summary,metrics,media,routes,footer,actions})
 }
-fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
+fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let Some(layout)=home_projection(d,g)else{return;};
-    let hc=high_contrast();
-    let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
-    let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
+    let hc=high_contrast();let style=PassiveStyle::new(d.look.get(),d.dpi()as i32,hc);
+    let (ink,secondary)=(style.ink,style.low);
+    let dpi=style.dpi;let dp=|v| (v*dpi+48)/96;
     let logical=|v| (v*96+dpi/2)/dpi;
     let gate=shell_gate(d,g);
     let tint=|r,c|anchor_color(dc,r,c,gate.opacity(r));
@@ -3461,7 +3517,7 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
     let title=layout.title;let spacious=title.r-title.l>=dp(185);
     let size=if spacious{(logical(gate.shape.area.r-gate.shape.area.l)/25+7).clamp(18,24)}else{15};
     let heading=if spacious{greeting}else{"Главная"};
-    if layout.nav.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
+    if layout.nav.is_some(){paint_passive_nav(dc,d,g,style);}
     label(dc,heading,title,dp(size),650,tint(title,ink));
     if let Some(r)=layout.weather{
         let tint=group_tint(r);
@@ -3481,26 +3537,32 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
             .then(||(used as u128*1000/total as u128)as u32));
         for (r,name,value,c) in [(cpu,"CPU",cpu_level,0x4be08d),(ram,"RAM",ram_level,0xa67bff)]{
             let tint=group_tint(r);
-            let caption=scene::rect(r.l,r.t,r.r,r.t+dp(20));
+            let share=if layout.media.is_some(){((r.r-r.l-dp(135))as f32/dp(40).max(1)as f32).clamp(0.,1.)}else{0.};
+            let y=|from:i32,to:i32|from+((to-from)as f32*share).round()as i32;
+            let name_bottom=y(r.t+dp(20),r.t+(r.b-r.t)*32/47);
+            let caption=scene::rect(r.l,r.t,r.r,name_bottom);
             let rich_ram=name=="RAM"&&r.r-r.l>=dp(161)&&layout.media.is_some()&&value.is_some();
             let value_text=if rich_ram{
                 let (used,total)=load.memory.unwrap();
                 let gib=|v:u64|format!("{:.1}",v as f64/1_073_741_824.).replace('.',",");
                 format!("{} / {} ГБ",gib(used),gib(total))
-            }else{value.map_or_else(||"Нет данных".to_owned(),|v|format!("{}%",if name=="RAM"{v/10}else{(v+5)/10}))};
-            label(dc,name,caption,dp(12),500,tint(secondary));
-            label_right(dc,&value_text,scene::rect(r.l,r.t+dp(18),r.r,r.b-dp(9)),
+            }else{value.map_or_else(||if share>=1.{"—"}else{"Нет данных"}.to_owned(),|v|format!("{}%",if name=="RAM"{v/10}else{(v+5)/10}))};
+            label(dc,name,caption,dp(if share>=0.5{13}else{12}),500,tint(secondary));
+            label_right(dc,&value_text,scene::rect(y(r.l,r.l+dp(49)),y(r.t+dp(18),r.t),r.r,y(r.b-dp(9),name_bottom)),
                 dp(if rich_ram{16}else if value.is_some(){20}else{12}),650,tint(ink));
             // Read-only meter (never an apparent slider). Unavailable = no
             // value/fill, not zero percent on a coloured track.
+            let rail_top=y(r.b-dp(5),r.t+(r.b-r.t)*41/47);
+            if value.is_some()||share>=1.{
+                let rail=scene::rect(r.l,rail_top,r.r,r.b);
+                rounded(dc,rail,dp(6),tint(material_surface(d.look.get(),hc,0x383a40,0x37364b,5)));
+            }
             if let Some(v)=value{
-                let y=r.b-dp(5);let rail=scene::rect(r.l,y,r.r,r.b);
-                let fill=scene::rect(r.l,y,r.l+(r.r-r.l)*v as i32/1000,r.b);
-                rounded(dc,rail,dp(4),tint(blend(rgb(panel_color(d)),secondary,20)));
+                let fill=scene::rect(r.l,rail_top,r.l+(r.r-r.l)*v as i32/1000,r.b);
                 if fill.r>fill.l{
                     let color=if hc{ink}else if d.look.get().theme==4{rgb(if name=="CPU"{0x126057}else{0x6840a5})}
                         else{rgb(d.look.get().tint(c))};
-                    rounded(dc,fill,dp(4),tint(color));
+                    rounded(dc,fill,dp(6),tint(color));
                 }
             }
         }
@@ -3508,7 +3570,12 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
     if let Some(r)=layout.media{
         let tint=group_tint(r);
         let cap=scene::rect(r.l,r.t,r.r,r.t+dp(21));
-        label(dc,"Сейчас играет",cap,dp(12),500,tint(secondary));
+        label(dc,"Сейчас играет",cap,dp(12),600,tint(secondary));
+        if let Some([cpu,ram])=layout.metrics{
+            let x=(r.r+cpu.l)/2;
+            let rule=scene::rect(x,cpu.t-dp(3),x+dp(1),r.b.min(ram.b+dp(15)));
+            if gate.opacity(rule)>0{rounded(dc,rule,dp(1),tint(blend(style.edge,style.panel,46)));}
+        }
         #[cfg(feature="gsmtc-media")]
         let (glyph,title,sub)={
             let v=d.media_view.borrow();
@@ -3519,26 +3586,37 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
         };
         #[cfg(not(feature="gsmtc-media"))]
         let (glyph,title,sub)=(Icon::Sound,"Медиа недоступны".to_owned(),"В этой сборке".to_owned());
-        let y=r.t+dp(28);
+        let y=r.t+dp(d.fit_y(188)-d.fit_y(157));
         let size=dp((36+((logical(gate.shape.area.b-gate.shape.area.t)-300).clamp(0,180)*40/180))
             .min((logical(r.r-r.l)-106).max(36)));
         let cover=scene::rect(r.l,y,r.l+size,y+size);
-        if !hc{let look=d.look.get();let _=glass::wash(dc,cover,dp(12)as f32,
-            rgb(look.tint(0x25223a)),rgb(look.tint(0x151025)));}
+        paint_box(dc,dpi,cover,13,blend(style.card,style.ink,4),blend(style.edge,style.card,48),hc);
         let art_ok={
-            #[cfg(feature="gsmtc-media")] { !hc&&track_art(d).is_some_and(|art|art.draw(dc,r.l,y,size)) }
+            #[cfg(feature="gsmtc-media")] { !hc&&track_art(d).is_some_and(|art|art.draw(dc,r.l+dp(1),y+dp(1),(size-2*dp(1)).max(1))) }
             #[cfg(not(feature="gsmtc-media"))] { false }
         };
         if !art_ok{let glyph_size=dp(28).min(size);
             stroke_icon(dc,glyph,r.l+(size-glyph_size)/2,y+(size-glyph_size)/2,glyph_size,tint(secondary));}
-        let l=r.l+size+dp(12);
+        let l=r.l+size+dp(16);
         let broad=size>=dp(60);
         label(dc,&title,scene::rect(l,y,r.r,y+dp(27)),dp(if broad{17}else{15}),650,tint(ink));
-        label(dc,&sub,scene::rect(l,y+dp(27),r.r,y+dp(48)),dp(if broad{13}else{11}),400,tint(secondary));
+        label(dc,&sub,scene::rect(l,y+dp(28),r.r,y+dp(48)),dp(if broad{13}else{11}),400,tint(secondary));
+        #[cfg(feature="gsmtc-media")]
+        {
+            // The final control is a normal navigation route, even with no
+            // active track. Read current metadata only; no event or hit entry.
+            let real=scene::home_wide(logical(gate.shape.area.r-gate.shape.area.l)).media_action;
+            let action=scene::rect(l,gate.shape.area.t+dp(d.fit_y(real.t)),r.r,r.b.min(gate.shape.area.t+dp(d.fit_y(real.b))));
+            if action.r-action.l>=dp(160)&&action.b-action.t>=dp(20)&&action.t>=y+dp(64)&&gate.opacity(action)>0 {
+                style.plate(dc,action,false,false);
+                stroke_icon(dc,Icon::Music,action.l+dp(10),(action.t+action.b-dp(16))/2,dp(16),secondary);
+                label(dc,"Открыть музыку",scene::rect(action.l+dp(33),action.t,action.r-dp(4),action.b),dp(13),500,ink);
+            }
+        }
     }
     if let Some(ProjectedRoutes{heading,row,next,cols,points})=layout.routes{
         label(dc,"Быстрые настройки",scene::rect(heading.l+dp(8),heading.t,heading.r,heading.b),dp(12),600,tint(heading,ink));
-        if heading.r-heading.l>=dp(320){label_right(dc,"После раскрытия",heading,dp(11),400,tint(heading,secondary));}
+        if heading.r-heading.l>=dp(320){label_right(dc,"Открывают настройки",scene::rect(heading.l,heading.t,heading.r-dp(8),heading.b),dp(11),400,tint(heading,secondary));}
         let look=d.look.get();
         let card=material_surface(look,hc,0x1b1e2d,0x25223a,5);
         let panel=material_surface(look,hc,0x11121a,0x151025,5);
@@ -3575,28 +3653,43 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
     if let Some(r)=layout.footer{
         let tint=group_tint(r);
         use crate::island_system_status::{link_caption,OutputEndpoint};
-        let state=match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"};
         let status=d.home_system_view().map_or(0,|v|{
             [link_caption(v.links.ethernet),link_caption(v.links.wifi),v.bluetooth.caption(),v.capture.caption()]
                 .into_iter().filter(|s|*s!="Нет данных").count()+usize::from(matches!(v.output,OutputEndpoint::Available{..}))
         });
         let text=if status==0{"Нет свежих системных данных".to_owned()}else{format!("Доступно источников: {status} из 5")};
-        let header=scene::rect(r.l,r.t,r.r,r.t+dp(19));
+        let header=scene::rect(r.l+dp(4),r.t+dp(2),r.r,r.t+dp(20));
         rounded(dc,scene::rect(r.l,r.t,r.r,r.t+dp(1)),dp(1),tint(blend(rgb(panel_color(d)),secondary,20)));
         label(dc,"Состояние системы",header,dp(11),600,tint(secondary));
-        label(dc,&text,scene::rect(r.l,r.t+dp(20),r.r,r.t+dp(41)),dp(14),600,tint(ink));
-        if r.r-r.l>=dp(380){label_right(dc,state,header,dp(11),500,tint(secondary));}
+        label(dc,&text,scene::rect(header.l,r.t+dp(22),r.r,r.t+dp(43)),dp(14),600,tint(ink));
         if status==0&&r.b-r.t>=dp(61){
-            label(dc,"Сеть, Bluetooth, аудио · VPN не проверяется",scene::rect(r.l,r.t+dp(42),r.r,r.b),dp(11),400,tint(secondary));
+            label(dc,if r.r-r.l>=dp(445){"Сеть, Bluetooth и аудио пока не измерены · VPN не проверяется"}else{"Сеть, Bluetooth, аудио · VPN не проверяется"},
+                scene::rect(header.l,r.t+dp(44),r.r,r.b),dp(11),400,tint(secondary));
         }
     }
     if let Some(r)=layout.actions{
-        label(dc,"Таймер  ·  Интервал  ·  Управление  ·  Питание",r,dp(11),500,tint(r,secondary));
+        // The real action labels depend on current focus and Studio availability;
+        // never invent them in a read-only projection. Share its four/five
+        // descriptors without creating any hit entries or allocating a table.
+        let width=g.target.r-g.target.l;
+        let logical_span=(width-32).max(1);
+        let x=|v|(r.l as i64+((v-16)as i64*(r.r-r.l)as i64/logical_span as i64))as i32;
+        for (area,_,name,symbol) in scene::home_bottom(d,width){
+            let bounds=scene::rect(x(area.l),r.t,x(area.r),r.b);
+            if gate.opacity(bounds)==0 || bounds.r-bounds.l<dp(54){continue;}
+            style.plate(dc,bounds,false,false);
+            if let Some(glyph)=symbol{
+                stroke_icon(dc,glyph,bounds.l+dp(10),(r.t+r.b-dp(16))/2,dp(16),secondary);
+                label(dc,name,scene::rect(bounds.l+dp(33),r.t,bounds.r-dp(4),r.b),dp(13),500,ink);
+            }else{
+                label_center(dc,name,scene::rect(bounds.l+dp(8),r.t,bounds.r-dp(7),r.b),dp(13),600,ink);
+            }
+        }
     }
 }
 fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
     if !page_preview(d,g){return;}
-    if d.page.get()==Page::Home{moving_home(dc,d,g,ink,secondary);return;}
+    if d.page.get()==Page::Home{moving_home(dc,d,g);return;}
     let dp=|x|d.dip(x);
     let shape=d.shape(g.panel,g.progress);
     let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
@@ -3891,7 +3984,7 @@ fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect
             &&music_lyric_preview(d,g).is_none_or(|p|!rects_near(r,p,dp(5)))
     };
     [scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(94)),
-     scene::rect(a.l+dp(20),dp(d.fit_y(106)),a.r-dp(20),dp(d.fit_y(134)))]
+     scene::rect(a.l+dp(16),dp(d.fit_y(106)),a.r-dp(16),dp(d.fit_y(134)))]
         .into_iter().find(|r|clear(*r))
         .or_else(||{
             // The nav can take the first row while the advancing cover still
@@ -3908,47 +4001,53 @@ fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect
                 &&moving_privacy_marker(d,g).is_none_or(|(p,_)|!rects_near(r,p,dp(8)))).then_some(r)
         })
 }
+// Paint one complete, passive, real-mode selector using the same materials
+// and 13/600 label contract as the settled segments. Bounds include a gap
+// between adjacent pills. A receding title alone owns the lane until retired.
+#[cfg(feature="gsmtc-media")]
+fn passive_modes(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,slot:Rect,style:PassiveStyle,alpha:u32){
+    use crate::island_media_center::MediaLayout::{CoverOnly,Split,LyricsOnly};
+    let modes:&[_]=if scene::narrow(g.target.r-g.target.l){&[(CoverOnly,"Плеер"),(LyricsOnly,"Текст")]}
+        else{&[(CoverOnly,"Плеер"),(Split,"Вместе"),(LyricsOnly,"Текст")]};
+    let width=slot.r-slot.l;let n=modes.len()as i32;let dp=|v|(v*style.dpi+48)/96;
+    for (i,(mode,name)) in modes.iter().enumerate(){
+        let x=slot.l+width*i as i32/n;
+        let r=scene::rect(x,slot.t,x+(width-dp(6))/n,slot.b);
+        let selected=*mode==d.media_layout.get();
+        // Keep the settled gain continuous during the Lyrics title->selector ramp.
+        // Before it lands, fade the new surface *from* its underlying flat panel,
+        // never paint title and selector together or composite a previous frame.
+        let gain=(alpha*100/256).min(100);
+        let faded=PassiveStyle{active:blend(style.panel,style.active,gain),card:blend(style.panel,style.card,gain),
+            edge:blend(style.panel,style.edge,gain),accent:blend(style.panel,style.accent,gain),..style};
+        faded.plate(dc,r,selected,false);
+        let color=if selected&&(!style.pure||style.hc){style.accent}else{style.ink};
+        label_center(dc,name,scene::rect(r.l+dp(8),r.t,r.r-dp(7),r.b),dp(13),600,anchor_color(dc,r,color,alpha));
+    }
+}
 #[cfg(feature="gsmtc-media")]
 fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>,ink:u32,secondary:u32){
     use crate::island_media_center::MediaLayout;
     let gate=shell_gate(d,g);let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
-    let hc=high_contrast();
+    let hc=high_contrast();let style=PassiveStyle::new(d.look.get(),dpi,hc);
     let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
     let passive=music_passive_nav(d,g,anchor);
-    if passive.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
+    if passive.is_some(){paint_passive_nav(dc,d,g,style);}
     cover_stage(dc,d,g,anchor,ink,secondary);
-    if let Some((slot,0,opacity))=lyrics_handoff(d,g) && opacity>0 {
+    let lyric_selector=lyrics_handoff(d,g).filter(|(_,title,opacity)|*title==0 && *opacity>0);
+    if let Some((slot,_,opacity))=lyric_selector {
         let w=g.target.r-g.target.l;let page=page_gate(d,g);
         let landed=scene::rect(dp(10),dp(d.fit_y(100)),dp(w-10),dp(d.fit_y(140)));
         if page.opacity(landed)==0 {
-            let labels:&[&str]=if scene::narrow(w){&["Плеер","Текст"]}else{&["Плеер","Вместе","Текст"]};
-            let n=labels.len()as i32;
-            for (i,title) in labels.iter().enumerate(){
-                let width=slot.r-slot.l;let i=i as i32;
-                let r=scene::rect(slot.l+width*i/n,slot.t,slot.l+width*(i+1)/n-dp(2),slot.b);
-                let selected=i==n-1;
-                let fg=if selected{ink}else{secondary};
-                if selected&&!hc{
-                    let col=anchor_color(dc,r,rgb(d.look.get().tint(0x463855)),opacity);
-                    rounded(dc,r,dp(20),col);
-                }
-                label_center(dc,title,r,dp(13),if selected{600}else{500},anchor_color(dc,r,fg,opacity));
-            }
+            passive_modes(dc,d,g,slot,style,opacity);
         }
     }
-    if let Some(r)=music_mode_preview(d,g,anchor){
+    if lyric_selector.is_none() && let Some(r)=music_mode_preview(d,g,anchor){
         let opacity=gate.opacity(r);
         let mode=match d.media_layout.get(){MediaLayout::CoverOnly=>"Плеер",MediaLayout::Split=>"Вместе",MediaLayout::LyricsOnly=>"Текст"};
         let state=music_info_ready(d,g)&&!music_footer_ready(d,g)&&d.media_enabled.get();
         if passive.is_some()&&!state&&r.r-r.l>=dp(360){
-            let layouts:&[(MediaLayout,&str)]=if scene::narrow(g.target.r-g.target.l){&[(MediaLayout::CoverOnly,"Плеер"),(MediaLayout::LyricsOnly,"Текст")]}
-                else{&[(MediaLayout::CoverOnly,"Плеер"),(MediaLayout::Split,"Вместе"),(MediaLayout::LyricsOnly,"Текст")]};
-            let cell=(r.r-r.l)/layouts.len()as i32;
-            for (i,(layout,caption)) in layouts.iter().copied().enumerate(){
-                let l=r.l+i as i32*cell;
-                label_center(dc,caption,scene::rect(l,r.t,l+cell,r.b),dp(12),
-                    if layout==d.media_layout.get(){650}else{500},anchor_color(dc,r,if layout==d.media_layout.get(){ink}else{secondary},opacity));
-            }
+            passive_modes(dc,d,g,r,style,opacity);
         }else{
             let status=if state{let v=d.media_view.borrow();format!("{mode} · {}",v.state)}else{format!("Музыка · {mode}")};
             label(dc,&status,r,dp(13),600,anchor_color(dc,r,secondary,opacity));
@@ -4031,16 +4130,27 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     #[cfg(feature="gsmtc-media")]
     if let Some(r)=travelling_cover(d,g){
         let size=r.r-r.l;
-        let drawn=!high_contrast() && track_art(d).is_some_and(|art|art.draw(dc,r.l,r.t,size));
-        if !drawn{
-            let solo=scene::media_wide_solo(g.target.r-g.target.l,d.media_layout.get());
-            if !high_contrast()&&size>=dp(36)&&shell_gate(d,g).opacity(r)>0{
-                let look=d.look.get();
-                let face=rgb(look.tint(0x25223a));let foot=rgb(look.tint(0x151025));
-                let _=glass::wash(dc,r,dp(13).min(size/3)as f32,face,foot);
+        let hc=high_contrast();
+        let art=(!hc).then(||track_art(d)).flatten();
+        let large=size>=dp(36)&&shell_gate(d,g).opacity(r)>0;
+        let solo=scene::media_wide_solo(g.target.r-g.target.l,d.media_layout.get());
+        // Travelling asset owns the only plate. The resting player uses a
+        // graphite wash, a 1-DIP inset, muted ink and a quiet light in solo.
+        let style=PassiveStyle::new(d.look.get(),dpi,hc);
+        if large{
+            let accent=art.as_ref().map_or_else(||if hc{style.ink}else{rgb(d.look.get().tint(0x9c7fdc))},|a|rgb(a.tint));
+            let shell=scene::rect(r.l-dp(1),r.t-dp(1),r.r+dp(1),r.b+dp(1));
+            if shell_gate(d,g).opacity(shell)>0{
+                paint_wash(dc,dpi,shell,18,blend(style.tile,accent,if art.is_some(){26}else{24}),style.panel,style.ink,hc);
+                if solo && art.is_none() && !hc && !style.pure {
+                    glass::ambient(dc,scene::rect(shell.l+dp(8),shell.t+dp(10),shell.r-dp(8),shell.b-dp(8)),style.accent,42);
+                }
             }
-            let glyph=dp(mix(16,if solo{54}else{36})).min(size);
-            stroke_icon(dc,Icon::Music,r.l+(size-glyph)/2,r.t+(size-glyph)/2,glyph,blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
+        }
+        let drawn=art.is_some_and(|a|a.draw(dc,r.l,r.t,size));
+        if !drawn{
+            let glyph=dp(mix(16,if solo{58}else{36})).min(size);
+            stroke_icon(dc,Icon::Music,r.l+(size-glyph)/2,r.t+(size-glyph)/2,glyph,blend(rgb(0xb5a2ff),style.low,(p*100.)as u32));
         }
     }
     #[cfg(feature="gsmtc-media")]
