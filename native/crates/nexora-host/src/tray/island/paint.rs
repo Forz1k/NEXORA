@@ -359,6 +359,10 @@ fn icon_paths(icon: Icon) -> &'static [&'static [(f32, f32)]] {
             &[(15.2, 8.8), (16.5, 10.2), (17.0, 12.0), (16.5, 13.8), (15.2, 15.2)],
             &[(18.0, 6.0), (20.0, 8.5), (21.0, 12.0), (20.0, 15.5), (18.0, 18.0)],
         ],
+        Icon::Muted => &[
+            &[(3.0,9.0),(7.0,9.0),(12.0,5.0),(12.0,19.0),(7.0,15.0),(3.0,15.0),(3.0,9.0)],
+            &[(15.5,9.0),(21.0,15.0)], &[(21.0,9.0),(15.5,15.0)],
+        ],
         Icon::Options => &[
             &[(3.0, 6.0), (9.0, 6.0)],
             &[(12.0, 6.0), (21.0, 6.0)],
@@ -695,6 +699,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let ink = surface(0xf3f2fa, 0xfcfbff, 8);
     let low = surface(0xb3b1c3, 0xd3c8f5, 8);
     let accent = theme(0xd2a8ff, 8);
+    // Pure is light, so do not run the high-luminance green through a hue shift.
+    let metric_ink=|c:u32|if look.theme==4 && !hc {
+        rgb(if c==0x4be08d || c==0x25b5d6 {0x126057}else{0x6840a5})
+    }else{theme(c,13)};
     let active = blend(card, theme(0x65429b, 5), 40);
     let box_ = |r: Rect, radius: i32, color, line| {
         let px = dp(1).max(1) as f32;
@@ -1042,7 +1050,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let (x,_)=g.shared_icon(start.l+10,start.t+10,31,d.fit_y(181),16,d.fit_y(170));
                     g.caption_after(64,x,16,14)
                 }else{64};
-                txt(name,label,y,w-50,y+38,15,600,ink);
+                txt(&format!("{name} · демо"),label,y,w-50,y+38,15,600,ink);
                 rounded(dc,rect(w-42,y+14,w-32,y+24),dp(10),rgb(0xff9a4d));
             }
             if d.focus.get()!=Focus::Idle {txt("Также активен таймер",18,248,w-18,270,11,500,low);}
@@ -1054,7 +1062,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let top = if small { 108 } else { 132 };
             // Character receives its own wash and halo, not another grid of cards.
             // Still picture: no voice capture, generated speech or activity implied.
-            wash(rect(16, 108, w - 16, if small{323}else{384}), 20, blend(card, accent, 15), panel);
+            if hc{wash(rect(16,108,w-16,if small{323}else{384}),20,card,panel);}
             if !hc && look.theme != 4 {
                 glass::ambient(dc,rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323)),theme(0xbd8aff,8),135);
                 glass::ambient(dc,rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380)),theme(0x6aafff,8),75);
@@ -1301,16 +1309,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let used=memory_value.and_then(|(used,total)|(total>0&&used<=total).then(||(used as u128*10_000/total as u128)as u32));
             if !scene::narrow(w){
                 let surface=rect(16,122,w-16,278);
-                wash(surface,17,blend(card,theme(0x25b5d6,8),9),panel);
+                if hc{wash(surface,17,card,panel);}
                 page_entry_accent(surface,theme(0x25b5d6,8),cpu_value.is_some()||used.is_some());
                 rounded(dc,rect(w/2,134,w/2+1,232),dp(1),blend(edge,panel,48));
                 for (r,(name,value,fraction,color)) in scene::pc_metric_fields(w).into_iter().zip([
                     ("CPU",cpu,cpu_value,0x25b5d6),("RAM",ram,used,0x9d87ff)
                 ]){
-                    let metric=theme(color,8);
+                    let metric=metric_ink(color);
                     txt(name,r.l,132,r.r,152,13,500,low);
                     txt(&value,r.l,155,r.r,185,25,650,if fraction.is_some(){ink}else{low});
-                    if let Some(bp)=fraction.filter(|v|*v<=10_000){
+                    if fraction.is_some_and(|v|v<=10_000){
                         let l=r.l;let right=r.r;
                         let history=d.load_history.borrow().series(name=="RAM");
                         let points:Vec<_>=history.iter().rev().take_while(|v|v.is_some()).copied().flatten().collect();
@@ -1319,14 +1327,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             let line:Vec<_>=points.iter().rev().enumerate().map(|(i,value)|
                                 at(l+(right-l)*i as i32/(points.len()-1)as i32,bottom-(bottom-top)*(*value as i32)/1000)).collect();
                             let mut under=line.clone();under.push(at(right,bottom));under.push(at(l,bottom));
-                            let _=glass::polygon(dc,&under,blend(card,metric,14));
+                            let _=glass::polygon(dc,&under,blend(panel,metric,8));
                             let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
-                        }else{
-                            let y=222;
-                            rounded(dc,rect(l,y,right,y+7),dp(7),rail);
-                            let pos=l+((right-l)as i64*bp as i64/10_000)as i32;
-                            if pos>l{rounded(dc,rect(l,y,pos,y+7),dp(7),metric);}
-                        }
+                        }else{txt("Первое измерение",l,197,right,228,12,400,low);}
                     }else{txt("Нет измерения",r.l,195,r.r,231,12,400,low);}
                 }
                 rounded(dc,rect(30,239,w-30,240),dp(1),blend(edge,panel,45));
@@ -1337,7 +1340,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     ("CPU",cpu,cpu_value,0x25b5d6),("GPU","—".into(),None,0x65dfd2),
                     ("RAM",ram,used,0x9d87ff),("VRAM","—".into(),None,0xffd287)
                 ]){
-                    let measured=fraction.is_some();let metric=theme(color,8);
+                    let measured=fraction.is_some();let metric=metric_ink(color);
                     let top=if measured{blend(card,metric,18)}else{panel};
                     wash(rect(r.l,r.t,r.r,r.b),15,top,card);
                     if measured{primary_crown(rect(r.l,r.t,r.r,r.b),15,metric);}
@@ -1442,7 +1445,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     label_right(dc,"Нет свежих данных о погоде",rect(a.weather.l,105,a.weather.r,139),dp(11),400,low);
                 }
                 let context=rect(a.context.l,a.context.t,a.context.r,a.context.b);
-                wash(context,17,blend(card,theme(0x7453de,8),10),panel);
+                if hc{wash(context,17,card,panel);}
                 let load=d.home_load();
                 page_entry_accent(context,theme(0x7453de,8),weather.is_some()||load.cpu.is_some()||load.memory.is_some());
                 rounded(dc,rect(a.split,160,a.split+1,292),dp(1),blend(edge,panel,46));
@@ -1460,12 +1463,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             stroke_icon(dc,Icon::Music,dp(r.l+1)+(side-glyph)/2,dp(d.fit_y(r.t+1))+(side-glyph)/2,glyph,low);
                         }
                     }
+                    // End cover recording before painting the separate metadata group.
+                    drop(group);
                     let info=a.media_info;
+                    let metadata=super::morph_text::group(dc,rect(info.l-2,185,info.r+2,255));
+                    if metadata.visible{
                     let title=if !d.media_enabled.get(){"Медиа отключены"}else if v.title.is_empty(){"Нет трека"}else{&v.title};
                     let sub=if !d.media_enabled.get(){"Выбери источник"}else if v.artist.is_empty(){v.state}else{v.artist.as_str()};
                     txt(title,info.l,187,info.r,215,17,650,ink);
                     txt(sub,info.l,216,info.r,236,13,400,low);
                     if d.media_enabled.get()&&!v.source.is_empty(){txt(player_name(&v.source),info.l,236,info.r,253,11,400,low);}
+                    }
                 }
                 #[cfg(not(feature="gsmtc-media"))]
                 {
@@ -1487,7 +1495,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     rounded(dc,rect(l,rail_y,right,rail_y+6),dp(6),rail);
                     if let Some(fraction)=fraction.filter(|v|*v<=1000){
                         let pos=l+(right-l)*fraction as i32/1000;
-                        if pos>l{rounded(dc,rect(l,rail_y,pos,rail_y+6),dp(6),theme(color,13));}
+                        if pos>l{rounded(dc,rect(l,rail_y,pos,rail_y+6),dp(6),metric_ink(color));}
                     }
                 }
                 txt("Быстрые настройки",24,318,w-24,336,12,600,low);
@@ -1595,7 +1603,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let end = l + (right - l) * part as i32 / 1000;
                     if end > l {
                         if !hc && look.theme != 4 { glass::ambient(dc, rect(l, y - 7, end, y + 17), theme(color, 13), 116); }
-                        rounded(dc, rect(l, y, end, y + 10), dp(10), theme(color, 13));
+                        rounded(dc, rect(l, y, end, y + 10), dp(10), metric_ink(color));
                     }
                 }
             };
@@ -1712,28 +1720,19 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
 
         }
         Page::Volume => {
-            icon(Icon::Sound, 20, 68, 24, ink);
-            txt("Громкость", 56, 62, w - 190, 98, 19, 600, ink);
+            let muted=d.volume_read.get().is_some_and(|state|state.muted());
+            icon(if muted{Icon::Muted}else{Icon::Sound},20,68,24,ink);
+            txt(if muted{"Звук выключен"}else{"Громкость"},56,62,w-126,98,19,600,ink);
             let (l, right) = (22, w - 22);
             rounded(dc, rect(l, 122, right, 130), dp(8), rail);
             if let Some(state) = d.volume_read.get() {
                 let x = l + (state.display_percent() as i32 * (right - l)) / 100;
-                rounded(
-                    dc,
-                    rect(l, 122, x.max(l + 8), 130),
-                    dp(8),
-                    theme(0xb35cff, 13),
-                );
-                rounded(
-                    dc,
-                    rect(x - 9, 117, x + 9, 135),
-                    dp(18),
-                    theme(0xffffff, 14),
-                );
+                // A read-only meter: do not paint a draggable knob or nonzero fill at 0%.
+                if x>l{rounded(dc,rect(l,122,x,130),dp(8),if muted{low}else{accent});}
                 label_right(
                     dc,
-                    &state.label().replace("Громкость Windows: ", ""),
-                    rect(w - 210, 62, w - 62, 98),
+                    &format!("{}%",state.display_percent()),
+                    rect(w-122,62,w-62,98),
                     dp(19),
                     600,
                     ink,
@@ -1762,7 +1761,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
         Page::Timer => {
-            if !d.frame.get().is_some_and(|g|g.morph && g.source==2){
+            if scene::timer_has_icon(w) && !d.frame.get().is_some_and(|g|g.morph && g.source==2){
                 let group=super::morph_text::group(dc,rect(16,77,48,109));
                 if group.visible{icon(Icon::Clock, 18, 79, 28, ink);}
             }
@@ -1777,10 +1776,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 Focus::Running(_) => "До конца",
             };
             let end = scene::timer_cut(w) - 3;
-            let label=if let Some(g)=d.frame.get().filter(|g|g.morph && g.source==2) {
-                let (x,_,size)=g.timer_icon(d);
-                g.caption_after(57,x,size,8)
-            }else{57};
+            let label=scene::timer_text_left(w);
+            // Keep the numerals stationary. During a transition the source clock
+            // may occupy this row temporarily: reveal neither half of the timer.
+            let timer_bounds=rect(label,67,end,117);
+            let group=super::morph_text::group(dc,timer_bounds);
+            let clear=d.frame.get().filter(|g|g.morph && g.source==2)
+                .is_none_or(|g|timer_traveller(d,g).is_none_or(|art|
+                    !rects_near(translated(timer_bounds,dp(g.page_origin())),art,dp(4))));
+            if group.visible && clear{
             txt(cap, label, 67, end, 87, 12, 500, low);
             txt(
                 &format!("{:02}:{:02}", sec / 60, sec % 60),
@@ -1792,6 +1796,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 650,
                 ink,
             );
+            }
         }
         Page::Power => {
             icon(Icon::Power, 20, 68, 24, ink);
@@ -1832,8 +1837,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let a=scene::media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 let player=rect(a.l,a.t,a.r,a.b);
-                wash(player,18,card,panel);
                 let solo=scene::media_wide_solo(w,layout);
+                if !solo || hc{wash(player,18,card,panel);}
                 let cover=scene::media_cover(w,layout);
                 let info=scene::media_info(w,layout);
                 let (l,top)=(cover.l,cover.t);
@@ -1843,7 +1848,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let player_accent=blend(accent,art_accent,44);
                 if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,(a.l+255).min(a.r-8),a.t+142),art_accent,70);
                     glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
-                primary_crown(player,18,player_accent);
+                if !solo{primary_crown(player,18,player_accent);}
                 if solo{page_entry_accent(player,player_accent,art_image.is_some());}
                 // Only the actual layered moving-page pass has a later shared
                 // cover/header draw. Avoid a stationary second plate there;
@@ -1893,13 +1898,23 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     }
                     for act in [Action::Previous,if d.playing(){Action::Pause}else{Action::Play},Action::Next]{
                         let logical=scene::transport(w,layout,act);
-                        if !travelling_control_clear(d,rect(logical.l-3,logical.t-3,logical.r+3,logical.b+3)){continue;}
-                        let r=rect(logical.l,logical.t,logical.r,logical.b);
+                        let bounds=rect(logical.l-3,logical.t-3,logical.r+3,logical.b+3);
+                        let previous=scene::transport(w,layout,Action::Previous);
+                        let next=scene::transport(w,layout,Action::Next);
+                        let center=scene::transport(w,layout,Action::Play);
+                        let row=rect(previous.l-6,center.t-6,next.r+6,center.b+6);
+                        if !travelling_control_clear(d,row){continue;}
+                        let group=super::morph_text::group_in(dc,bounds,row);
+                        if !group.visible{continue;}
+                        let fitted=rect(logical.l,logical.t,logical.r,logical.b);
+                        let side=(fitted.r-fitted.l).min(fitted.b-fitted.t).max(1);
+                        let x=(fitted.l+fitted.r-side)/2;let y=(fitted.t+fitted.b-side)/2;
+                        let r=scene::rect(x,y,x+side,y+side);
                         let live=v.actions&act.bit()!=0;
                         let hot=d.hot.get()==Some(Target::Transport(act));
                         let main=matches!(act,Action::Play|Action::Pause);
                         if main||hot {
-                            wash(r,26,blend(card,ink,if hot{12}else{5}),panel);
+                            wash(r,27,blend(card,ink,if hot{18}else{9}),panel);
                             if main&&live{glass::ring(dc,r,dp(1).max(1) as f32,blend(edge,ink,38));}
                         }
                         symbol(act,(logical.l+logical.r)/2,(logical.t+logical.b)/2,if main{11}else{9},if live{ink}else{blend(edge,low,23)});
@@ -1937,7 +1952,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     _=>{
                         txt("Нет текста",r.l+16,r.t+87,r.r-16,r.t+120,25,650,ink);
                         txt(if !d.media_enabled.get()||d.lyric_status.get().is_empty(){"Текст не загружен."}else{d.lyric_status.get()},r.l+16,r.t+123,r.r-16,r.t+145,13,400,low);
-                        txt("Автоматический поиск выключен.",r.l+16,r.t+149,r.r-16,r.t+171,13,400,low);
+                        // No fictitious online lookup or manufactured lyrics. The actual
+                        // local-file action is supplied by scene::buttons.
                     }
                 }
 
@@ -1946,10 +1962,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     }
     let tab_moving=if !transforming && !hc {d.tab_position(now)}else{None};
     if let Some(i)=tab_moving {
-        let tw=((w-36)/Page::TABS.len()as i32).max(36);
-        let left=18+(i*tw as f32).round()as i32;
-        let area=rect(left,65,left+tw-4,99);
-        box_(area,12,active,blend(edge,accent,80));
+        let (i,gain)=d.tab_motion.get().map_or((i,100),|m|m.selection(now));
+        let pos=i.clamp(0.,(Page::TABS.len()-1)as f32);
+        let index=pos.floor() as usize;
+        let a=scene::tab_rect(w,index);let b=scene::tab_rect(w,(index+1).min(Page::TABS.len()-1));
+        let x=|v:i32,z:i32|v+((z-v)as f32*(pos-index as f32)).round()as i32;
+        let area=rect(x(a.l,b.l),a.t,x(a.r,b.r),a.b);
+        box_(area,12,blend(panel,active,gain),blend(panel,blend(edge,accent,80),gain));
     }
     for b in scene::buttons_with_clipboard(d,w,clipboard_frame.as_ref()) {
         let r = b.area;
@@ -1963,13 +1982,19 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         let tab = r.t == 65;
         // The entire control must fit: never show an empty piece of the selected
         // background or half a tab while its caption is still outside the rim.
-        let over=if tab && w>=700{(tab_block(&b.text)+16-(r.r-r.l)).clamp(0,10)/2}else{0};
         let pad=if !hc && look.theme!=4 && b.primary {6}else{1};
-        let bounds=rect(r.l-over-pad,r.t-pad,r.r+over+pad,r.b+pad);
-        let group=super::morph_text::group(dc,bounds);
-        if !group.visible{continue;}
+        let bounds=rect(r.l-pad,r.t-pad,r.r+pad,r.b+pad);
+        let whole=if tab{rect(12,59,w-12,105)}else{bounds};
         #[cfg(feature="gsmtc-media")]
-        if !travelling_control_clear(d,bounds){continue;}
+        let whole=if matches!(b.target,Target::MediaLayout(_)) {
+            // The layout selector is one segmented control, not three independent
+            // context-free routes. No segment appears before the whole rail fits.
+            rect(10,100,w-10,140)
+        }else{whole};
+        #[cfg(feature="gsmtc-media")]
+        if !travelling_control_clear(d,whole){continue;}
+        let group=super::morph_text::group_in(dc,bounds,whole);
+        if !group.visible{continue;}
         let hot = d.hot.get() == Some(b.target);
         let quick = scene::is_home_tile(page, b.target);
         #[cfg(feature="gsmtc-media")]
@@ -2011,13 +2036,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 wash(area,12,tile,panel);
             }
         } else if !tab || (b.primary && tab_moving.is_none()) || (hot && tab_moving.is_none()) {
-            // The longest label needs a little more room around it than its even share.
-            let out = if tab && w >= 700 {
-                (tab_block(&b.text) + 16 - (r.r - r.l)).clamp(0, 10) / 2
-            } else {
-                0
-            };
-            let area = rect(r.l - out, r.t, r.r + out, r.b);
+            // Never expand a painted tab beyond its actual hit target.
+            let area = rect(r.l, r.t, r.r, r.b);
             if !hc && !b.primary && !hot && !tab {
                 // Inactive controls still have a clear filled hit surface. Save bright
                 // borders for focus, interaction and the primary action.
@@ -2028,7 +2048,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 wash(area, 12, color, panel);
             } else {
             if !hc && look.theme != 4 && b.primary {
-                glass::ambient(dc, rect(r.l - out - 5, r.t - 6, r.r + out + 5, r.b + 6), accent, 85);
+                glass::ambient(dc, rect(r.l - 5, r.t - 6, r.r + 5, r.b + 6), accent, 85);
             }
             box_(
                 area,
@@ -2064,7 +2084,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if tab {
             let c = if b.primary || hot { ink } else { low };
             if let Some(ic) = b.icon {
-                if w < 700 {
+                if w < 620 {
                     icon(ic, (r.l + r.r) / 2 - 7, r.t + 3, 14, c);
                     label_center(
                         dc,
@@ -2077,12 +2097,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 } else {
                     let block = tab_block(&b.text).min(wide - 4);
                     let x = (r.l + r.r - block) / 2;
-                    let y = (r.t + r.b) / 2 - 9;
+                    let y = (r.t + r.b) / 2 - 8;
                     // Same outline in all selection states and sizes. The
                     // existing pill and text weight indicate selected page.
-                    icon(ic, x, y, 18, c);
+                    icon(ic, x, y, 16, c);
                     let weight = if b.primary { 600 } else { 500 };
-                    txt(&b.text, x + 26, r.t, r.r - 2, r.b, tab_horizontal_size(wide), weight, c);
+                    txt(&b.text, x + 22, r.t, r.r - 2, r.b, 13, weight, c);
                 }
             }
             continue;
@@ -2189,20 +2209,11 @@ fn player_name(source: &str) -> &str {
         other => other,
     }
 }
-/// Icon, gap and an estimate of the label at 14 DIP, enough to centre a tab.
-fn tab_block(text: &str) -> i32 {
-    text.chars().count() as i32 * 9 + 27
-}
-fn tab_vertical_size(width:i32)->i32{
-    // At 340 DIP the six existing targets share 50 DIP; the narrower
-    // Inter label "Музыка" genuinely overflowed 11 DIP in hosted GDI.
-    if width<400{10}else{11}
-}
-fn tab_horizontal_size(width:i32)->i32{
-    // Keep the existing icon/gap/target geometry. Conservative text slots
-    // account for the same measured Inter face over owner-scale rounding.
-    match width{..=112=>10,113..=121=>11,122..=130=>12,_=>13}
-}
+// Nominal tab block widths at Inter 13 (icon + gap + advance with GDI rounding).
+fn tab_block(text:&str)->i32{22+match text{
+    "Главная"=>57,"Музыка"=>55,"ПК"=>22,"Инструменты"=>94,"Виджеты"=>64,"Аврора"=>52,_=>64
+}}
+fn tab_vertical_size(width:i32)->i32{if width<400{10}else if width<500{11}else{12}}
 
 #[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn assert_typography_key_fit(d:&Data){
@@ -2213,7 +2224,19 @@ pub(super) fn assert_typography_key_fit(d:&Data){
     let prior_page=d.page.get();
     let prior_focus=d.focus.replace(Focus::Paused(std::time::Duration::from_secs(300)));
     d.page.set(Page::Timer);
-    for width in [340,408]{
+    for width in [340,350,360,370,379,380,387,390,400,405,408]{
+        let end=scene::timer_cut(width)-3;
+        for value in ["05:00","99:59"] {
+            assert!(text_fits_in_band(d,value,24,650,scene::timer_text_left(width),end,Some(32)),"timer {value} width {width}");
+        }
+        assert!(text_fits_in(d,"Звук выключен",19,600,56,width-126),"mute status width {width}");
+        assert!(text_fits_in(d,"100%",19,600,width-122,width-62),"level width {width}");
+        for state in [Focus::Idle,Focus::Running(Instant::now()+std::time::Duration::from_secs(60)),Focus::Paused(std::time::Duration::from_secs(500)),Focus::Done]{
+            d.focus.set(state);
+            let routes=scene::buttons(d,width);
+            assert!(routes.iter().filter(|b|!b.text.is_empty()).all(|b|button_text_fits(d,b)),"timer controls {state:?} width {width}");
+        }
+        d.focus.set(Focus::Paused(std::time::Duration::from_secs(300)));
         let buttons=scene::buttons(d,width);
         let b=buttons.iter().find(|b|b.target==Target::Focus).expect("timer resume");
         assert_eq!(b.text,"Продолжить");
@@ -2337,12 +2360,12 @@ pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
 #[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool {
     let r = b.area;
-    if w < 700 {
+    if w < 620 {
         text_fits_in(d, &b.text, tab_vertical_size(w), 500, r.l + 1, r.r - 1)
     } else {
         let block = tab_block(&b.text).min(r.r - r.l - 4);
-        let l = (r.l + r.r - block) / 2 + 26;
-        text_fits_in(d, &b.text, tab_horizontal_size(r.r-r.l), 600, l, r.r - 2)
+        let l = (r.l + r.r - block) / 2 + 22;
+        text_fits_in(d, &b.text, 13, 600, l, r.r - 2)
     }
 }
 #[cfg(all(test, feature = "gsmtc-media"))]
@@ -2400,6 +2423,36 @@ fn text_fits_in_band(
     };
     ok
 }
+fn translated(r:Rect,dx:i32)->Rect{scene::rect(r.l+dx,r.t,r.r+dx,r.b)}
+fn rects_near(a:Rect,b:Rect,pad:i32)->bool{
+    a.l<b.r+pad && a.r>b.l-pad && a.t<b.b+pad && a.b>b.t-pad
+}
+// No destination icon on a narrow timer. Retire the compact glyph in the upper
+// lane rather than landing over MM:SS. Symmetric on reverse (no sticky state).
+fn timer_traveller(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    if g.source!=2 || d.page.get()!=Page::Timer{return None;}
+    let (x,y,size)=g.timer_icon(d);
+    if !scene::timer_has_icon(g.target.r-g.target.l) && y+size>=d.fit_y(62){return None;}
+    Some(scene::rect(d.dip(x),d.dip(y),d.dip(x)+d.dip(size),d.dip(y)+d.dip(size)))
+}
+fn privacy_traveller(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    if g.source!=2{return None;}
+    #[cfg(any(feature="gsmtc-media",test))]
+    let start=super::liquid::parts(g.row)[2]?;
+    #[cfg(feature="gsmtc-media")]
+    if d.page.get()==Page::Privacy && matches!(d.privacy.view(),super::privacy::View::Active(..)){
+        let (x,y)=g.shared_icon(start.l+8,(start.t+start.b)/2-8,25,d.fit_y(178),16,d.fit_y(172));
+        return Some(scene::rect(d.dip(x),d.dip(y),d.dip(x+16),d.dip(y+16)));
+    }
+    #[cfg(test)]
+    if d.page.get()==Page::PrivacyFixture{
+        let (x,y)=g.shared_icon(start.l+10,start.t+10,31,d.fit_y(181),16,d.fit_y(170));
+        let m=4+(2.*g.progress).round()as i32;
+        return Some(scene::rect(d.dip(x-m),d.dip(y-m),d.dip(x+16+m),d.dip(y+16+m)));
+    }
+    #[cfg(not(any(feature="gsmtc-media",test)))] let _=d;
+    None
+}
 /// Shared elements stay at normal text metrics while the content clip grows.
 pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let r=g.panel;
@@ -2413,7 +2466,16 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let end=(g.target.l+g.target.r)/2;
     let alpha=if g.source==1{100}else if g.sibling_visible(1){0}else{78+(p*22.)as u32};
     let ink=blend(rgb(panel_color(d)),ink,alpha);
-    if g.source==1 || (alpha>0 && r.r-r.l>=196) {
+    let title_ink=scene::rect(dp(head-90),dp(y-18),dp(head+92),dp(y+18));
+    // Keep the travelling object continuous; defer the entire secondary header
+    // until it clears both brand and date, with the same decision on reverse.
+    #[cfg(feature="gsmtc-media")]
+    let cover_blocks=travelling_cover(d,g).is_some_and(|art|rects_near(art,title_ink,dp(8)));
+    #[cfg(not(feature="gsmtc-media"))] let cover_blocks=false;
+    let mut blocked=timer_traveller(d,g).is_some_and(|art|rects_near(art,title_ink,dp(8)));
+    if let Some(art)=privacy_traveller(d,g){blocked|=rects_near(art,title_ink,dp(8));}
+    let header_clear=!cover_blocks && !blocked;
+    if g.source==1 || (header_clear && alpha>0 && r.r-r.l>=196) {
         let hx=if g.source==1 {mix(start.l+12,end-88)}else{head-88};
         let size=if g.source==1{mix(20,24)}else{24};
         let _=glass::mark(dc,dp(hx),dp(y-size/2),dp(size));
@@ -2447,9 +2509,8 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         rounded(dc,badge,dp(20),rgb(if telegram{0x26a5e4}else{0x5865f2}));
         let _=glass::fixture_app_mark(dc,telegram,dp(x),dp(top),dp(16));
     }
-    if g.source==2 && d.page.get()==Page::Timer {
-        let (x,y,size)=g.timer_icon(d);
-        stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),blend(rgb(d.look.get().tint(0xd2a8ff)),ink,(p*100.)as u32));
+    if let Some(r)=timer_traveller(d,g) {
+        stroke_icon(dc,Icon::Clock,r.l,r.t,r.r-r.l,blend(rgb(d.look.get().tint(0xd2a8ff)),ink,(p*100.)as u32));
     }
     // Until the neighboring privacy lane retires, it already shows the dot.
     // Afterwards carry one marker inside the growing rim, away from clock ink.

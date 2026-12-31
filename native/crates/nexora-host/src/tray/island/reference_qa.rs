@@ -1343,6 +1343,24 @@ fn native_liquid_motion_v3_owned_visual_frames(){
     d.volume_read.set(crate::island_model::volume::State::new(0.7,false));
     d.paint_layout(true);capture(&island,&dir,"19-volume-demo.bmp");
     assert!(d.volume_outcome.get().is_none());
+    // Separate, exact synthetic samples. Do not alter the legacy 32-file inventory.
+    let art313=dir.join("v313-art");std::fs::create_dir(&art313).unwrap();
+    let prior=d.focus.get();
+    for (width,level,muted,name) in [
+        (340,0.7,true,"volume-340-muted-70.bmp"),(550,0.7,true,"volume-550-muted-70.bmp"),
+        (550,0.,false,"volume-550-zero-active.bmp"),(550,0.7,false,"volume-550-active-70.bmp")
+    ]{
+        d.qa_width.set(Some(width));d.volume_read.set(crate::island_model::volume::State::new(level,muted));
+        d.paint_layout(true);capture(&island,&art313,name);
+        assert!(d.volume_outcome.get().is_none());
+    }
+    d.page.set(Page::Timer);d.qa_width.set(Some(340));
+    for (focus,name) in [(Focus::Idle,"timer-340-idle.bmp"),(Focus::Paused(std::time::Duration::from_secs(5999)),"timer-340-paused-max.bmp")]{
+        d.focus.set(focus);d.paint_layout(true);capture(&island,&art313,name);
+    }
+    d.qa_width.set(None);d.focus.set(prior);d.page.set(Page::Volume);
+    d.volume_read.set(crate::island_model::volume::State::new(0.7,false));d.paint_layout(true);
+    println!("NX313_ART_GATE=PASS;frames=6;synthetic_only;desktop=NOT_CAPTURED");
     d.reference_privacy.set(0);d.media_enabled.set(false);d.focus.set(Focus::Idle);
     let clipboard_state=d.clipboard.borrow().state();
     assert!(matches!(clipboard_state,super::super::clipboard_session::SessionState::Off|super::super::clipboard_session::SessionState::Unavailable));

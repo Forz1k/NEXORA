@@ -1,12 +1,12 @@
 name: Island 3.1 bounded media artwork
 on:
   push:
-    branches: [design/island-31-media-art, design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass]
+    branches: [design/island-31-media-art, design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa]
 permissions:
   contents: read
 jobs:
   media:
-    if: github.repository == 'Forz1k/NEXORA' && github.event.after == github.sha && (github.ref == 'refs/heads/design/island-31-media-art' || (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || github.ref == 'refs/heads/design/island-3-1-2-living-glass')))
+    if: github.repository == 'Forz1k/NEXORA' && github.event.after == github.sha && (github.ref == 'refs/heads/design/island-31-media-art' || (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa'))))
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:
@@ -22,7 +22,8 @@ jobs:
       - name: Exact source, strict default and media builds
         run: |
           if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){ throw 'Unexpected source' }
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass'){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa'){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
           Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
           rustup toolchain install 1.100.1 --profile minimal --component clippy
           if($LASTEXITCODE){throw 'Toolchain'}
@@ -47,7 +48,7 @@ jobs:
           $out=Join-Path $env:RUNNER_TEMP 'nx31-art-png'
           New-Item -ItemType Directory $out|Out-Null
           $names=@('compact','opening-early','opening-middle','opening-late','player','changed-track-no-cover')
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass'){$names+=@('album-colors','album-colors-fallback')}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){$names+=@('album-colors','album-colors-fallback')}
           foreach($name in $names){
             $src=Join-Path $env:RUNNER_TEMP "nx31-art-frames/$name.bmp"
             $im=[Drawing.Image]::FromFile($src)

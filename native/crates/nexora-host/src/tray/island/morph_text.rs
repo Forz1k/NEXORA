@@ -24,7 +24,10 @@ impl Gate {
         let l=r.l+self.offset; let right=r.r-1+self.offset;
         // A rounded rectangle is convex: all four corners inside means the whole run fits.
         let inset=margin(l,r.t).min(margin(right,r.t)).min(margin(l,r.b-1)).min(margin(right,r.b-1));
-        let t=((inset-1.)/self.ramp.max(1) as f32).clamp(0.,1.);
+        // Five logical pixels of air separate a complete group from the shell. The
+        // edge fade in the compositor ends before this line at every DPI.
+        let safe=(self.ramp as f32*5./12.).max(1.);
+        let t=((inset-safe)/self.ramp.max(1) as f32).clamp(0.,1.);
         (256.*t*t*(3.-2.*t)).round() as u32
     }
 }
@@ -70,19 +73,27 @@ impl Drop for Group {
     }
 }
 pub(super) fn group(dc:Raw,r:Rect)->Group {
+    group_in(dc,r,r)
+}
+// The capture area belongs to this member. Visibility belongs to its full
+// semantic row. Do not make six copies of the entire nav bar for six buttons.
+pub(super) fn group_in(dc:Raw,r:Rect,whole:Rect)->Group {
     let owned=active(dc);
-    let (alpha,old)=if owned{before(dc,r)}else{(256,None)};
+    let (alpha,old)=if owned{before_in(dc,r,whole)}else{(256,None)};
     if owned{STATE.with_borrow_mut(|s|s.as_mut().unwrap().group=true);}
     Group{dc,owned,before:old,visible:alpha>0}
 }
-pub(super) struct Before {bounds:Rect,pixels:Vec<u32>}
+pub(super) struct Before {bounds:Rect, captured:Rect,pixels:Vec<u32>}
 #[link(name="gdi32")]
 unsafe extern "system" {fn GdiFlush()->i32;}
 pub(super) fn before(dc:Raw,bounds:Rect)->(u32,Option<Before>){
+    before_in(dc,bounds,bounds)
+}
+fn before_in(dc:Raw,area:Rect,bounds:Rect)->(u32,Option<Before>){
     STATE.with_borrow_mut(|s|{
         let Some(s)=s.as_mut().filter(|s|s.dc==dc) else{return (256,None)};
         let Some(b)=&s.backing else{return (s.gate.opacity(bounds),None)};
-        let r=Rect{l:bounds.l.clamp(0,b.width),t:bounds.t.clamp(0,b.height),r:bounds.r.clamp(0,b.width),b:bounds.b.clamp(0,b.height)};
+        let r=Rect{l:area.l.clamp(0,b.width),t:area.t.clamp(0,b.height),r:area.r.clamp(0,b.width),b:area.b.clamp(0,b.height)};
         if r.l>=r.r || r.t>=r.b {return (0,None)}
         let n=((r.r-r.l)*(r.b-r.t))as usize;
         if n>65536 || s.count+n>524288 || s.patches.len()>=160 {s.complete=false;return (s.gate.opacity(bounds),None)}
@@ -95,7 +106,7 @@ pub(super) fn before(dc:Raw,bounds:Rect)->(u32,Option<Before>){
             pixels.extend_from_slice(unsafe{std::slice::from_raw_parts(b.ptr.add(at),(r.r-r.l)as usize)});
         }
         s.count+=n;
-        (256,Some(Before{bounds:r,pixels}))
+        (256,Some(Before{bounds,captured:r,pixels}))
     })
 }
 pub(super) fn after(dc:Raw,before:Before){
@@ -103,14 +114,14 @@ pub(super) fn after(dc:Raw,before:Before){
         let Some(s)=s.as_mut().filter(|s|s.dc==dc) else{return};
         let Some(b)=&s.backing else{return};
         unsafe{GdiFlush()};
-        let r=before.bounds;let mut old=before.pixels.into_iter();let mut changes=Vec::new();
+        let r=before.captured;let mut old=before.pixels.into_iter();let mut changes=Vec::new();
         for y in r.t..r.b {for x in r.l..r.r{
             let at=(y*b.width+x)as usize;
             let prev=old.next().unwrap();
             let next=unsafe{*b.ptr.add(at)};
             if prev!=next {changes.push((at as u32,prev,next));}
         }}
-        if !changes.is_empty(){s.patches.push(Patch{bounds:r,changes});}
+        if !changes.is_empty(){s.patches.push(Patch{bounds:before.bounds,changes});}
     });
 }
 #[cfg(test)]
@@ -126,6 +137,42 @@ mod tests {
         let partial=gate.opacity(rect(47,25,198,45)); assert!(partial>0&&partial<256);
         let translated=Gate{offset:30,..gate};
         assert_eq!(translated.opacity(rect(28,28,170,42)),256);
+    }
+    #[test] fn reversible_semantic_rows_stay_inside_the_actual_rounded_panel(){
+        use super::super::{liquid::FrameGeometry,scene::{rect,CompactLayout}};
+        let row=CompactLayout{media:Some(rect(3,0,155,36)),core:rect(160,0,357,36),activity:Some(rect(362,0,545,36))};
+        for width in [340,360,379,380,408,420,550,619,620,640,700,850]{
+          for height in [360,410,441,550]{for dpi in [76,96,115,120,144,192]{
+            let dp=|x:i32|(x*dpi+48)/96;
+            let target=rect(7,0,width+7,height);
+            let boxes=[rect(12,59,width-12,105),rect(10,100,width-10,140),rect(122,185,width/2-2,255),rect(width/2-98,298,width/2+98,364)];
+            for source in 0..3{
+              let mut prev=None;
+              for (from,to) in [(0i32,200i32),(200,30),(30,70),(70,0),(0,86),(86,20),(20,136),(136,10),(10,180),(180,0)]{
+                for n in 0..=(to-from).abs(){
+                    let step=if to>=from{from+n}else{from-n};
+                    let p=step as f32/200.;
+                    let mut geom=FrameGeometry::new(row,source,target,p,true);
+                    if let Some(old)=prev{geom.carry(old,to>=from);}prev=Some(geom);
+                    let a=geom.panel;
+                    let shape=Shape{area:rect(dp(a.l),dp(a.t),dp(a.r),dp(a.b)),radius:dp(18)as f32};
+                    let gate=Gate{shape,offset:dp(geom.page_origin()),ramp:dp(12)};
+                    for b in boxes{
+                        let run=rect(dp(b.l),dp(b.t),dp(b.r),dp(b.b));
+                        if gate.opacity(run)==0{continue;}
+                        for x in [run.l+gate.offset,run.r-1+gate.offset]{for y in [run.t,run.b-1]{
+                            // Independent raster coverage around each painted extremum.
+                            let inset=dp(4).max(1);
+                            for (dx,dy) in [(inset,0),(-inset,0),(0,inset),(0,-inset)]{
+                                assert_eq!(shape.cover(x+dx,y+dy),255,"partial group width={width} height={height} dpi={dpi} source={source} p={p}");
+                            }
+                        }}
+                    }
+                }
+              }
+            }
+          }}
+        }
     }
     #[test] fn reveal_does_not_overwrite_later_paint_or_another_rows_pixels(){
         let rect=super::super::scene::rect;

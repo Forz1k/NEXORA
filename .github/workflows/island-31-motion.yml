@@ -1,7 +1,7 @@
 name: Island 3.1 motion gate
 on:
   push:
-    branches: [design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass]
+    branches: [design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   motion:
-    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || github.ref == 'refs/heads/design/island-3-1-2-living-glass')) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa'))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -26,7 +26,8 @@ jobs:
           git merge-base --is-ancestor 9b319bcc18e80e18e1e48db2317ec9a3959c9602 HEAD
           if($LASTEXITCODE){throw 'Wrong base'}
           if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish'){git merge-base --is-ancestor c9e56d4431b387352b170265f6dafd91a5841831 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1 L base'}}
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass'){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa'){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
           Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
           Set-Location native
           rustup toolchain install 1.100.1 --profile minimal --component clippy
@@ -85,13 +86,13 @@ jobs:
           $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::privacy_ui::tests::owned_metadata_ui -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log | Out-Host
           if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass') -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass') -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass') -and ($log -join "`n") -notmatch 'NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED'){throw 'Expanded privacy marker proof missing'}
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -and ($log -join "`n") -notmatch 'NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only'){throw 'Private contour live without cache evidence missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')) -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')) -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')) -and ($log -join "`n") -notmatch 'NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED'){throw 'Expanded privacy marker proof missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa') -and ($log -join "`n") -notmatch 'NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only'){throw 'Private contour live without cache evidence missing'}
           Add-Type -AssemblyName System.Drawing
           $names=@('off','unavailable','observed','active','more','revoked','compact-unavailable','compact-split','mixed-active','mixed-unknown','mixed-off')
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass'){$names+=@('timer-active','timer-unknown','timer-off')}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){$names+=@('timer-active','timer-unknown','timer-off')}
           foreach($name in $names){
             $f=Get-Item -LiteralPath (Join-Path $raw ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Invalid synthetic output'}
@@ -105,7 +106,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: V3.1.2 exact owned Living Glass matrix and flow recordings
-        if: github.ref == 'refs/heads/design/island-3-1-2-living-glass'
+        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')
         run: |
           $env:NEXORA_ISLAND_HOSTED_HWND='1'
           $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx312-living-profile'
@@ -145,14 +146,14 @@ jobs:
           }
           @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual own native layered HWND; synthetic metadata only; no desktop';matrix=118;flows=5;physical='NOT_RUN'}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref == 'refs/heads/design/island-3-1-2-living-glass'
+        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')
         with:
           name: island312-owned-living-matrix
           path: ${{ runner.temp }}/nx312-living-reviewed/
           retention-days: 1
           if-no-files-found: error
       - name: Build exact private-candidate product executable (no upload)
-        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || github.ref == 'refs/heads/design/island-3-1-2-living-glass'
+        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')
         run: |
           if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Wrong source'}
           foreach($key in 'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER'){if([Environment]::GetEnvironmentVariable($key)){throw "Unexpected compiler override: $key"}}
@@ -167,7 +168,7 @@ jobs:
           Write-Host "NX311_PRODUCT commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim()) sha256=$hash bytes=$($exe.Length) uploaded=NO signature=$((Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status)"
           # Public repository: do not upload or publish executable.
   studio:
-    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || github.ref == 'refs/heads/design/island-3-1-2-living-glass')) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa'))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 18
     steps:

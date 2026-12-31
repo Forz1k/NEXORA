@@ -64,6 +64,13 @@ impl CursorGlow {
 pub(super) struct TabMotion{from:f32,to:f32,at:Instant}
 impl TabMotion{
     pub fn new(from:f32,to:f32,at:Instant)->Self{Self{from,to,at}}
+    // For a distant tab keep the selection at its destination and fade its
+    // face in; sweeping a filled pill over unrelated labels implies selection.
+    pub fn selection(self,now:Instant)->(f32,u32){
+        if (self.to-self.from).abs()<=1.001{return (self.sample(now).0,100);}
+        let p=(now.saturating_duration_since(self.at).as_secs_f32()/0.11).clamp(0.,1.);
+        (self.to,(100.*p*p*(3.-2.*p)).round()as u32)
+    }
     pub fn sample(self,now:Instant)->(f32,bool){
         let p=(now.saturating_duration_since(self.at).as_secs_f32()/0.17).clamp(0.,1.);
         let t=p*p*(3.-2.*p);(self.from+(self.to-self.from)*t,p<1.&&self.from!=self.to)

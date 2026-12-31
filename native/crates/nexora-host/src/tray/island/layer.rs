@@ -342,7 +342,8 @@ impl Data {
                             let alpha=(256.*shown*(2.-shown)) as u32;
                             let body=if self.look.get().theme==4{paint::panel_color(self)}else{0x09090e};
                             let a=shape.area;
-                            let fade=(self.dip(22)as f32*(1.-g.progress).min(0.65))as i32;
+                            // Material only: do not vignette glyphs inside the five-DIP reveal inset.
+                            let fade=(self.dip(5)as f32*(1.-g.progress).min(0.65))as i32;
                             for (y,row) in pixels.chunks_exact_mut(stride).enumerate().take(a.b.max(0) as usize).skip(a.t.max(0) as usize){
                                 for (x,p) in row.iter_mut().enumerate().take(a.r.max(0) as usize).skip(a.l.max(0) as usize){
                                     if y<band && !strip.is_empty() && shape.cover(x as i32,y as i32)==0 {continue;}

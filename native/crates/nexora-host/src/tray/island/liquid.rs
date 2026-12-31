@@ -150,6 +150,7 @@ impl FrameGeometry{
     }
     /// Keep a row's caption clear of the *current* shared glyph instead of
     /// assuming that it has already landed in the final icon column.
+    #[cfg(any(feature="gsmtc-media",test))]
     pub fn caption_after(self,rest:i32,x:i32,size:i32,padding:i32)->i32 {
         rest.max(x-self.page_origin()+size+padding)
     }

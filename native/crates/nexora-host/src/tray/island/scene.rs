@@ -72,6 +72,7 @@ pub(super) enum Icon {
     Pc,
     Power,
     Sound,
+    Muted,
     Options,
     Aurora,
     Back,
@@ -241,9 +242,25 @@ pub(super) fn close_area(width: i32) -> Rect {
 pub(super) fn pill_action(pill: Rect) -> Rect {
     rect(pill.r - 35, (pill.t+pill.b)/2-14, pill.r - 7, (pill.t+pill.b)/2+14)
 }
-pub(super) fn timer_cut(width: i32) -> i32 {
-    (width - 244).max(104)
+// One grid is shared by paint, moving selection and hit testing. Wide captions
+// receive space in proportion to their actual Russian labels, not equal shares.
+pub(super) fn tab_rect(w:i32,index:usize)->Rect{
+    let weight=|p:Page|->i32{
+        if w<620{return 1;}
+        match p{Page::Home=>99,Page::Pc=>65,Page::Tools=>130,Page::Widgets=>111,Page::Aurora=>96,_=>99}
+    };
+    let tabs=Page::TABS;
+    let total:i32=tabs.iter().copied().map(weight).sum();
+    let prior:i32=tabs[..index].iter().copied().map(weight).sum();
+    let x=|n|18+(w-36)*n/total;
+    rect(x(prior),65,x(prior+weight(tabs[index]))-4,99)
 }
+pub(super) fn timer_cut(width: i32) -> i32 {
+    (width - 244).max(96)
+}
+// Reserve the complete tabular MM:SS before allocating the decorative icon.
+pub(super) fn timer_has_icon(width:i32)->bool { timer_cut(width)>=143 }
+pub(super) fn timer_text_left(width:i32)->i32 {if timer_has_icon(width){57}else{16}}
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_split(w:i32,layout:crate::island_media_center::MediaLayout)->bool {
     !narrow(w) && layout==crate::island_media_center::MediaLayout::Split
@@ -285,7 +302,7 @@ pub(super) fn transport(w:i32,layout:crate::island_media_center::MediaLayout,act
     let area=media_player(w,layout);let middle=if media_wide_solo(w,layout){let info=media_info(w,layout);(info.l+info.r)/2}else{(area.l+area.r)/2};let y=331;
     let (x,half)=match act {
         Action::Previous=>(middle-70,19),
-        Action::Play|Action::Pause=>(middle,26),
+        Action::Play|Action::Pause=>(middle,27),
         Action::Next=>(middle+70,19),
     };
     rect(x-half,y-half,x+half,y+half)
@@ -633,9 +650,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
         );
         return v;
     }
-    let tab_w = ((w - 36) / Page::TABS.len() as i32).max(36);
     for (i, &p) in Page::TABS.iter().enumerate() {
-        let l = 18 + i as i32 * tab_w;
         let (n, ic) = p.nav();
         let n = if w < 400 {
             match p {
@@ -651,7 +666,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             n
         };
         add(
-            rect(l, 65, l + tab_w - 4, 99),
+            tab_rect(w,i),
             Target::Tab(p),
             n,
             Some(ic),
@@ -660,10 +675,12 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
     }
     match page {
         #[cfg(feature="gsmtc-media")] Page::Privacy=>{
-            if d.privacy.view().count()>2{add(rect(w-138,232,w-18,259),Target::PrivacyMore,"Следующие",None,false);}
+            let n=d.privacy.view().count();
+            if n>2{add(rect(w-138,232,w-18,259),Target::PrivacyMore,
+                if d.privacy.offset(n)+2>=n{"К началу"}else{"Следующие"},None,false);}
             let split=w-136;
             add(rect(18,264,split-5,300),Target::PrivacyPermission,
-                if d.privacy.enabled(){"Остановить"}else if w<420{"Включить на 10 мин…"}else{"Разрешить на 10 минут…"},Some(Icon::Shield),true);
+                if d.privacy.enabled(){if w<420{"Стоп наблюдения"}else{"Остановить наблюдение"}}else if w<420{"Включить на 10 мин…"}else{"Разрешить на 10 минут…"},Some(Icon::Shield),true);
             add(rect(split,264,w-18,300),Target::Settings(SettingsLink::MicrophonePrivacy),"Windows",None,false);
         }
         #[cfg(test)] Page::PrivacyFixture => {},
