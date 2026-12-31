@@ -1,0 +1,49 @@
+name: NEXORA V319 narrow engineering experiment
+on:
+  push:
+    branches: [design/island-3-1-9-measured-performance-recovery]
+permissions:
+  contents: read
+jobs:
+  narrow-experiment:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-9-measured-performance-recovery' && github.event.after == github.sha && contains(github.event.head_commit.message, '[V319_NARROW]')
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pinned Windows toolchain and exact locked dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Locked dependency unavailable'}
+      - name: Exact release test binary, all native nonignored product regressions and retained parity
+        run: |
+          cargo +1.100.1 test --release --locked --offline --manifest-path native/media-experiment/Cargo.toml --bin nexora-host --target x86_64-pc-windows-msvc -- --test-threads=1
+          if($LASTEXITCODE){throw 'Native product and retained parity prerequisite failed'}
+      - name: Fixed 20-cycle four-route uninstrumented comparison
+        run: ./tests/benchmark/island319/narrow/run.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island319-narrow-engineering-experiment
+          path: ${{ runner.temp }}/nx319-narrow-data/
+          retention-days: 1
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island319-narrow-fixed-synthetic
+          path: |
+            ${{ runner.temp }}/nx319-fixed/k/*/frames.csv
+            ${{ runner.temp }}/nx319-fixed/k/*/motion.nxframes
+            ${{ runner.temp }}/nx319-fixed/cand/*/frames.csv
+            ${{ runner.temp }}/nx319-fixed/cand/*/motion.nxframes
+          retention-days: 1
+          if-no-files-found: warn
