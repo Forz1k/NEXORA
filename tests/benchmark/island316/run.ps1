@@ -110,3 +110,19 @@ foreach($group in $groups) {
     }
 }
 python tests/benchmark/island316/analyze.py $export; if($LASTEXITCODE){throw 'Independent raw reduction failed'}
+if($hasCandidate) {
+    $timedExport=$export
+    $export=Join-Path $env:RUNNER_TEMP 'nx316-soak-data'
+    [void](New-Item -ItemType Directory -Path $export)
+    $profile=Join-Path $env:RUNNER_TEMP 'nx316-soak-child'
+    $hash=(Get-FileHash $exes['cand'].FullName).Hash.ToLowerInvariant()
+    if($hash -cne $bins['cand'].sha256){throw 'Candidate binary changed before soak'}
+    $text=Invoke-OwnedPerfBinary $exes['cand'] $root $profile 'cand' 'soak'
+    $end=Get-Content -LiteralPath (Join-Path $export 'final.txt') -Raw
+    if($end -cnotmatch '^NX316_SOAK_COMPLETE duration_ms=(\d+) cycles=30 layouts=10/10/10 presents=\d+ own_window_closed=YES capture=OFF providers=OFF\s*$' -or [long]$Matches[1] -lt 900000 -or [long]$Matches[1] -ge 913000 -or
+       $text -cnotmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Unfinished bounded soak'}
+    if($env:LOCALAPPDATA -cne $originalAppData){throw 'Driver profile changed'}
+    python tests/benchmark/island316/soak_summary.py $export; if($LASTEXITCODE){throw 'Invalid raw soak trace'}
+    @{candidate=$head;tree=(git rev-parse 'HEAD^{tree}').Trim();exe_sha256=$hash;physical='NOT_RUN';scope='900 s synthetic hosted own Island; numeric only; not a long-term leak test'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $export 'manifest.json') -Encoding utf8
+    $export=$timedExport
+}

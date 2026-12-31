@@ -42,6 +42,7 @@ jobs:
           $vis=cargo @args2 native_island_artwork_owned_frames -- --ignored --test-threads=1 --nocapture
           $ret=$LASTEXITCODE; $vis|Write-Host
           if($ret -or ($vis -join "`n") -notmatch 'ISLAND_ART_WINDOW_PASS='){throw 'Missing window evidence'}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-6-final-readiness' -and ($vis -join "`n") -notmatch 'NX316_ATTACHED_LYRICS=PASS;owned_presentations=8;source=synthetic_in_memory;changed_track_revoked;export=NONE'){throw 'Missing exact attached lyrics evidence'}
           $os=cargo @args2 native_media_owned_fixture -- --ignored --test-threads=1 --nocapture
           $ret=$LASTEXITCODE; $os|Select-String 'ISLAND_(MEDIA|ART|SEEK|LYRICS|TIMELINE)_'
           if($ret -or ($os -join "`n") -notmatch 'ISLAND_(ART_GSMTC_PASS|MEDIA_NOT_RUN)='){throw 'No explicit OS result'}

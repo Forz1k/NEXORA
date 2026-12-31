@@ -122,10 +122,14 @@ pub(super) fn sample_owned_hero(d:&Data,region:Rect)->Vec<u32>{
 // provider reads, desktop pixels, or retained real metadata.
 thread_local! {static PHASE_TRACE:RefCell<Option<PhaseTrace>>=const{RefCell::new(None)};}
 struct PhaseTrace{
-    start:Instant, frame:usize, calls:Vec<String>, rims:Vec<String>, active:usize, drawn:usize, settled_turns:f64,
+    extended_schema:bool,start:Instant, frame:usize, calls:Vec<String>, rims:Vec<String>, active:usize, drawn:usize, settled_turns:f64, compact_turns:f64,
 }
 impl PhaseTrace{
-    fn new()->Self{Self{start:Instant::now(),frame:0,calls:vec![],rims:vec![],active:0,drawn:0,settled_turns:0.}}
+    fn new(extended_schema:bool)->Self{Self{extended_schema,start:Instant::now(),frame:0,calls:vec![],rims:vec![],active:0,drawn:0,settled_turns:0.,compact_turns:0.}}
+    fn call(&mut self,mut row:String,morph:bool,brightness:u32){
+        if self.extended_schema{use std::fmt::Write as _;write!(row,",{morph},{brightness}").unwrap();}
+        self.calls.push(row);
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn flow_sample(d:&Data,now:Instant,b:behavior::Behavior,ratio:f32,allowed:bool,before:(Instant,f32),phase:f32){
@@ -137,10 +141,12 @@ pub(super) fn flow_sample(d:&Data,now:Instant,b:behavior::Behavior,ratio:f32,all
         if allowed&&dt>0.{t.active+=1;}
         assert!(t.calls.len()<20_000);
         let g=d.frame.get().unwrap();
+        // Only nominal-rate turns count toward the V316 complete compact-cycle gate.
+        if allowed&&g.compact()&&b.speed==100&&b.brightness==78&&!b.reverse{t.compact_turns+=f64::from((dt*signed_rate).abs());}
         if allowed&&!g.morph&&g.progress==1.{t.settled_turns+=f64::from((dt*signed_rate).abs());}
-        t.calls.push(format!("{},{},call,{},{},{},{:.8},{:.8},{:.9},{:.6},{:.7},{},{:.7},{},{},{},{},{},{:?}",t.frame,
+        t.call(format!("{},{},call,{},{},{},{:.8},{:.8},{:.9},{:.6},{:.7},{},{:.7},{},{},{},{},{},{:?}",t.frame,
             now.saturating_duration_since(t.start).as_micros(),b.border,b.speed,b.reverse,before.1,phase,dt,ratio,signed_rate,allowed,
-            g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()));
+            g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()),g.morph,b.brightness);
     });
 }
 pub(super) fn rim_sample(r:Rect,radius:f32,inset:f32,b:behavior::Behavior,phase:f32,progress:f32,album:Option<u32>){
@@ -166,8 +172,8 @@ fn presented_phase(d:&Data){
     PHASE_TRACE.with_borrow_mut(|slot|if let Some(t)=slot{
         let g=d.frame.get().unwrap();let b=d.behavior.get();
         let (_,phase)=d.flow_clock.get().diagnostic();
-        t.calls.push(format!("{},{},present,{},{},{},{phase:.8},{phase:.8},0,0,0,false,{:.7},{},{},{},{},{},{:?}",t.frame,
-            t.start.elapsed().as_micros(),b.border,b.speed,b.reverse,g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()));
+        t.call(format!("{},{},present,{},{},{},{phase:.8},{phase:.8},0,0,0,false,{:.7},{},{},{},{},{},{:?}",t.frame,
+            t.start.elapsed().as_micros(),b.border,b.speed,b.reverse,g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()),g.morph,b.brightness);
         if b.border==0||b.brightness==0{
             // Observe no rendered pattern. No invented peak or color sample.
             let a=d.shape(g.panel,g.progress).area;
@@ -516,6 +522,7 @@ fn premium_motion_phase_matrix(){
     let full_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness"));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx314-premium-motion");
     std::fs::create_dir(&dir).expect("fresh owned output");
+    let compact_cycle=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-6-final-readiness");
     let island=Island::open(false).expect("own HWND");
     let d=&island.data;let w=d.window.get();
     d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
@@ -526,7 +533,7 @@ fn premium_motion_phase_matrix(){
         render();std::thread::sleep(Duration::from_millis(step));
     }};
     let start=||{
-        PHASE_TRACE.set(Some(PhaseTrace::new()));
+        PHASE_TRACE.set(Some(PhaseTrace::new(compact_cycle)));
         TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,
             selected:vec![],selected_bytes:0,stream:Stream::default()}));
     };
@@ -537,8 +544,12 @@ fn premium_motion_phase_matrix(){
         else if mode==13{assert!(p.drawn>0);assert_eq!(p.active,0);}
         else{
             assert!(p.drawn>0&&p.active>0,"animated mode did not advance");
-            if full_cycle&&path.file_name().and_then(|s|s.to_str()).is_some_and(|s|s.starts_with("mode-")){
+            if (full_cycle||compact_cycle)&&path.file_name().and_then(|s|s.to_str()).is_some_and(|s|s.starts_with("mode-")){
                 assert!(p.settled_turns>=1.,"RGB mode {mode}: less than one actual settled cycle");
+                if compact_cycle{
+                    assert!(p.compact_turns>=1.,"RGB mode {mode}: incomplete nominal compact cycle");
+                    println!("NX316_RGB_CYCLE mode={mode:02} compact={:.6} expanded={:.6}",p.compact_turns,p.settled_turns);
+                }
                 println!("NX315_RGB_FULL_CYCLE mode={mode:02} settled_turns={:.6}",p.settled_turns);
             }
         }
@@ -548,7 +559,7 @@ fn premium_motion_phase_matrix(){
         for r in &t.rows{writeln!(out,"{r}").unwrap();}
         t.stream.write(path);
         let mut out=std::fs::File::create(path.join("phase-calls.csv")).unwrap();
-        writeln!(out,"frame_id,us,kind,mode,speed,reverse,phase_before,phase_after,dt_used,perimeter_ratio,signed_rate,allowed,progress,source,left,top,right,bottom,media_layout").unwrap();
+        writeln!(out,"frame_id,us,kind,mode,speed,reverse,phase_before,phase_after,dt_used,perimeter_ratio,signed_rate,allowed,progress,source,left,top,right,bottom,media_layout{}",if p.extended_schema{",morph,brightness"}else{""}).unwrap();
         for r in &p.calls{writeln!(out,"{r}").unwrap();}
         let mut out=std::fs::File::create(path.join("rims.csv")).unwrap();
         writeln!(out,"frame_id,us,kind,mode,phase,progress,left,top,right,bottom,radius,inset,perimeter,origin_s,peak_s,sample_0,sample_25,sample_50,sample_75,album_available").unwrap();
@@ -565,15 +576,34 @@ fn premium_motion_phase_matrix(){
         d.reference_privacy.set(1);
         begin(Page::Home,mode,1);
         start();
-        run(250,65);d.pinned.set(true);d.target();run(430,25);
-        // Only the V315 qualified branch extends dwell; the original V314
-        // replay schedule remains its own reproducible baseline.
-        run(if full_cycle{12_500}else{4_900},120);
+        if compact_cycle&&mode!=0&&mode!=13{
+            // Wall time is an upper bound, not a proxy for a rendered revolution.
+            let wait=Instant::now();
+            while PHASE_TRACE.with_borrow(|v|v.as_ref().unwrap().compact_turns)<1.02&&wait.elapsed()<Duration::from_secs(8){run(160,65);}
+        }else{run(250,65);}
+        d.pinned.set(true);d.target();run(430,25);
+        run(if full_cycle||compact_cycle{12_500}else{4_900},120);
         d.dismiss_expansion();run(90,18);d.pinned.set(true);d.target();run(420,25);
         d.dismiss_expansion();run(400,25);run(200,70);
+        if compact_cycle{
+            let nominal=d.behavior.get();
+            let counts=||PHASE_TRACE.with_borrow(|v|{let p=v.as_ref().unwrap();(p.frame,p.active,p.drawn)});
+            for (brightness,speed,reverse) in [(0,100,false),(100,25,false),(100,200,true)]{
+                let requested=behavior::Behavior{brightness,speed,reverse,..nominal};d.set_behavior(requested);
+                assert_eq!(d.behavior.get(),requested);assert!(d.frame.get().is_some_and(|g|g.compact()));
+                let (first,active,drawn)=counts();run(350,52);
+                let (end,new_active,new_drawn)=counts();assert!(end>first);
+                if mode==0||brightness==0{assert_eq!((new_active,new_drawn),(active,drawn));}
+                else{assert!(new_drawn>drawn);assert_eq!(new_active>active,mode!=13);}
+                // Raw phase-calls and rim rows can be joined by the half-open frame range.
+                println!("NX316_RGB_EXTREME mode={mode:02} brightness={brightness} speed={speed} reverse={reverse} frames={first}..{end}");
+            }
+            d.set_behavior(nominal);
+        }
         finish(&dir.join(format!("mode-{mode:02}")),mode);
     }
-    if full_cycle{println!("NX315_FULL_RGB_CYCLE animated=13 settled_turns_at_least=1 phase=PASS desktop=NOT_CAPTURED providers=OFF");}
+    if compact_cycle{println!("NX316_RGB_MATRIX animated_both=13 off_static=2 extremes=45 phase=PASS");}
+    if full_cycle||compact_cycle{println!("NX315_FULL_RGB_CYCLE animated=13 settled_turns_at_least=1 phase=PASS desktop=NOT_CAPTURED providers=OFF");}
     println!("NX314_PREMIUM_PHASE modes=15 raw_flows=15 phase=PASS desktop=NOT_CAPTURED providers=OFF");
     let pages=dir.join("pages");std::fs::create_dir(&pages).unwrap();
     for (name,page,source) in [("music",Page::Music,0),("pc",Page::Pc,1),("tools",Page::Tools,1),
@@ -618,6 +648,7 @@ fn motion_composition_grid(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
+    let dense=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-6-final-readiness");
     let root=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx315-composition");
     std::fs::create_dir(&root).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -656,7 +687,7 @@ fn motion_composition_grid(){
         TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,
             selected:vec![],selected_bytes:0,stream:Stream::default()}));
         let mut grid=Vec::new();
-        let phases=[0.,0.1,0.25,0.5,0.75,0.9,1.];
+        let phases:&[f32]=if dense{&[0.,0.1,0.25,0.5,0.60,0.65,0.75,0.80,0.85,0.90,0.95,0.98,1.]}else{&[0.,0.1,0.25,0.5,0.75,0.9,1.]};
         for (opening,direction) in [(true,"open"),(false,"close")]{
             for i in 0..phases.len(){
                 let p=phases[if opening{i}else{phases.len()-1-i}];
@@ -697,7 +728,7 @@ fn motion_composition_grid(){
         assert!(d.frame.get().unwrap().compact()&&!d.pinned.get());
         assert!(d.media_client.borrow().is_none()&&!d.has_clipboard_toast_payload());
         let tape=TAPE.take().unwrap();
-        assert_eq!(grid.len(),14);assert_eq!(tape.rows.len(),tape.stream.count as usize);
+        assert_eq!(grid.len(),phases.len()*2);assert_eq!(tape.rows.len(),tape.stream.count as usize);
         let last:usize=grid.last().unwrap().split(',').nth(2).unwrap().parse().unwrap();
         assert!(last+10<tape.rows.len(),"timed trace missing");
         let path=root.join(name);std::fs::create_dir(&path).unwrap();
@@ -710,5 +741,5 @@ fn motion_composition_grid(){
         for row in &grid{writeln!(out,"{row}").unwrap();}
         println!("NX315_COMPOSITION scenario={name} grid={} frames={} timed_start={}",grid.len(),tape.rows.len(),last+1);
     }
-    println!("NX315_COMPOSITION_GRID scenarios=4 grid=56 raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED");
+    println!("{}_COMPOSITION_GRID scenarios=4 grid={} raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED",if dense{"NX316"}else{"NX315"},if dense{104}else{56});
 }

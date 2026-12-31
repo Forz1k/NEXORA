@@ -1,6 +1,8 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 mod behavior;
+mod keyboard;
+mod route_cycle;
 mod session_notice;
 #[cfg(feature="gsmtc-media")] mod privacy;
 #[cfg(feature="gsmtc-media")] mod privacy_ui;
@@ -484,6 +486,7 @@ struct Data {
     look: Cell<look::Look>,
     /// Control under the pointer; only a painted, reachable one is ever lit.
     hot: Cell<Option<Target>>,
+    keyboard:keyboard::KeyboardRoutes,
     light_since: Cell<Option<Instant>>,
     cursor_glow:Cell<behavior::CursorGlow>,
     tab_motion:Cell<Option<behavior::TabMotion>>,
@@ -1025,6 +1028,7 @@ impl Data {
         self.drawn.set(None);
     }
     fn to_page(&self, p: Page) {
+        self.keyboard.clear();
         if p == Page::Pc && self.page.get() == Page::Pc {
             self.request_pc();
             return;
@@ -1238,6 +1242,7 @@ impl Data {
         self.cancel_auto_leave();
         self.pinned.set(true);
         self.hover.set(false);
+        if scene::is_home_tile(self.page.get(),b.target){self.activate_home_route(b.target);return;}
         match b.target {
             Target::Tab(p) => {
                 self.pinned.set(true);
@@ -1603,6 +1608,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
+        self.leave_route_keyboard(w,true);
         self.cancel_compact_press();self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
         #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
         self.revoke_clipboard(w);
@@ -1704,6 +1710,7 @@ impl Data {
         let signature=1+media_width+right_width*256+(self.privacy_fixture() as i32)*65536;
         let pill_changed = self.pill_seen.replace(signature) != signature;
         if force || changing || frame_changed || old.is_some_and(|g|g.row.media!=row.media||g.row.activity!=row.activity) || pill_changed || self.size.get() != size || (self.loose.get() && !moving) {
+            if moving && self.keyboard.current().is_some(){self.keyboard.clear();}
             if self.size.get() != size { self.border_cache_blocked.set(false); self.invalidate_clipboard_actions(); }
             self.invalidate_border_cache();
             self.drawn.set(None);
@@ -1906,7 +1913,7 @@ impl Data {
         unsafe { SetForegroundWindow(w) };
         if unsafe { GetForegroundWindow() } != w { return false; }
         unsafe { SetFocus(w) };
-        true
+        self.enter_route_keyboard(w)
     }
     fn toggle_expansion(&self) {
         if self.pinned.get() || self.hover.get() || self.curve.get().to == 1. {
@@ -1920,6 +1927,7 @@ impl Data {
         }
     }
     fn dismiss_expansion(&self) {
+        self.leave_route_keyboard(self.window.get(),true);
         self.cancel_auto_leave();
         self.pinned.set(false);
         self.hover.set(false);
@@ -1936,6 +1944,7 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
+            self.leave_route_keyboard(self.window.get(),true);
             self.cursor_glow.set(behavior::CursorGlow::new(now));self.press_light.set(None);self.tab_motion.set(None);
             self.stop_home_system();self.stop_load();
             self.invalidate_clipboard_actions();
@@ -2080,6 +2089,7 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.leave_route_keyboard(w,true);
             self.cancel_compact_press();
             self.prepared.borrow_mut().take();
             self.sync_field(0);self.magnet.set(Default::default());self.dwell.set(None);
@@ -2315,6 +2325,7 @@ impl Island {
             home_system_demands:Cell::new(0),
             look: Cell::new(look),
             hot: Cell::new(None),
+            keyboard:Default::default(),
             light_since: Cell::new(None),
             cursor_glow:Cell::new(behavior::CursorGlow::new(Instant::now())),
             tab_motion:Cell::new(None),
@@ -2613,11 +2624,13 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 Some(0)
             }
-            0x100 if matches!(a,0x0d|0x20) && b&(1<<30)==0 && unsafe{GetForegroundWindow()}==w=>{
+            0x08 => {d.leave_route_keyboard(w,false);None} // WM_KILLFOCUS
+            0x100 if d.route_key_down(w,a,b&(1<<30)!=0)=>Some(0),
+            0x100 if matches!(a,0x0d|0x20) && b&(1<<30)==0 && d.has_window_keys(w)=>{
                 d.toggle_expansion();
                 Some(0)
             }
-            0x100 if a == 0x1b && unsafe { GetForegroundWindow() } == w => {
+            0x100 if a == 0x1b && d.has_window_keys(w) => {
                 d.dismiss_expansion();
                 Some(0)
             }
@@ -2629,7 +2642,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x02b1 => { // WTS session notifications; fail closed on any disconnect/lock/logoff
-                if matches!(a,2|4|6|7|9|10|11){d.cancel_compact_press();#[cfg(feature="gsmtc-media")] d.privacy.stop(w);d.revoke_clipboard(w);d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
+                if matches!(a,2|4|6|7|9|10|11){d.leave_route_keyboard(w,true);d.cancel_compact_press();#[cfg(feature="gsmtc-media")] d.privacy.stop(w);d.revoke_clipboard(w);d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
                 Some(0)
             }
             0x113 if a == clipboard_ui::TICK => {d.clipboard_tick(w);Some(0)}
@@ -2930,7 +2943,7 @@ fn popup(w: Raw, d: &Data) {
                 "Закрепить раскрытым"
             },
         ),
-        (2, "Фокус клавиатуры · Escape"),
+        (2, "Клавиатура · Tab, Enter, Escape"),
         (3, "Сменить положение"),
         (4, "Уменьшить движение"),
         (5, "Закрыть Island"),

@@ -182,8 +182,12 @@ impl FrameGeometry{
 }
 impl Data {
     pub(super) fn shape(&self,r:Rect,progress:f32)->Shape{
-        let area=scene::rect(self.dip(r.l),self.dip(r.t),self.dip(r.r),self.dip(r.b));
-        let radius=((area.b-area.t).min(area.r-area.l) as f32*0.5).min(self.dip(20) as f32);
+        // A single shape has one workspace DPI. Keep the same integer rounding as dip(),
+        // then release the sampled value; next shape re-reads HWND DPI and current look scale.
+        let dpi=self.dpi() as i32;
+        let dp=|v| (v*dpi+48)/96;
+        let area=scene::rect(dp(r.l),dp(r.t),dp(r.r),dp(r.b));
+        let radius=((area.b-area.t).min(area.r-area.l) as f32*0.5).min(dp(20) as f32);
         Shape{area,radius:if progress==0.{(area.b-area.t).min(area.r-area.l) as f32*0.5}else{radius}}
     }
     pub(super) fn capsule_at(&self,x:i32,y:i32)->Option<usize>{

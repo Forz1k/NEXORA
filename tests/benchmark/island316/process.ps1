@@ -53,7 +53,9 @@ function Invoke-OwnedPerfBinary([IO.FileInfo]$exe,[string]$source,[string]$profi
   $info.UseShellExecute = $false
   $info.RedirectStandardOutput = $true
   $info.RedirectStandardError = $true
-  foreach ($arg in 'tray::island::perf_qa::hosted_owned_performance','--exact','--ignored','--test-threads=1','--nocapture') {
+  $soak = ($slot -ceq 'soak' -and $variant -ceq 'cand')
+  $entry = if($soak){'tray::island::perf_qa::scope316::hosted_owned_soak'}else{'tray::island::perf_qa::hosted_owned_performance'}
+  foreach ($arg in $entry,'--exact','--ignored','--test-threads=1','--nocapture') {
     $info.ArgumentList.Add($arg)
   }
   $info.Environment['LOCALAPPDATA'] = $profile
@@ -73,7 +75,8 @@ function Invoke-OwnedPerfBinary([IO.FileInfo]$exe,[string]$source,[string]$profi
     if (!$proc.Start()) { throw 'Exact test process could not start' }
     $stdout = $proc.StandardOutput.ReadToEndAsync()
     $stderr = $proc.StandardError.ReadToEndAsync()
-    $timedOut = !$proc.WaitForExit(210000)
+    $deadline = if($soak){940000}else{210000}
+    $timedOut = !$proc.WaitForExit($deadline)
     if ($timedOut) {
       $proc.Kill($true) # disposable own test subtree only; no other process
       $proc.WaitForExit()
@@ -84,7 +87,7 @@ function Invoke-OwnedPerfBinary([IO.FileInfo]$exe,[string]$source,[string]$profi
     $record | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $export "$slot-$variant-process.json")
     $text | Out-Host
     if ($err) { $err | Out-Host }
-    if ($timedOut) { throw 'Exact owned test subprocess exceeded 210s watchdog' }
+    if ($timedOut) { throw 'Exact owned test subprocess exceeded its bounded watchdog' }
     if ($proc.ExitCode -ne 0) {
       Write-Host "NX315_PERF_PROFILE_AFTER variant=$variant entries=$(@(Get-ChildItem -LiteralPath $profile -Force).Count)"
       throw "Exact owned test process failed: $variant ($($proc.ExitCode))"

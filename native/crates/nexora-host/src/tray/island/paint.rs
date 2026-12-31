@@ -199,6 +199,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
+        let before_key=d.key_receipt(w);
         let toast=d.clipboard_feedback();let toast_revision=d.clipboard_revision.get();
         d.begin_clipboard_paint();
         let presented=if d.flat.get() {
@@ -212,6 +213,8 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         let ok = presented && unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
         d.drawn
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
+        // A stale/reentrant render cannot authorize a remapped focus tile.
+        d.keyboard.finish_paint(before_key,if ok && before_key.is_some(){d.key_receipt(w)}else{None});
         d.finish_clipboard_paint(ok,d.logical(r.r),d.original_y(d.logical(r.b)));
         d.clipboard_toast_painted.set(if presented&&d.focus_pointer_available(w)&&d.frame.get().is_some_and(|g|g.compact())&&d.compact_layout(d.logical(r.r)).activity.is_some(){
             if toast==d.clipboard_feedback()&&toast_revision==d.clipboard_revision.get(){toast}else{None}
@@ -1203,23 +1206,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let lift = |c: u32, on: bool| if on && !hc { blend(c, ink, 5 + (d.light_phase(Instant::now()) * 10.) as u32) } else { c };
     let header=super::clock_caption(time);
     #[cfg(feature = "gsmtc-media")]
-    let symbol = |act: Action, cx: i32, cy: i32, half: i32, color: u32| {
-        // Coordinates in tenths of the half size, so every symbol keeps its proportion.
-        let p = |x: i32, y: i32| glass::PointF {
-            x: dp(cx) as f32 + (dp(half) * x) as f32 / 10.,
-            y: dp(d.fit_y(cy)) as f32 + (dp(half) * y) as f32 / 10.,
-        };
-        let bar = |x: i32, wide: i32| vec![p(x, -9), p(x + wide, -9), p(x + wide, 9), p(x, 9)];
-        let shapes = match act {
-            Action::Play => vec![vec![p(-6, -10), p(10, 0), p(-6, 10)]],
-            Action::Pause => vec![bar(-8, 5), bar(3, 5)],
-            Action::Previous => vec![bar(-10, 3), vec![p(9, -9), p(-6, 0), p(9, 9)]],
-            Action::Next => vec![bar(7, 3), vec![p(-9, -9), p(6, 0), p(-9, 9)]],
-        };
-        for shape in shapes {
-            glass::polygon(dc, &shape, color);
-        }
-    };
+    let symbol = |act:Action,cx:i32,cy:i32,half:i32,color:u32|
+        transport_glyph(dc,act,dp(cx),dp(d.fit_y(cy)),dp(half),color);
     // Expanded header also preserves the permanent core clock.
     if !transforming {
     if hc || !glass::mark(dc,dp(pill.l+6),dp(d.fit_y(8)),dp(24)) {
@@ -2368,7 +2356,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         let route_feedback=if quick&&!transforming{
             d.press_phase(now).filter(|(x,y,_)|*x>=r.l&&*x<r.r&&*y>=r.t&&*y<r.b)
         }else{None};
-        if quick && !hc {
+        if quick && !transforming && d.keyboard.current()==Some(b.target) {
+            // Distinct from hover and entirely inside the target, including at narrow widths.
+            let area=rect(r.l+1,r.t+1,r.r-1,r.b-1);
+            rounded(dc,area,dp(20),ink);
+            rounded(dc,inset(area,dp(2).max(2)),dp(17),if hc{panel}else{tile});
+        } else if quick && !hc {
             // Actual routes, not On/Off toggles. A quiet recessed icon well
             // indicates they are actions; only real pointer/press feedback
             // lights the whole hit target and shows the directional cue.
@@ -3442,6 +3435,85 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
 // A growing *read-only* lyric summary. The real lyric sheet and file/action
 // controls still share their original all-or-nothing admission gate.
 #[cfg(feature="gsmtc-media")]
+fn transport_glyph(dc:Raw,act:Action,x:i32,y:i32,half:i32,color:u32){
+    let p=|dx:i32,dy:i32|glass::PointF{x:x as f32+(half*dx)as f32/10.,y:y as f32+(half*dy)as f32/10.};
+    let bar=|l,r|{glass::polygon(dc,&[p(l,-9),p(r,-9),p(r,9),p(l,9)],color);};
+    match act{
+        Action::Play=>{glass::polygon(dc,&[p(-6,-10),p(10,0),p(-6,10)],color);}
+        Action::Pause=>{bar(-8,-3);bar(3,8);}
+        Action::Previous=>{bar(-10,-7);glass::polygon(dc,&[p(9,-9),p(-6,0),p(9,9)],color);}
+        Action::Next=>{bar(7,10);glass::polygon(dc,&[p(-9,-9),p(6,0),p(-9,9)],color);}
+    }
+}
+// Feasibility comes from the currently visible slot. Only a legal slot gets a
+// phased semantic handoff: outgoing title, then incoming passive mode labels.
+// Never draw two complete headers in the same place or create duplicate targets.
+#[cfg(feature="gsmtc-media")]
+fn lyrics_handoff(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,u32,u32)>{
+    if !g.morph||d.media_layout.get()!=crate::island_media_center::MediaLayout::LyricsOnly{return None;}
+    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|x|d.dip(x);let w=g.target.r-g.target.l;
+    let page=page_gate(d,g);let shift=page.offset;
+    let slot=scene::rect((a.l+dp(16)).max(dp(16)+shift),dp(d.fit_y(106)),
+        (a.r-dp(16)).min(dp(w-16)+shift),dp(d.fit_y(134)));
+    if slot.r-slot.l<dp(225)||gate.opacity(slot)<200{return None;}
+    let s=|a:f32,b:f32|{let t=((g.progress-a)/(b-a)).clamp(0.,1.);t*t*(3.-2.*t)};
+    let label=(256.*(1.-s(0.63,0.79))).round()as u32;
+    let selector=(256.*s(0.79,0.91)).round()as u32;
+    Some((slot,label,selector))
+}
+#[cfg(feature="gsmtc-media")]
+fn cover_stage(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>,ink:u32,secondary:u32){
+    use crate::island_media_center::MediaLayout;
+    if !g.morph||d.media_layout.get()!=MediaLayout::CoverOnly||!d.media_enabled.get(){return;}
+    let w=g.target.r-g.target.l;let dp=|x|d.dip(x);
+    let gate=shell_gate(d,g);let page=page_gate(d,g);let a=gate.shape.area;
+    let map=|l,t,r,b|scene::rect(dp(l),dp(d.fit_y(t)),dp(r),dp(d.fit_y(b)));
+    // Neither the seek/status row nor transport can fit above this threshold.
+    // Also skip all anchor/meta collision work once both native groups fit.
+    if a.b<dp(d.fit_y(268)){return;}
+    let cover=travelling_cover(d,g);
+    let info=scene::media_info(w,MediaLayout::CoverOnly);
+    let seek=scene::media_seek(w,MediaLayout::CoverOnly);
+    let end=map(seek.l-6,seek.t-5,seek.r+6,309);
+    let previous=scene::transport(w,MediaLayout::CoverOnly,Action::Previous);
+    let center=scene::transport(w,MediaLayout::CoverOnly,Action::Play);
+    let next=scene::transport(w,MediaLayout::CoverOnly,Action::Next);
+    let full=map(previous.l-6,center.t-6,next.r+6,center.b+6);
+    let seek_landed=page.opacity(end)>0;let transport_landed=page.opacity(full)>0;
+    if seek_landed && transport_landed{return;}
+    let free=|r|gate.opacity(r)>0&&cover.is_none_or(|art|!rects_near(art,r,dp(5)))
+        &&anchor.is_none_or(|(t,sub)|!rects_near(t,r,dp(3))&&sub.is_none_or(|z|!rects_near(z,r,dp(3))));
+    // Clip the descriptor's box, never a glyph. This is the final seek row's
+    // true data/unavailability, even when its whole control/track cannot fit.
+    let status=scene::rect((dp(seek.l)+page.offset).max(a.l+dp(14)),dp(d.fit_y(if scene::narrow(w){274}else{271})),
+        (dp(seek.r)+page.offset).min(a.r-dp(16)),dp(d.fit_y(if scene::narrow(w){299}else{293})));
+    let meta=anchor.and_then(|b|music_anchor_meta(d,g,b));
+    if !seek_landed && status.r-status.l>=dp(150) && free(status) && meta.is_none_or(|z|!rects_near(z,status,dp(4))){
+        let v=d.media_view.borrow();
+        let caption;
+        let text=if let Some(t)=v.timeline{
+            let stamp=|ms:i64|format!("{}:{:02}",ms/60000,(ms/1000)%60);
+            caption=format!("{} / {}",stamp(t.elapsed_ms()),stamp(t.duration_ms()));caption.as_str()
+        }else{"Позиция и длительность недоступны"};
+        label(dc,text,status,dp(12),400,anchor_color(dc,status,secondary,gate.opacity(status)));
+    }
+    if transport_landed{return;}
+    let y=dp(d.fit_y((center.t+center.b)/2)).min(a.b-dp(22));
+    // Reserve the position row even when unavailable: a transport cue never
+    // masks its explanation. Fixed X centers match the final real controls.
+    if y-dp(10)<status.b+dp(4)||y-dp(10)<dp(d.fit_y(info.b+4)){return;}
+    let v=d.media_view.borrow();
+    for action in [Action::Previous,if d.playing(){Action::Pause}else{Action::Play},Action::Next]{
+        if v.actions & action.bit()==0{continue;}
+        let r=scene::transport(w,MediaLayout::CoverOnly,action);let x=dp((r.l+r.r)/2)+page.offset;
+        let bounds=scene::rect(x-dp(11),y-dp(11),x+dp(11),y+dp(11));
+        if free(bounds)&&meta.is_none_or(|z|!rects_near(z,bounds,dp(4))){
+            let alpha=gate.opacity(bounds).min(205);
+            transport_glyph(dc,action,x,y,dp(8),anchor_color(dc,bounds,ink,alpha));
+        }
+    }
+}
+#[cfg(feature="gsmtc-media")]
 fn music_lyric_preview(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     if !g.morph||lyrics_panel_ready(d,g){return None;}
     let width=g.target.r-g.target.l;
@@ -3470,7 +3542,7 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
     if d.page.get()!=Page::Music || music_info_ready(d,g){return None;}
     let lyrics_only=d.media_layout.get()==MediaLayout::LyricsOnly;
     let lyric_ready=lyrics_panel_ready(d,g);
-    if lyrics_only&&lyric_ready{return None;}
+    if lyrics_only&&(lyric_ready||lyrics_handoff(d,g).is_some_and(|(_,weight,_)|weight==0)){return None;}
     let dp=|x|d.dip(x);
     let shape=d.shape(g.panel,g.progress);
     let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
@@ -3566,6 +3638,9 @@ fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,seconda
     let title=if !enabled{"Музыка отключена"}else if v.title.is_empty(){"Нет активного трека"}else{v.title.as_str()};
     let state=if !enabled{"Подключение вручную"}else{v.state};
     let (r,detail)=bounds;
+    let opacity=d.frame.get().and_then(|g|lyrics_handoff(d,g)).map_or(256,|(_,weight,_)|weight);
+    let ink=if opacity==256{ink}else{anchor_color(dc,r,ink,opacity)};
+    let secondary=detail.filter(|_|opacity!=256).map_or(secondary,|b|anchor_color(dc,b,secondary,opacity));
     let broad=r.b-r.t>=d.dip(28)&&r.r-r.l>=d.dip(185);
     let size=if broad{
         d.frame.get().map_or(20,|g|if scene::media_wide_solo(g.target.r-g.target.l,d.media_layout.get()){
@@ -3612,6 +3687,7 @@ fn music_passive_nav(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,
 fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>)->Option<Rect>{
     let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|x|d.dip(x);
     let width=g.target.r-g.target.l;let page=page_gate(d,g);
+    if lyrics_handoff(d,g).is_some_and(|(_,title,_)|title<256){return None;}
     let mapped=|l,t,r,b|translated(scene::rect(dp(l),dp(d.fit_y(t)),dp(r),dp(d.fit_y(b))),page.offset);
     let nav=mapped(12,59,width-12,105);
     let modes=mapped(10,100,width-10,140);
@@ -3654,6 +3730,26 @@ fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Opt
     let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
     let passive=music_passive_nav(d,g,anchor);
     if passive.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
+    cover_stage(dc,d,g,anchor,ink,secondary);
+    if let Some((slot,0,opacity))=lyrics_handoff(d,g) && opacity>0 {
+        let w=g.target.r-g.target.l;let page=page_gate(d,g);
+        let landed=scene::rect(dp(10),dp(d.fit_y(100)),dp(w-10),dp(d.fit_y(140)));
+        if page.opacity(landed)==0 {
+            let labels:&[&str]=if scene::narrow(w){&["Плеер","Текст"]}else{&["Плеер","Вместе","Текст"]};
+            let n=labels.len()as i32;
+            for (i,title) in labels.iter().enumerate(){
+                let width=slot.r-slot.l;let i=i as i32;
+                let r=scene::rect(slot.l+width*i/n,slot.t,slot.l+width*(i+1)/n-dp(2),slot.b);
+                let selected=i==n-1;
+                let fg=if selected{ink}else{secondary};
+                if selected&&!hc{
+                    let col=anchor_color(dc,r,rgb(d.look.get().tint(0x463855)),opacity);
+                    rounded(dc,r,dp(20),col);
+                }
+                label_center(dc,title,r,dp(13),if selected{600}else{500},anchor_color(dc,r,fg,opacity));
+            }
+        }
+    }
     if let Some(r)=music_mode_preview(d,g,anchor){
         let opacity=gate.opacity(r);
         let mode=match d.media_layout.get(){MediaLayout::CoverOnly=>"Плеер",MediaLayout::Split=>"Вместе",MediaLayout::LyricsOnly=>"Текст"};
@@ -3694,7 +3790,8 @@ fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Opt
         let y=r.t+start;
         label(dc,if loaded{"Текст загружен"}else{"Нет текста"},scene::rect(l,y,right,y+dp(33)),dp(if wide{25}else{16}),650,ink);
         if wide&&r.b-y>=dp(59){
-            label(dc,if loaded{"Локальный файл"}else{"Текст не загружен."},scene::rect(l,y+dp(36),right,y+dp(58)),dp(13),400,secondary);
+            let status=if loaded{"Локальный файл"}else if d.media_enabled.get() && !d.lyric_status.get().is_empty(){d.lyric_status.get()}else{"Текст не загружен."};
+            label(dc,status,scene::rect(l,y+dp(36),right,y+dp(58)),dp(13),400,secondary);
         }
     }
 }

@@ -1027,7 +1027,30 @@ mod hosted {
         assert_ne!(d.behavior.get().color_context(0.25,0.2,Some(album_tint)),
                    d.behavior.get().color_context(0.25,0.2,None));
         d.set_behavior(old_behavior);
+        let v316=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-6-final-readiness");
+        let prior_layout=d.media_layout.get();
+        if v316{
+            // Original synthetic text on the existing in-memory fixture client.
+            // Do not open a file, request media projection, read names, or export this client.
+            use crate::island_media_center::{LocalLyrics,Format,MediaLayout};
+            d.media_layout.set(MediaLayout::LyricsOnly);
+            let key=d.track_key().expect("current reference-only client");
+            let source="Проверка строк\nВторая строка проверки";
+            let doc=LocalLyrics::load(source.as_bytes(),Format::Plain).unwrap();
+            assert!(d.local_lyrics.borrow_mut().attach(key,d.track_key(),doc));
+            for p in [0.5f32,0.75,0.85,0.95,1.,0.8,0.6,0.8]{
+                d.qa_morph_progress.set(Some(p));d.paint_layout(true);assert!(d.present(hwnd,None));
+                let g=d.frame.get().unwrap();assert_eq!(g.progress,p);assert_eq!(g.morph,p<1.);
+                assert!(d.local_lyrics.borrow_mut().reconcile(d.track_key()).is_some());
+            }
+        }
         signal.changed_track();assert!(mail.lock().unwrap().art.is_none(),"immediate revocation before new metadata arrives");
+        if v316{
+            assert!(d.track_key().is_none() && d.local_lyrics.borrow_mut().reconcile(d.track_key()).is_none());
+            assert!(d.frame.get().unwrap().morph && d.present(hwnd,None));
+            d.qa_morph_progress.set(None);d.media_layout.set(prior_layout);d.paint_layout(true);
+            println!("NX316_ATTACHED_LYRICS=PASS;owned_presentations=8;source=synthetic_in_memory;changed_track_revoked;export=NONE");
+        }
         assert!(d.media_client.borrow().as_ref().unwrap().art(2,9).is_none());
         let stale=capture_art(d,&dir,"changed-track-no-cover");
         assert!(active>stale+200,"old art must disappear, including its palette");

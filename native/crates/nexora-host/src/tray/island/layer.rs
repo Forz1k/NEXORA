@@ -112,6 +112,48 @@ pub(super) fn blend_pixel(src:u32,body:u32,alpha:u32)->u32{
     let rb=(((src&0xff00ff)*alpha+(body&0xff00ff)*(256-alpha))>>8)&0xff00ff;
     rb|((((src&0xff00)*alpha+(body&0xff00)*(256-alpha))>>8)&0xff00)
 }
+/// Homogeneous interior of a moving panel. The top strip containing visible compact
+/// siblings still takes its original per-pixel compositing path, including cover().
+/// Other rows have a fixed source span and constant interior alpha; separate the two
+/// thin side fades so LLVM can process contiguous pixels without repeated branches.
+#[derive(Clone, Copy)]
+struct MaterialRow { panel: Rect, offset: usize, span: usize, alpha: u32, body: u32, fade: i32 }
+impl MaterialRow {
+    fn paint(self, row: &mut [u32], y: i32) {
+        let a=self.panel;
+        let left=(a.l.max(0) as usize).min(row.len());
+        let right=(a.r.max(0) as usize).min(row.len());
+        if left>=right {return;}
+        let from=self.offset.clamp(left,right);
+        let to=self.offset.saturating_add(self.span).clamp(from,right);
+        // The body is a 24-bit GDI COLORREF: blend(body,body,k) == body, including
+        // integer rounding. Never assume the high byte of an input DIB pixel is zero.
+        row[left..from].fill(self.body);
+        row[to..right].fill(self.body);
+        let fade=if self.fade>1{self.fade}else{0};
+        let inner_l=(a.l.saturating_add(fade).max(0) as usize).clamp(from,to);
+        let inner_r=(a.r.saturating_sub(fade).max(0) as usize).clamp(inner_l,to);
+        let bottom=a.b-1-y;
+        let edge=|x:usize,p:&mut u32| {
+            let dist=(x as i32-a.l).min(a.r-1-x as i32).min(bottom);
+            let alpha=if fade>0&&dist<fade{self.alpha*dist.max(0) as u32/fade as u32}else{self.alpha};
+            *p=blend_pixel(*p,self.body,alpha);
+        };
+        for (i,p) in row[from..inner_l].iter_mut().enumerate(){edge(from+i,p);}
+        for (i,p) in row[inner_r..to].iter_mut().enumerate(){edge(inner_r+i,p);}
+        let alpha=if fade>0&&bottom<fade {self.alpha*bottom.max(0) as u32/fade as u32}else{self.alpha};
+        let middle=&mut row[inner_l..inner_r];
+        if alpha==0 {middle.fill(self.body);}
+        else if alpha!=256 {
+            let rb=(self.body&0xff00ff)*(256-alpha);
+            let g=(self.body&0xff00)*(256-alpha);
+            for p in middle{
+                let src=*p;
+                *p=((((src&0xff00ff)*alpha+rb)>>8)&0xff00ff)|((((src&0xff00)*alpha+g)>>8)&0xff00);
+            }
+        } // alpha=256: the current source pixel including its high byte is the result.
+    }
+}
 const SMOKE_ALPHA: u32 = 244; // 95.7%: keep dark glass dark on light windows.
 fn morph_smoke_alpha(progress:f32)->u32{
     255-((255-SMOKE_ALPHA)as f32*progress.clamp(0.,1.)).round()as u32
@@ -344,9 +386,11 @@ impl Data {
                             let a=shape.area;
                             // Material only: do not vignette glyphs inside the five-DIP reveal inset.
                             let fade=(self.dip(5)as f32*(1.-g.progress).min(0.65))as i32;
+                            let material=MaterialRow{panel:a,offset,span,alpha,body,fade};
                             for (y,row) in pixels.chunks_exact_mut(stride).enumerate().take(a.b.max(0) as usize).skip(a.t.max(0) as usize){
+                                if y>=band || strip.is_empty(){material.paint(row,y as i32);continue;}
                                 for (x,p) in row.iter_mut().enumerate().take(a.r.max(0) as usize).skip(a.l.max(0) as usize){
-                                    if y<band && !strip.is_empty() && shape.cover(x as i32,y as i32)==0 {continue;}
+                                    if shape.cover(x as i32,y as i32)==0 {continue;}
                                     let src=if x<offset || x>=offset+span {body}else{strip.get(y*stride+x).copied().unwrap_or(*p)};
                                     let distance=(x as i32-a.l).min(a.r-1-x as i32).min(a.b-1-y as i32);
                                     let opacity=if fade>1 && distance<fade{alpha*distance.max(0)as u32/fade as u32}else{alpha};
@@ -449,6 +493,30 @@ impl Data {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn morph_material_row_matches_original_exactly() {
+        // Include nonzero unused DIB bytes, bounded source spans, out-of-viewport panels,
+        // fractional rim thicknesses, bottom fades, and all integer blend weights.
+        let seed:Vec<u32>=(0..73u32).map(|x|x.wrapping_mul(0x9e37_79b9)^0xdae9_87ac).collect();
+        for (l,r,offset,span) in [(-9,61,4,43),(2,70,0,73),(3,82,8,70),(9,39,50,7),
+                                  (1,4,1,2),(19,28,0,0),(6,11,8,1),(-12,94,0,73)] {
+            let panel=scene::rect(l,0,r,31);
+            for (fade,y) in [(0,1),(1,29),(2,29),(3,30),(3,15),(5,28),(12,19)] {
+                for alpha in 0..=256 {
+                    let body=if alpha%2==0{0x09090e}else{0xf1a4bc};
+                    let mut expected=seed.clone();let mut actual=seed.clone();
+                    for (x,p) in expected.iter_mut().enumerate().take(r.max(0) as usize).skip(l.max(0) as usize) {
+                        let src=if x<offset||x>=offset+span{body}else{*p};
+                        let distance=(x as i32-l).min(r-1-x as i32).min(panel.b-1-y);
+                        let opacity=if fade>1&&distance<fade{alpha*distance.max(0) as u32/fade as u32}else{alpha};
+                        *p=blend_pixel(src,body,opacity);
+                    }
+                    MaterialRow{panel,offset,span,alpha,body,fade}.paint(&mut actual,y);
+                    assert_eq!(actual,expected,"l={l} r={r} y={y} fade={fade} alpha={alpha}");
+                }
+            }
+        }
+    }
     #[test]
     fn perimeter_cache_bound_and_alpha_equivalence() {
         assert!(cache_fits((850,486)) && cache_fits((2000,1000)));

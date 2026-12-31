@@ -168,6 +168,7 @@ jobs:
           if($code -or ($log -join "`n") -notmatch 'NX314_PREMIUM_PHASE modes=15 raw_flows=15 phase=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Exact V3.1.4 phase evidence missing'}
           if(($log -join "`n") -notmatch 'NX314_PREMIUM_PAGES pages=8 raw_flows=8 reversals=YES desktop=NOT_CAPTURED providers=OFF clipboard=EXCLUDED_PRIVATE_SURFACE'){throw 'Exact page morph evidence missing'}
           if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-6-final-readiness') -and ($log -join "`n") -notmatch 'NX315_FULL_RGB_CYCLE animated=13 settled_turns_at_least=1 phase=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Full actual V3.1.5 RGB cycle evidence missing'}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-6-final-readiness' -and ($log -join "`n") -notmatch 'NX316_RGB_MATRIX animated_both=13 off_static=2 extremes=45 phase=PASS'){throw 'Missing V3.1.6 full compact and expanded RGB cycles and extremes'}
           $from=Join-Path $env:RUNNER_TEMP 'nx314-premium-motion';$out=Join-Path $env:RUNNER_TEMP 'nx314-premium-reviewed'
           [void](New-Item -ItemType Directory -Path $out)
           $modes=@(0..14|ForEach-Object{'mode-{0:00}' -f $_})
@@ -209,6 +210,46 @@ jobs:
           path: ${{ runner.temp }}/nx314-premium-reviewed/
           retention-days: 1
           if-no-files-found: error
+      - name: V3.1.6 explicit keyboard mode, existing Home routes only
+        if: github.ref == 'refs/heads/design/island-3-1-6-final-readiness'
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:NEXORA_ISLAND_HOSTED_HWND='1'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx316-keyboard-profile'
+          $from=Join-Path $env:RUNNER_TEMP 'nx316-keyboard-frames'
+          $out=Join-Path $env:RUNNER_TEMP 'nx316-keyboard-reviewed'
+          foreach($p in @($from,$out,$env:LOCALAPPDATA)){if(Test-Path -LiteralPath $p){throw 'Keyboard test requires fresh paths'}}
+          [void](New-Item -ItemType Directory -Path $env:LOCALAPPDATA)
+          Set-Location native
+          $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::keyboard::tests::owned_keyboard_routes -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE;$log|Out-Host;$text=$log -join "`n"
+          if($code -or $text -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Keyboard fixture failed'}
+          $status=if($text -match 'NX316_ROUTE_KEYS=PASS;actual_WM_KEYDOWN;forward=6;reverse=5;actions=6;repeat_resize_blur_close=DENIED;os_changes=0;UIA=NOT_RUN'){ 'PASS-hosted' }
+            elseif($text -match 'NX316_ROUTE_KEYS=PARTIAL;OS_DENIED_EXPLICIT_ACTIVATION'){ 'PARTIAL_OS_DENIED_FOCUS' }
+            else{throw 'Keyboard evidence marker missing'}
+          [void](New-Item -ItemType Directory -Path $out)
+          $names=@()
+          if($status -ceq 'PASS-hosted'){
+            $root=Get-Item -LiteralPath $from
+            if(!$root.PSIsContainer -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe keyboard root'}
+            $files=@(Get-ChildItem -LiteralPath $from -Force);$required=@(1..6|ForEach-Object{"route-$_.bmp"})
+            if($files.Count -ne 6 -or @(Compare-Object ($required|Sort-Object) ($files.Name|Sort-Object) -CaseSensitive).Count){throw 'Unexpected keyboard fixture output'}
+            Add-Type -AssemblyName System.Drawing
+            foreach($f in $files){
+              if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -lt 54 -or $f.Length -gt 16MB){throw 'Unsafe frame'}
+              $im=[Drawing.Bitmap]::new($f.FullName)
+              try{if($im.Width -notin 300..2200 -or $im.Height -notin 200..1800){throw 'Keyboard frame dimensions'}
+                $name="$($f.BaseName).png";$im.Save((Join-Path $out $name),[Drawing.Imaging.ImageFormat]::Png);$names+=$name}finally{$im.Dispose()}
+            }
+          }elseif(Test-Path -LiteralPath $from){throw 'OS refusal cannot have focused frames'}
+          @{candidate=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();status=$status;evidence='explicit focus; owned HWND; synthetic route dispatch; no external settings launched';files=$names;physical='NOT_RUN';screen_reader='NOT_RUN'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'manifest.json') -Encoding utf8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/design/island-3-1-6-final-readiness'
+        with:
+          name: island316-owned-home-keyboard
+          path: ${{ runner.temp }}/nx316-keyboard-reviewed/
+          retention-days: 1
+          if-no-files-found: error
       - name: V3.1.5 fixed composition grid and natural reversals
         if: (github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art' || github.ref == 'refs/heads/design/island-3-1-6-final-readiness')
         run: |
@@ -222,7 +263,9 @@ jobs:
           Set-Location native
           $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::motion_composition_grid -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log|Out-Host
-          if($code -or ($log -join "`n") -notmatch 'NX315_COMPOSITION_GRID scenarios=4 grid=56 raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Exact V3.1.5 composition evidence missing'}
+          $dense=$env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-6-final-readiness'
+          $marker=if($dense){'NX316_COMPOSITION_GRID scenarios=4 grid=104 raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED'}else{'NX315_COMPOSITION_GRID scenarios=4 grid=56 raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED'}
+          if($code -or ($log -join "`n") -notmatch ([regex]::Escape($marker)) -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Exact V3.1.5 composition evidence missing'}
           $scenarios=@('home','music-cover','music-split','music-lyrics')
           $names=@('frames.csv','motion.nxframes','grid.csv')
           $root=Get-Item -LiteralPath $from
@@ -249,7 +292,7 @@ jobs:
               $meta+=@{name="$scenario/$name";bytes=$f.Length;sha256=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
             }
           }
-          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='own native HWND, synthetic fixture, fixed grid separated from wall-clock flow';scenarios=4;fixed_frames=56;physical='NOT_RUN';files=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='own native HWND, synthetic fixture, fixed grid separated from wall-clock flow';scenarios=4;fixed_frames=$(if($dense){104}else{56});physical='NOT_RUN';files=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: (github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art' || github.ref == 'refs/heads/design/island-3-1-6-final-readiness')
         with:
@@ -664,7 +707,7 @@ jobs:
           cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
           if($LASTEXITCODE){throw 'Locked Windows dependencies are not available'}
       - name: Reproduce exact anchors then paired candidate (balanced, no capture)
-        run: ./tests/benchmark/island316/run.ps1 -CalibrationOnly
+        run: ./tests/benchmark/island316/run.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -672,6 +715,13 @@ jobs:
           path: ${{ runner.temp }}/nx316-perf-data/
           retention-days: 1
           if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island316-bounded-candidate-soak
+          path: ${{ runner.temp }}/nx316-soak-data/
+          retention-days: 1
+          if-no-files-found: ignore
   profile316:
     if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-6-final-readiness' && github.event.after == github.sha
     runs-on: windows-2025
