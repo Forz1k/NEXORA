@@ -715,7 +715,10 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
         let color_at=|at|contour_color(behavior,at,phase,album,strength,p);
         let mut i=0;
         while i+1<path.len() {
-            if matches!(behavior.border,8|9) {
+            // Mode 09 keeps the V316 solid-segment path; repeated hosted
+            // cost increases outweigh speculative optical gain. Mode 08 alone
+            // keeps the independently reviewed softened straight runs.
+            if behavior.border==8 {
                 let end=straight_end(path,i);
                 if end>=i+3 {
                     if softened_straight(&graphics,&path[i..=end],stroke,color_at) {i=end;continue;}

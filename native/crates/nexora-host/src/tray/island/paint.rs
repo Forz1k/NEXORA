@@ -1326,7 +1326,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let on_surface=|bounds:Rect|frame_gate.is_none_or(|gate|gate.opacity(bounds)>0);
     let optimize_public=!draw_contour && flow.is_some() && matches!(page,Page::Pc|Page::Widgets|Page::Aurora) && !d.private_pixel_surface();
     let _fonts=optimize_public.then(||RouteFontScope::enter(dc));
-    let touches=|bounds:Rect|!optimize_public||frame_gate.is_none_or(|gate|gate.may_touch(bounds));
+    // If rounding at a very high DPI puts the panel past the HWND, layer.rs
+    // additionally clamps the source offset. In that exceptional case the
+    // nominal page gate is insufficient to cull non-text paint safely.
+    let touches=|bounds:Rect|!optimize_public||frame_gate.is_none_or(|gate|
+        gate.shape.area.r>d.size.get().0||gate.may_touch(bounds));
     // No clipped ink is turned into an artificially complete line. Reject a
     // wholly exterior allocated rect before making a font, not a partially
     // admitted row. Existing per-glyph/rounded-rim gates stay authoritative.
@@ -1436,14 +1440,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 (left,py(d.fit_y(112)),size,height)
             };
             let art=scene::rect(left,art_top,left+art_w,art_top+art_h);
+            let y=top+size/2;
+            let fallback=rect(center-36,y-36,center+36,y+36);
             let fresh=||if small{glass::avatar(dc,left,art_top,art_w)}else{glass::portrait(dc,left,art_top,art_w,art_h)};
-            let rendered=if hc{false}else if !touches(art){true}else if optimize_public{
+            let rendered=if hc{false}else if !touches(art)&&!touches(fallback){true}else if optimize_public{
                 glass::moving_aurora(d,dc,!small,art) || fresh()
             }else{fresh()};
             if !rendered {
-                let y = top + size / 2;
-                let bounds=rect(center - 36, y - 36, center + 36, y + 36);
-                if touches(bounds){box_(bounds, 36, panel, ink);}
+                if touches(fallback){box_(fallback, 36, panel, ink);}
                 icon(Icon::Aurora, center - 15, y - 15, 30, ink);
             }
             let active = d
