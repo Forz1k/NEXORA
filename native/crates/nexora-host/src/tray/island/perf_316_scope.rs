@@ -75,7 +75,7 @@ fn hosted_owned_soak() {
     use crate::tray::island::{Island,IsWindow,Msg,Page,Snapshot,Target,KillTimer,CLOCK_TICK,DispatchMessageW};
     use crate::island_media_center::MediaLayout;
     use std::{io::{Write,BufWriter},time::{Duration,Instant}};
-    let (branch,anchor)=if super::scope317::active(){(super::scope317::BRANCH,super::scope317::BASE)}else{(BRANCH,D)};
+    let (branch,anchor)=if super::scope318::active(){(super::scope318::BRANCH,super::scope318::F)}else if super::scope317::active(){(super::scope317::BRANCH,super::scope317::BASE)}else{(BRANCH,D)};
     for (k,v) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
         ("GITHUB_REF",branch),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),
         ("NEXORA_ISLAND_HOSTED_HWND","1"),("NEXORA_ISLAND_PERF_VARIANT","cand"),("NEXORA_ISLAND_PERF_SLOT","soak")] {

@@ -827,3 +827,38 @@ jobs:
           path: ${{ runner.temp }}/nx316-soak-data/
           retention-days: 1
           if-no-files-found: ignore
+  performance318:
+    # Explicit final-candidate marker prevents rerunning 16 arms + soak on exploratory pushes.
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-8-visual-performance' && github.event.after == github.sha && contains(github.event.head_commit.message, '[V318_FULL_TIMING]')
+    runs-on: windows-2025
+    timeout-minutes: 85
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pinned Windows toolchain and exact locked dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Pinned toolchain not available'}
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Locked Windows dependencies are not available'}
+      - name: Two complete uninstrumented AB/BA/BA/AB groups and 900-second owned soak
+        run: ./tests/benchmark/island318/run.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island318-paired-uninstrumented-performance
+          path: ${{ runner.temp }}/nx318-timing-data/
+          retention-days: 1
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island318-bounded-candidate-soak
+          path: ${{ runner.temp }}/nx316-soak-data/
+          retention-days: 1
+          if-no-files-found: warn

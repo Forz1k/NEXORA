@@ -25,7 +25,7 @@ $hookRel='tests/qa/island318/baseline-handoff-hooks.patch'
 $hookPatch=Join-Path $env:RUNNER_TEMP 'nx318-handoff-anchor-hooks.patch'
 if(Test-Path -LiteralPath $hookPatch){throw 'Fresh exact patch required'}
 $gitInfo=[Diagnostics.ProcessStartInfo]::new()
-$gitInfo.FileName=(Get-Command git -CommandType Application).Source
+$gitInfo.FileName=(Get-Command git -CommandType Application | Select-Object -First 1).Source
 $gitInfo.WorkingDirectory=$root;$gitInfo.UseShellExecute=$false
 $gitInfo.RedirectStandardOutput=$true
 foreach($arg in 'cat-file','blob',"${candidate}:$hookRel"){$gitInfo.ArgumentList.Add($arg)}

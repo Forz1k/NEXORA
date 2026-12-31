@@ -284,7 +284,10 @@ fn git(root: &Path, args: &[&str]) -> String {
 mod scope316;
 #[path = "perf_317_scope.rs"]
 mod scope317;
+#[path = "perf_318_scope.rs"]
+mod scope318;
 fn verified_output() -> PathBuf {
+    if scope318::active(){return scope318::output();}
     if scope317::active(){return scope317::output();}
     if std::env::var("GITHUB_REF").as_deref()==Ok(scope316::BRANCH) {
         return scope316::output();
@@ -371,7 +374,7 @@ fn hosted_owned_performance() {
         start,
         phase: "",
         next: start,
-        bounded_intervals: scope317::active(),
+        bounded_intervals: scope317::active()||scope318::active(),
         rows: Vec::with_capacity(512),
     };
     meter.begin("startup");
@@ -562,7 +565,7 @@ fn hosted_owned_performance() {
     assert_eq!(super::pc::acquisition_count(), pc_starts);
     assert!(!d.has_clipboard_toast_payload());
 
-    if scope317::active() {
+    if scope317::active()||scope318::active() {
         // Original 100/50/12, RGB08 and all idle phases above are unchanged.
         // Add deterministic public-route transitions without calling explicit_pc_open,
         // starting a tools refresh or changing a system value. Same source on both arms.
