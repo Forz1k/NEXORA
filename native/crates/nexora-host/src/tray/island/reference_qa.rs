@@ -198,9 +198,14 @@ fn capture_or_verify(island:&Island,output:Option<(&Path,&str,Option<u32>)>) {
         } else {
             let small=scene::narrow(width);
             for card in scene::widget_cards(width) {
-                let b=scene::widget_preview_bounds(card,small);
-                let group=scene::widget_preview(d.fit_y(b.t),d.fit_y(b.b),small).expect("catalogue glyph preview");
-                assert_neutral((card.l+card.r-group.icon_size)/2,group.icon_top,group.icon_size);
+                if small{
+                    let b=scene::widget_preview_bounds(card,small);
+                    let group=scene::widget_preview(d.fit_y(b.t),d.fit_y(b.b),small).expect("catalogue glyph preview");
+                    assert_neutral((card.l+card.r-group.icon_size)/2,group.icon_top,group.icon_size);
+                }else{
+                    let row=scene::widget_list_row(d.fit_y(card.t),d.fit_y(card.b));
+                    assert_neutral(card.l+4,row.icon_top,row.icon_size);
+                }
             }
             assert_eq!(checked,12);
         }
@@ -821,7 +826,7 @@ fn native_widget_catalog_owned_reference() {
             (editor.area.l, editor.area.t, editor.area.r, editor.area.b),
             (18, 516, 178, 552)
         );
-        assert_eq!((cards[0].l, cards[0].t), (18, 131));
+        assert_eq!((cards[0].l,cards[0].t),(18,if scene::narrow(width){131}else{215}));
         for (i, c) in cards.iter().enumerate() {
             assert!(c.l >= 0 && c.r <= width && c.t >= 100 && c.b < editor.area.t);
             for previous in &cards[..i] {

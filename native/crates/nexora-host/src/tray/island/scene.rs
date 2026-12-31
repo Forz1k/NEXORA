@@ -77,6 +77,9 @@ pub(super) enum Icon {
     Aurora,
     Back,
     Widgets,
+    Chip,
+    Gpu,
+    Uptime,
     Calendar,
     Note,
     Check,
@@ -336,12 +339,12 @@ pub(super) fn tool_card(w: i32, index: i32, notes_available: bool) -> Rect {
 /// separate 36 DIP left editor action. Narrow keeps a three-column catalogue.
 pub(super) fn widget_cards(w: i32) -> [Rect; 12] {
     let small = narrow(w);
-    let (cols, gap, height) = if small { (3, 8, 88) } else { (4, 11, 120) };
+    let (cols, gap, height) = if small { (3, 8, 88) } else { (3, 20, 60) };
     let span = (w - 36 - gap * (cols - 1)) / cols;
     std::array::from_fn(|i| {
         let i = i as i32;
-        let x = 18 + (i % cols) * (span + gap);
-        let y = 131 + (i / cols) * (height + gap);
+        let x = 18 + (if small{i%cols}else{i/4}) * (span + gap);
+        let y = if small{131+(i/cols)*(height+8)}else{215+(i%4)*64};
         rect(x, y, x + span, y + height)
     })
 }
@@ -389,21 +392,44 @@ pub(super) fn widget_preview_bounds(r: Rect, small: bool) -> Rect {
 pub(super) fn widget_catalog<'a>(
     clock: &'a str,
     date: &'a str,
-) -> [(Icon, &'a str, &'static str); 12] {
+) -> [(Icon, &'a str, &'a str); 12] {
     [
         (Icon::Clock, clock, "Часы"),
         (Icon::Calendar, date, "Календарь"),
         (Icon::Pc, "Система", "Сводка"),
-        (Icon::Pc, "ЦП и RAM", "Два вида"),
+        (Icon::Chip, "ЦП и RAM", "Два вида"),
         (Icon::Note, "Заметки", "Текст скрыт"),
         (Icon::Check, "Задачи", "Список скрыт"),
         (Icon::Network, "Сеть", "Скорость"),
         (Icon::Power, "Питание", "Источник"),
         (Icon::Photo, "Фото", "Рамка"),
-        (Icon::Pc, "GPU / VRAM", "Два вида"),
+        (Icon::Gpu, "GPU / VRAM", "Два вида"),
         (Icon::Disk, "Диск", "Накопитель"),
-        (Icon::Clock, "Аптайм", "Время работы"),
+        (Icon::Uptime, "Аптайм", "Время работы"),
     ]
+}
+pub(super) fn widget_list<'a>(clock:&'a str,date:&'a str)->[(Icon,&'a str,&'a str);12]{
+    let e=widget_catalog(clock,date);
+    [(e[0].0,e[0].2,e[0].1),(e[1].0,e[1].2,e[1].1),e[4],e[5],
+        e[2],e[3],e[9],e[10],e[6],e[7],e[11],e[8]]
+}
+/// Logical column and heading, and a fitted row's text/icon placement. Both
+/// painting and the existing typography/optical QA consume the same geometry.
+pub(super) struct WidgetListRow{
+    pub icon_top:i32,pub icon_size:i32,pub title_top:i32,pub title_bottom:i32,
+    pub detail_bottom:i32,pub title_size:i32,pub detail_size:i32,
+}
+pub(super) fn widget_list_row(top:i32,bottom:i32)->WidgetListRow{
+    let h=bottom-top;
+    let title_size=if h>=40{14}else{11};
+    let detail_size=if h>=40{13}else{10};
+    let middle=top+h/2;
+    let a=title_size+if h>=40{5}else{3};let b=detail_size+if h>=40{4}else{3};
+    let title_top=middle-(a+b)/2;
+    let title_bottom=title_top+a;
+    let icon_size=18.min(h-2).max(1);
+    WidgetListRow{icon_top:middle-icon_size/2,icon_size,title_top,title_bottom,
+        detail_bottom:title_bottom+b,title_size,detail_size}
 }
 pub(super) fn widget_status(route: bool, result: super::RouteResult, small: bool) -> &'static str {
     use super::RouteResult;

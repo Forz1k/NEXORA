@@ -236,7 +236,7 @@ impl Data {
             return false;
         }
         // BITMAPINFOHEADER: 40 bytes, top-down, one plane, 32 bits, uncompressed.
-        let prepare=self.frame.get().filter(|g|g.morph && self.can_prepare_home())
+        let prepare=self.frame.get().filter(|g|g.morph && self.can_prepare_home() && !paint::home_preview(self,*g))
             .map(|g|self.dip(g.target.b).max(r.b)).filter(|h|cache_fits((r.r,*h)));
         let info: [i32; 11] = [40, r.r, -prepare.unwrap_or(r.b), 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
         let mut bits: Raw = null_mut();

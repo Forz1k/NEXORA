@@ -363,6 +363,21 @@ fn icon_paths(icon: Icon) -> &'static [&'static [(f32, f32)]] {
             &[(3.0,9.0),(7.0,9.0),(12.0,5.0),(12.0,19.0),(7.0,15.0),(3.0,15.0),(3.0,9.0)],
             &[(15.5,9.0),(21.0,15.0)], &[(21.0,9.0),(15.5,15.0)],
         ],
+        Icon::Chip => &[
+            &[(7.,7.),(17.,7.),(17.,17.),(7.,17.),(7.,7.)],
+            &[(10.,10.),(14.,10.),(14.,14.),(10.,14.),(10.,10.)],
+            &[(9.,3.),(9.,7.)],&[(15.,3.),(15.,7.)],&[(9.,17.),(9.,21.)],&[(15.,17.),(15.,21.)],
+            &[(3.,9.),(7.,9.)],&[(3.,15.),(7.,15.)],&[(17.,9.),(21.,9.)],&[(17.,15.),(21.,15.)],
+        ],
+        Icon::Gpu => &[
+            &[(3.,6.),(21.,6.),(21.,17.),(3.,17.),(3.,6.)],&[(5.,17.),(5.,20.),(13.,20.),(13.,17.)],
+            &[(10.,8.),(12.,9.),(13.,11.5),(12.,14.),(10.,15.),(8.,14.),(7.,11.5),(8.,9.),(10.,8.)],
+            &[(16.,9.),(18.,9.)],&[(16.,12.),(18.,12.)],
+        ],
+        Icon::Uptime => &[
+            &[(12.,3.),(15.,3.5),(18.,5.),(20.,8.),(21.,12.),(20.,16.),(18.,19.),(15.,20.5),(12.,21.),(9.,20.5),(6.,19.),(4.,16.),(3.,12.),(4.,8.)],
+            &[(3.,3.),(3.,9.),(9.,9.)],&[(12.,7.),(12.,12.),(16.,12.)],
+        ],
         Icon::Options => &[
             &[(3.0, 6.0), (9.0, 6.0)],
             &[(12.0, 6.0), (21.0, 6.0)],
@@ -512,6 +527,7 @@ fn strict_icon_optical_grid() {
     let icons = [Icon::Home, Icon::Clock, Icon::Pc, Icon::Power, Icon::Sound,
         Icon::Options, Icon::Aurora, Icon::Back, Icon::Refresh, Icon::Widgets,
         Icon::Calendar, Icon::Note, Icon::Check, Icon::Network, Icon::Bluetooth,
+        Icon::Muted,Icon::Chip,Icon::Gpu,Icon::Uptime,
         Icon::Shield, Icon::Moon, Icon::Photo, Icon::Disk, Icon::Sun, Icon::Cloud,
         #[cfg(feature = "gsmtc-media")] Icon::Music];
     for icon in icons {
@@ -658,6 +674,18 @@ fn header_privacy_color(d:&Data)->Option<u32>{
 pub(super) const TOAST_DETAIL_LANE_MIN:i32=198;
 const TOAST_TITLE:&str="Скопировано в буфер обмена:";
 
+/// Intermediate Home is a small independent layout on the current surface,
+/// never a cached screenshot. Switch to the existing full scene only when its
+/// principal first row and nav genuinely fit; the tests share this geometry.
+pub(super) fn home_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
+    if d.page.get()!=Page::Home || !g.morph{return false;}
+    let target=d.shape(g.target,1.).area;
+    let w=target.r-target.l;
+    let shape=d.shape(g.panel,g.progress);
+    let bounds=scene::rect(d.dip(18),d.dip(59),w-d.dip(18),d.dip(d.fit_y(306)));
+    let gate=super::morph_text::Gate{shape,offset:(shape.area.r-w).max(0),ramp:d.dip(12)};
+    gate.opacity(bounds)<224
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -921,6 +949,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
     if draw_contour { draw_border(dc, area, d, now); }
+    // The large page's rails and labels must never creep out from underneath
+    // the small Home scene. The presented overlay has its own measured rows.
+    if !draw_contour && d.frame.get().is_some_and(|g|home_preview(d,g)){return;}
     let primary_crown=|r:Rect,radius:i32,color:u32|{
         let living=d.living.get();
         if hc||look.theme==4||living.energy||living.inner==0{return;}
@@ -1165,16 +1196,6 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 .borrow()
                 .as_ref()
                 .is_some_and(super::NotesFence::alive);
-            let timer = match f {
-                Focus::Idle => "Таймер не запущен".into(),
-                Focus::Paused(_) => "Таймер на паузе".into(),
-                Focus::Done => "Время вышло".into(),
-                Focus::Running(_) => {
-                    let secs = f.remaining(Instant::now()).unwrap_or_default();
-                    format!("Осталось {:02}:{:02}", secs / 60, secs % 60)
-                }
-            };
-            txt(&timer, 20, 200, w - 18, 221, 13, 600, ink);
             let status = match d.notes_result.get() {
                 super::RouteResult::Queued => "Запрос заметок в очереди · проверь Studio",
                 super::RouteResult::Wait => "Повтори чуть позже",
@@ -1190,9 +1211,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             txt(
                 status,
                 20,
-                220,
+                206,
                 w - 18,
-                241,
+                235,
                 if w < 550 { 11 } else { 13 },
                 400,
                 low,
@@ -1206,6 +1227,24 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             // Catalog labels are available feature types, not active desktop widgets.
             // Only already displayed local date/time is dynamic; never read private
             // note/photo/task data or sample system metrics on this page.
+            if !small{
+                txt("Каталог видов, не список включённых виджетов",20,132,w-18,154,12,400,low);
+                let rows=scene::widget_cards(w);
+                for (i,title) in ["Время и планы","Компьютер","Другие виды"].into_iter().enumerate(){
+                    let r=rows[i*4];
+                    txt(title,r.l+4,178,r.r-4,204,14,600,ink);
+                    rounded(dc,rect(r.l+4,207,r.r-4,208),dp(1),blend(edge,panel,45));
+                }
+                for (r,(glyph,title,detail)) in rows.into_iter().zip(scene::widget_list(&clock,&date)){
+                    let group=scene::widget_list_row(d.fit_y(r.t),d.fit_y(r.b));
+                    let band=scene::rect(dp(r.l+4),dp(group.icon_top),dp(r.r-4),dp(group.detail_bottom));
+                    let gate=super::morph_text::group(dc,band);
+                    if !gate.visible{continue;}
+                    stroke_icon(dc,glyph,dp(r.l+4),dp(group.icon_top),dp(group.icon_size),blend(ink,low,28));
+                    label(dc,title,scene::rect(dp(r.l+34),dp(group.title_top),dp(r.r-4),dp(group.title_bottom)),dp(group.title_size),600,ink);
+                    label(dc,detail,scene::rect(dp(r.l+34),dp(group.title_bottom),dp(r.r-4),dp(group.detail_bottom)),dp(group.detail_size),400,low);
+                }
+            }else{
             let entries = scene::widget_catalog(&clock, &date);
             for (r, (glyph, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
                 // One surface per card. The value or the name leads, its kind follows quietly.
@@ -1254,6 +1293,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     400,
                     low,
                 );
+            }
             }
             let route = d.studio_route.is_some();
             let status = scene::widget_status(route, d.widgets_result.get(), small);
@@ -1684,7 +1724,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 ("Звук · выход",output.as_str()),
                 ("Интернет / VPN","Не проверяется")];
             let panel_top=if w>=620{420}else{394};
-            wash(rect(16,panel_top,w-16,495),14,card,panel);
+            if w<620||hc{wash(rect(16,panel_top,w-16,495),14,card,panel);}
+            else{rounded(dc,rect(24,panel_top,w-24,panel_top+1),dp(1),blend(edge,panel,45));}
             txt("Состояние системы",28,panel_top+2,w-24,panel_top+20,11,600,low);
             let missing=values[..5].iter().filter(|(_,value)|*value=="Нет данных").count();
             if w>=620 && missing<5 {
@@ -1782,8 +1823,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let timer_bounds=rect(label,67,end,117);
             let group=super::morph_text::group(dc,timer_bounds);
             let clear=d.frame.get().filter(|g|g.morph && g.source==2)
-                .is_none_or(|g|timer_traveller(d,g).is_none_or(|art|
-                    !rects_near(translated(timer_bounds,dp(g.page_origin())),art,dp(4))));
+                .is_none_or(|g|timer_rest_visible(d,g));
             if group.visible && clear{
             txt(cap, label, 67, end, 87, 12, 500, low);
             txt(
@@ -1913,11 +1953,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let live=v.actions&act.bit()!=0;
                         let hot=d.hot.get()==Some(Target::Transport(act));
                         let main=matches!(act,Action::Play|Action::Pause);
-                        if main||hot {
+                        if main && live && !hc && look.theme!=4{
+                            let face=theme(if hot{0xdbcaff}else{0xc6b5ff},13);
+                            wash(r,27,blend(face,ink,16),face);
+                            glass::ring(dc,r,dp(1).max(1)as f32,blend(face,ink,25));
+                        }else if main||hot{
                             wash(r,27,blend(card,ink,if hot{18}else{9}),panel);
-                            if main&&live{glass::ring(dc,r,dp(1).max(1) as f32,blend(edge,ink,38));}
+                            if main&&live{glass::ring(dc,r,dp(1).max(1)as f32,blend(edge,ink,38));}
                         }
-                        symbol(act,(logical.l+logical.r)/2,(logical.t+logical.b)/2,if main{11}else{9},if live{ink}else{blend(edge,low,23)});
+                        let glyph=if main&&live&&!hc&&look.theme!=4{rgb(0x1a142d)}else if live{ink}else{blend(edge,low,23)};
+                        symbol(act,(logical.l+logical.r)/2,(logical.t+logical.b)/2,if main{11}else{9},glyph);
                     }
                     let (left,right)=if solo{(info.l,info.r)}else{(a.l+16,a.r-12)};
                     txt(if v.result.is_empty(){v.state}else{v.result},left,if solo{360}else{359},right,375,12,500,low);
@@ -2035,6 +2080,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             } else if w<620 {
                 wash(area,12,tile,panel);
             }
+        } else if page==Page::Tools && !tab && !hc && !hot {
+            rounded(dc,rect(r.l,r.b,r.r,r.b+1),dp(1),blend(edge,panel,45));
         } else if !tab || (b.primary && tab_moving.is_none()) || (hot && tab_moving.is_none()) {
             // Never expand a painted tab beyond its actual hit target.
             let area = rect(r.l, r.t, r.r, r.b);
@@ -2112,13 +2159,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let timer = b.target == Target::Tab(Page::Timer);
             let detail = if timer {
                 match f {
-                    Focus::Running(_) => "В работе",
-                    Focus::Paused(_) => "Пауза",
-                    Focus::Done => "Завершён",
-                    Focus::Idle => "Готов к запуску",
+                    Focus::Running(_) => {let left=f.remaining(now).unwrap_or(0);format!("Осталось {:02}:{:02}",left/60,left%60)},
+                    Focus::Paused(_) => "Пауза".into(),
+                    Focus::Done => "Завершён".into(),
+                    Focus::Idle => "Готов к запуску".into(),
                 }
             } else {
-                "Локальный редактор"
+                "Локальный редактор".to_owned()
             };
             let size = (d.fit_y(r.b) - d.fit_y(r.t) - 8).clamp(12, 32);
             let x = r.l + 12;
@@ -2128,7 +2175,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
             let left = x + size + 8;
             txt(&b.text, left, r.t + 8, r.r - 8, r.t + 36, 16, 600, ink);
-            txt(detail, left, r.t + 36, r.r - 8, r.b - 7, 11, 400, low);
+            txt(&detail,left,r.t+36,r.r-8,r.b-7,12,400,low);
             continue;
         }
         let stack = quick;
@@ -2268,11 +2315,59 @@ pub(super) fn assert_typography_key_fit(d:&Data){
         }
     }
     d.page.set(prior_page);
+    assert_intermediate_geometry(d);
     println!("NX_TYPOGRAPHY_KEY_FIT compact=PASS timer=PASS tabs=PASS home=PASS scaled_dpi={}",d.dpi());
+}
+#[cfg(all(test,feature="gsmtc-media"))]
+fn assert_intermediate_geometry(d:&Data){
+    use super::liquid::FrameGeometry;
+    let old_page=d.page.replace(Page::Home);
+    let old_height=d.content_height.replace(Page::Home.size().1);
+    let old_fixture=d.reference_privacy.replace(3);
+    for width in [340,408,550,620,640,850]{
+        let envelope=width.max(scene::COMPACT_ENVELOPE_W);
+        let row=scene::compact_layout_sized(envelope,145,190);
+        let left=(envelope-width)/2;
+        let frame=|p|FrameGeometry::new(row,1,scene::rect(left,0,left+width,Page::Home.size().1),p,true);
+        assert!(home_preview(d,frame(0.35)));
+        assert!(!home_preview(d,frame(1.)));
+        d.page.set(Page::Timer);d.content_height.set(Page::Timer.size().1);
+        let target=scene::rect(left,0,left+width,132);
+        let mut visible=0;
+        let mut prev=None;
+        for (from,to) in [(0i32,200i32),(200,30),(30,70),(70,0),(0,86),(86,20),(20,136),(136,10),(10,180),(180,0)]{
+            for n in 0..=(to-from).abs(){
+                let step=if to>=from{from+n}else{from-n};
+                let mut g=FrameGeometry::new(row,2,target,step as f32/200.,true);
+                if let Some(old)=prev{g.carry(old,to>=from);}prev=Some(g);
+                if let Some(clock)=timer_traveller(d,g) && let Some(r)=travelling_timer_caption(d,g,clock){
+                    visible+=1;
+                    assert!(!timer_rest_visible(d,g));
+                    assert!(!rects_near(r,clock,d.dip(4)));
+                    assert!(moving_privacy_marker(d,g).is_none_or(|(p,_)|!rects_near(r,p,d.dip(8))));
+                    let gate=super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)};
+                    assert!(gate.opacity(r)>0);
+                }
+            }
+        }
+        assert!(visible>0,"timer intermediate caption width {width}");
+        d.page.set(Page::Home);d.content_height.set(Page::Home.size().1);
+    }
+    d.reference_privacy.set(old_fixture);d.page.set(old_page);d.content_height.set(old_height);
+    println!("NX313_INTERMEDIATE_ANCHORS=PASS;synthetic_geometry;no_provider_read");
 }
 #[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn assert_widget_text_fit(d: &Data, w: i32) {
     let small = scene::narrow(w);
+    if !small{
+        for (r,(_,title,detail)) in scene::widget_cards(w).into_iter().zip(scene::widget_list("03:12","27.12")){
+            let row=scene::widget_list_row(d.fit_y(r.t),d.fit_y(r.b));
+            assert!(row.icon_size>=8 && row.title_top>=d.fit_y(r.t) && row.detail_bottom<=d.fit_y(r.b));
+            assert!(text_fits_in_band(d,title,row.title_size,600,r.l+34,r.r-4,Some(row.title_bottom-row.title_top)),"wide widget title {title}");
+            assert!(text_fits_in_band(d,detail,row.detail_size,400,r.l+34,r.r-4,Some(row.detail_bottom-row.title_bottom)),"wide widget detail {detail}");
+        }
+        return;
+    }
     let entries = scene::widget_catalog("03:12", "27.12");
     for (r, (_, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
         let preview = scene::widget_preview_bounds(r, small);
@@ -2453,6 +2548,78 @@ fn privacy_traveller(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     #[cfg(not(any(feature="gsmtc-media",test)))] let _=d;
     None
 }
+fn timer_rest_visible(d:&Data,g:super::liquid::FrameGeometry)->bool{
+    let w=g.target.r-g.target.l;
+    let bounds=scene::rect(d.dip(scene::timer_text_left(w)),d.dip(67),
+        d.dip(scene::timer_cut(w)-3),d.dip(d.fit_y(117)));
+    let shape=d.shape(g.panel,g.progress);
+    let offset=(shape.area.r-(d.dip(g.target.r)-d.dip(g.target.l))).max(0);
+    let gate=super::morph_text::Gate{shape,offset,ramp:d.dip(12)};
+    gate.opacity(bounds)>0 && timer_traveller(d,g).is_none_or(|art|
+        !rects_near(translated(bounds,offset),art,d.dip(4)))
+}
+fn moving_privacy_marker(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,u32)>{
+    if g.sibling_visible(2){return None;}
+    let c=header_privacy_color(d)?;
+    let r=g.panel;
+    let room=((r.r-r.l-220) as f32/100.).clamp(0.,1.);
+    let x=r.r-18-(32.*room).round()as i32;
+    let y=8+(12.*room).round()as i32;
+    Some((scene::rect(d.dip(x-4),d.dip(y-4),d.dip(x+4),d.dip(y+4)),c))
+}
+// If the final timer row does not have room yet, keep the current full numeric
+// value with the moving icon. Fit physical pixels against the actual rim and
+// reserve privacy and chevron rectangles; never compete with the landed row.
+fn travelling_timer_caption(d:&Data,g:super::liquid::FrameGeometry,clock:Rect)->Option<Rect>{
+    if timer_rest_visible(d,g){return None;}
+    let dp=|x|d.dip(x);
+    let mid=(clock.t+clock.b)/2;
+    let shape=d.shape(g.panel,g.progress);
+    let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
+    let privacy=moving_privacy_marker(d,g).map(|(r,_)|r);
+    let chevron=scene::rect(dp(g.panel.r-29),dp(14),dp(g.panel.r-13),dp(27));
+    let band=dp(60);
+    for r in [scene::rect(clock.r+dp(6),mid-dp(10),clock.r+dp(6)+band,mid+dp(10)),
+        scene::rect(clock.l-dp(6)-band,mid-dp(10),clock.l-dp(6),mid+dp(10))] {
+        if gate.opacity(r)>0 && privacy.is_none_or(|p|!rects_near(r,p,dp(8)))
+            && (g.progress<=0.72 || !rects_near(r,chevron,dp(6))){return Some(r);}
+    }
+    None
+}
+fn moving_home_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
+    if !home_preview(d,g){return;}
+    let dp=|x|d.dip(x);
+    let shape=d.shape(g.panel,g.progress);
+    let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
+    let left=shape.area.l+dp(20);let right=shape.area.r-dp(20);
+    let y=dp(56);
+    let title=scene::rect(left,y,right,y+dp(26));
+    let visible=gate.opacity(title);
+    if visible==0 || right-left<dp(126){return;}
+    let h=d.clock()[4];
+    let greeting=match h{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
+    // Width deliberately bounded; below 210 DIP compact uses one short title.
+    let text=if right-left>=dp(210){greeting}else{"Главная"};
+    label_center(dc,text,title,dp(if right-left>=dp(210){20}else{16}),650,
+        anchor_color(dc,title,ink,visible));
+    let load=d.home_load(); // moving scene returns existing sample, never starts a new poll
+    let cpu=load.cpu.map(|v|format!("CPU {}%",(v+5)/10));
+    let ram=load.memory.and_then(|(used,total)|(total>0&&used<=total)
+        .then(||format!("RAM {}%",(used as u128*100/total as u128)as u32)));
+    let short=match (cpu,ram){(Some(a),Some(b))=>format!("{a}  ·  {b}"),(Some(a),None)|(None,Some(a))=>a,
+        (None,None)=>"Нет свежих данных".to_owned()};
+    let detail=scene::rect(left,y+dp(31),right,y+dp(52));
+    let visible=gate.opacity(detail);
+    if visible>0 && right-left>=dp(162){
+        label_center(dc,&short,detail,dp(12),500,anchor_color(dc,detail,secondary,visible));
+    }
+}
+fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{
+    if opacity==256{return ink;}
+    #[link(name="gdi32")] unsafe extern "system"{fn GetPixel(dc:Raw,x:i32,y:i32)->u32;}
+    let bg=unsafe{GetPixel(dc,r.l,r.t)};
+    if bg==0xffffffff{ink}else{blend(bg,ink,(opacity*100+128)/256)}
+}
 /// Shared elements stay at normal text metrics while the content clip grows.
 pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let r=g.panel;
@@ -2472,7 +2639,10 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     #[cfg(feature="gsmtc-media")]
     let cover_blocks=travelling_cover(d,g).is_some_and(|art|rects_near(art,title_ink,dp(8)));
     #[cfg(not(feature="gsmtc-media"))] let cover_blocks=false;
-    let mut blocked=timer_traveller(d,g).is_some_and(|art|rects_near(art,title_ink,dp(8)));
+    let timer=timer_traveller(d,g);
+    let timer_caption=timer.and_then(|r|travelling_timer_caption(d,g,r));
+    let mut blocked=timer.is_some_and(|art|rects_near(art,title_ink,dp(8)))
+        || timer_caption.is_some_and(|r|rects_near(r,title_ink,dp(8)));
     if let Some(art)=privacy_traveller(d,g){blocked|=rects_near(art,title_ink,dp(8));}
     let header_clear=!cover_blocks && !blocked;
     if g.source==1 || (header_clear && alpha>0 && r.r-r.l>=196) {
@@ -2509,17 +2679,18 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         rounded(dc,badge,dp(20),rgb(if telegram{0x26a5e4}else{0x5865f2}));
         let _=glass::fixture_app_mark(dc,telegram,dp(x),dp(top),dp(16));
     }
-    if let Some(r)=timer_traveller(d,g) {
-        stroke_icon(dc,Icon::Clock,r.l,r.t,r.r-r.l,blend(rgb(d.look.get().tint(0xd2a8ff)),ink,(p*100.)as u32));
+    if let Some(r)=timer {
+        stroke_icon(dc,Icon::Clock,r.l,r.t,r.r-r.l,rgb(d.look.get().tint(0xd2a8ff)));
     }
+    if let Some(r)=timer_caption{
+        let f=d.focus.get();
+        let sec=f.remaining(Instant::now()).unwrap_or(if f==Focus::Idle{300}else{0});
+        label_center(dc,&format!("{:02}:{:02}",sec/60,sec%60),r,dp(13),600,rgb(d.look.get().tint(0xfcfbff)));
+    }
+    if g.source==1{moving_home_anchor(dc,d,g,ink,rgb(d.look.get().tint(0xc4c9e0)));}
     // Until the neighboring privacy lane retires, it already shows the dot.
     // Afterwards carry one marker inside the growing rim, away from clock ink.
-    if !g.sibling_visible(2) && let Some(c)=header_privacy_color(d){
-        let room=((r.r-r.l-220) as f32/100.).clamp(0.,1.);
-        let x=r.r-18-(32.*room).round() as i32;
-        let y=8+(12.*room).round() as i32;
-        rounded(dc,scene::rect(dp(x-4),dp(y-4),dp(x+4),dp(y+4)),dp(8),c);
-    }
+    if let Some((r,c))=moving_privacy_marker(d,g){rounded(dc,r,dp(8),c);}
     if p>0.72 {
         let x=r.r-21;
         let c=blend(rgb(panel_color(d)),rgb(d.look.get().tint(0xd3c8f5)),((p-0.72)*355.)as u32);

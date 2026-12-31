@@ -75,6 +75,7 @@ jobs:
           $meta|ForEach-Object{Write-Host "ISLAND3_FRAME $($_.name) $($_.width)x$($_.height) SHA256=$($_.sha256)"}
           if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa'){
             if($text -notmatch 'NX313_ART_GATE=PASS;frames=6;synthetic_only;desktop=NOT_CAPTURED'){throw 'V3.1.3 artistic regression evidence missing'}
+            if($text -notmatch 'NX313_INTERMEDIATE_ANCHORS=PASS;synthetic_geometry;no_provider_read'){throw 'V3.1.3 anchor regression evidence missing'}
             $artIn=Join-Path $bin 'v313-art'
             $artOut=Join-Path $out 'v313-art'
             $artNames=@('timer-340-idle','timer-340-paused-max','volume-340-muted-70','volume-550-muted-70','volume-550-zero-active','volume-550-active-70')
