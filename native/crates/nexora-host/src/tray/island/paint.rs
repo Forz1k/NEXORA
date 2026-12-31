@@ -28,8 +28,11 @@ unsafe extern "system" {
     fn FillRect(dc: Raw, r: *const Rect, brush: Raw) -> i32;
     fn DrawTextW(dc: Raw, text: *const u16, len: i32, r: *mut Rect, flags: u32) -> i32;
 }
+#[repr(C)]
+struct Extent { x:i32, y:i32 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
+    fn GetTextExtentPoint32W(dc: Raw, text: *const u16, n: i32, size: *mut Extent) -> i32;
     fn CreateCompatibleDC(dc: Raw) -> Raw;
     fn CreateCompatibleBitmap(dc: Raw, w: i32, h: i32) -> Raw;
     fn SelectObject(dc: Raw, o: Raw) -> Raw;
@@ -2635,6 +2638,8 @@ fn assert_intermediate_geometry(d:&Data){
     let old_page=d.page.replace(Page::Home);
     let old_height=d.content_height.replace(Page::Home.size().1);
     let old_fixture=d.reference_privacy.replace(3);
+    let mut checked_route_bands=std::collections::BTreeSet::new();
+    let mut route_layouts=[false;2];
     for width in [340,408,550,620,640,850]{
         let envelope=width.max(scene::COMPACT_ENVELOPE_W);
         let row=scene::compact_layout_sized(envelope,145,190);
@@ -2650,11 +2655,9 @@ fn assert_intermediate_geometry(d:&Data){
             assert!(late.nav.is_some(),"Home late passive nav missing");
             let near=home_projection(d,frame(0.9)).expect("near Home projection");
             assert!(near.nav.is_some()&&near.footer.is_some(),"Home near-rest composition missing");
-            if let Some((_,r,_,cols))=late.routes.filter(|(_,_,_,cols)|*cols==6){
-                let cell=(d.logical(r.r-r.l)-6*(cols as i32-1))/cols as i32;
-                let size=if cell>=91{12}else if cell>=84{11}else{10};
-                for (_,name,_) in scene::SettingsLink::ROW{assert!(text_fits_in(d,name,size,500,2,cell-2),"projected route label {name}");}
-            }
+            // The selected complete rail may remain in two rows if six
+            // genuinely do not fit. Its typography is checked below on all
+            // admitted actual pixel bands, including the near-rest frame.
         }
         for source in 0..3{
             for step in 0..=200{
@@ -2665,7 +2668,22 @@ fn assert_intermediate_geometry(d:&Data){
                     groups.extend(plan.summary);
                     if let Some(pair)=plan.metrics{groups.extend(pair);}
                     groups.extend(plan.media);
-                    if let Some((heading,row,next,_))=plan.routes{groups.extend([heading,row]);groups.extend(next);}
+                    if let Some(ProjectedRoutes{heading,row,next,cols,points})=plan.routes{
+                        groups.extend([heading,row]);groups.extend(next);
+                        assert!(matches!(cols,3|6)&& (10..=12).contains(&points));
+                        route_layouts[usize::from(cols==6)]=true;
+                        for (index,r) in std::iter::once(row).chain(next).enumerate(){
+                            for (i,(_,name,_)) in scene::SettingsLink::ROW.iter().skip(index*cols).take(cols).enumerate(){
+                                let text=projected_route_label(d,r,cols,i);
+                                let (w,h)=(text.r-text.l,text.b-text.t);
+                                assert!(text.l>=r.l&&text.r<=r.r&&text.t>=r.t&&text.b<=r.b);
+                                if checked_route_bands.insert((*name,d.dip(points),w,h)){
+                                    assert!(text_fits_px(name,d.dip(points),500,w,Some(h)),
+                                        "projected route label {name}, {cols} columns, {points} DIP, {w}x{h} px, dpi={}",d.dpi());
+                                }
+                            }
+                        }
+                    }
                     groups.extend(plan.footer);groups.extend(plan.actions);
                     let gate=shell_gate(d,g);
                     let marker=moving_privacy_marker(d,g).map(|(r,_)|r);
@@ -2729,6 +2747,8 @@ fn assert_intermediate_geometry(d:&Data){
     d.page.set(Page::Music);d.content_height.set(Page::Music.size().1);
     use crate::island_media_center::MediaLayout;
     let previous=d.media_layout.get();
+    assert!(d.media_client.borrow().is_none());
+    let old_enabled=d.media_enabled.replace(true);
     for layout in [MediaLayout::CoverOnly,MediaLayout::Split,MediaLayout::LyricsOnly]{
         d.media_layout.set(layout);
         for width in [340,620,640,850]{
@@ -2737,6 +2757,7 @@ fn assert_intermediate_geometry(d:&Data){
             let mut seen=0;
             let mut lyric_previews=0;
             let mut supplementary=0;
+            let mut landed_state=0;
             if layout==MediaLayout::Split&&width>=620{
                 let mid=FrameGeometry::new(row,0,target,0.5,true);
                 assert!(!music_info_ready(d,mid)&&music_anchor(d,mid).is_some(),"Split must retain mid-flight title/cover pair");
@@ -2781,6 +2802,14 @@ fn assert_intermediate_geometry(d:&Data){
                         assert!(preview.is_none_or(|p|!rects_near(r,p,d.dip(5))));
                         assert!(nav.is_none_or(|p|!rects_near(r,p,d.dip(4))));
                         assert!(meta.is_none_or(|p|!rects_near(r,p,d.dip(4))));
+                        if music_info_ready(d,g)&&!music_footer_ready(d,g)&&r.r-r.l>=d.dip(270){
+                            landed_state+=1;
+                            // State is static provider metadata (not title/artist).
+                            // Confirm the complete longest supported caption fits.
+                            assert!(text_fits_px("Вместе · Нет активной медиасессии",d.dip(13),600,
+                                r.r-r.l,Some(r.b-r.t)));
+                            assert!(!rects_near(r,translated(music_info_bounds(d,g),page_gate(d,g).offset),d.dip(4)));
+                        }
                     }
                     if sheet&&layout==MediaLayout::LyricsOnly{assert!(anchor.is_none());}
                     if let Some((r,detail))=anchor{
@@ -2801,10 +2830,14 @@ fn assert_intermediate_geometry(d:&Data){
             assert!(seen>0,"music anchor absent for {layout:?} {width} DIP");
             if scene::media_lyrics(width,layout).is_some(){assert!(lyric_previews>0,"adaptive lyric preview absent for {layout:?} {width} DIP");}
             if width==640&&layout==MediaLayout::CoverOnly{assert!(supplementary>0,"no fitted travelling album/source group");}
+            if width==640&&layout==MediaLayout::Split{assert!(landed_state>0,"no fitted playback state between title and footer");}
         }
     }
+    d.media_enabled.set(old_enabled);
     d.media_layout.set(previous);
     d.reference_privacy.set(old_fixture);d.page.set(old_page);d.content_height.set(old_height);
+    assert!(route_layouts.into_iter().all(|seen|seen),"both measured route layouts must be exercised");
+    println!("NX315_PROJECTED_ROUTE_FIT bands={} dpi={} physical_pixel_measurement=PASS",checked_route_bands.len(),d.dpi());
     println!("NX313_INTERMEDIATE_ANCHORS=PASS;synthetic_geometry;no_provider_read");
 }
 #[cfg(all(test, feature = "gsmtc-media"))]
@@ -2935,20 +2968,15 @@ fn text_fits_in_band(
     r: i32,
     band: Option<i32>,
 ) -> bool {
-    #[repr(C)]
-    struct Extent {
-        x: i32,
-        y: i32,
-    }
-    #[link(name = "gdi32")]
-    unsafe extern "system" {
-        fn GetTextExtentPoint32W(dc: Raw, text: *const u16, n: i32, size: *mut Extent) -> i32;
-    }
+    text_fits_px(text,d.dip(points),weight,d.dip(r)-d.dip(l),band.map(|v|d.dip(v)))
+}
+#[cfg(any(nexora_clipboard_hosted_qa,all(test,feature="gsmtc-media")))]
+fn text_fits_px(text:&str,size_px:i32,weight:i32,width_px:i32,height_px:Option<i32>)->bool{
     let dc = unsafe { CreateCompatibleDC(null_mut()) };
     if dc.is_null() {
         return false;
     }
-    let font = super::typography::make_font(d.dip(points), weight);
+    let font = super::typography::make_font(size_px, weight);
     if font.is_null() {
         unsafe { DeleteDC(dc) };
         return false;
@@ -2961,8 +2989,8 @@ fn text_fits_in_band(
         && unsafe {
             GetTextExtentPoint32W(dc, words.as_ptr(), (words.len() - 1) as i32, &mut size)
         } != 0
-        && numeric_run(dc,text).map_or(size.x,|n|n.width) <= d.dip(r) - d.dip(l)
-        && band.is_none_or(|height| size.y <= d.dip(height));
+        && numeric_run(dc,text).map_or(size.x,|n|n.width) <= width_px
+        && height_px.is_none_or(|height| size.y <= height);
     if !old.is_null() && old as isize != -1 {
         unsafe { SelectObject(dc, old) };
     }
@@ -3051,16 +3079,18 @@ fn passive_nav_bounds(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     (d.logical(a.r-a.l)>=410&&gate.opacity(r)>=160).then_some(r)
 }
 fn paint_passive_nav(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,low:u32){
-    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
-    let width=d.logical(a.r-a.l);let wide=width>=500;
+    let gate=shell_gate(d,g);let a=gate.shape.area;
+    let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
+    let width=((a.r-a.l)*96+dpi/2)/dpi;let wide=width>=500;
     let Some(band)=passive_nav_bounds(d,g)else{return;};
+    let opacity=gate.opacity(band);
     for (index,p) in Page::TABS.iter().copied().enumerate(){
         let slot=scene::tab_rect_projected(width,index,wide);
         let (mut name,glyph)=p.nav();
         if width<520&&p==Page::Tools{name="Инстр.";}
         let r=scene::rect(a.l+dp(slot.l),band.t,a.l+dp(slot.r),band.b);
         if gate.opacity(r)==0{continue;}
-        let color=anchor_color(dc,r,if p==d.page.get(){ink}else{low},gate.opacity(band));
+        let color=anchor_color(dc,r,if p==d.page.get(){ink}else{low},opacity);
         if wide{
             let size=if width>=620{13}else if width>=580{12}else{11};
             let block=dp((((tab_block(name)-22)*size+12)/13+20).min(slot.r-slot.l-2));
@@ -3073,16 +3103,83 @@ fn paint_passive_nav(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,low:u
         }
     }
 }
+// Only the six public, static route names are measured. Keep one bounded
+// entry per paint thread, invalidated by DPI or the Inter/system font choice.
+// No new provider calls, retained text, or GDI handles on the motion path.
+#[derive(Clone,Copy)]
+struct RouteTextMetrics{dpi:u32,inter:bool,sizes:[(i32,i32);3]}
+thread_local!{
+    static ROUTE_TEXT_METRICS:std::cell::Cell<Option<RouteTextMetrics>>=const{std::cell::Cell::new(None)};
+}
+fn measure_route_text(d:&Data)->RouteTextMetrics{
+    let dpi=d.dpi();
+    let inter=super::typography::using_inter();
+    ROUTE_TEXT_METRICS.with(|cache|{
+        if let Some(m)=cache.get().filter(|m|m.dpi==dpi&&m.inter==inter){return m;}
+        // Failure means no complete projected route group, not clipped text.
+        let mut sizes=[(i32::MAX,i32::MAX);3];
+        let dc=unsafe{CreateCompatibleDC(null_mut())};
+        if !dc.is_null(){
+            for (i,slot) in sizes.iter_mut().enumerate(){
+                let font=super::typography::make_font(d.dip(i as i32+10),500);
+                if font.is_null(){continue;}
+                let old=unsafe{SelectObject(dc,font)};
+                if !old.is_null()&&old as isize!=-1{
+                    let mut max=(0,0);
+                    for (_,name,_) in scene::SettingsLink::ROW{
+                        let words=wide(name);let mut extent=Extent{x:0,y:0};
+                        let mut rect=Rect::default();
+                        let valid=unsafe{GetTextExtentPoint32W(dc,words.as_ptr(),(words.len()-1)as i32,&mut extent)}!=0
+                            &&unsafe{DrawTextW(dc,words.as_ptr(),-1,&mut rect,0x400|0x20|0x800)}!=0;
+                        if !valid {max=(i32::MAX,i32::MAX);break;}
+                        max.0=max.0.max(extent.x).max(rect.r-rect.l);
+                        max.1=max.1.max(extent.y).max(rect.b-rect.t);
+                    }
+                    *slot=max;
+                    unsafe{SelectObject(dc,old);}
+                }
+                unsafe{DeleteObject(font);}
+            }
+            unsafe{DeleteDC(dc);}
+        }
+        let m=RouteTextMetrics{dpi,inter,sizes};
+        if sizes.iter().all(|&(w,h)|w!=i32::MAX&&h!=i32::MAX){cache.set(Some(m));}
+        m
+    })
+}
+fn projected_route_cell(d:&Data,r:Rect,cols:usize)->i32{
+    (r.r-r.l-d.dip(6)*(cols as i32-1))/cols as i32
+}
+fn projected_route_band(d:&Data,r:Rect)->i32{(r.b-r.t-d.dip(20)).max(d.dip(16))}
+fn projected_route_label(d:&Data,r:Rect,cols:usize,index:usize)->Rect{
+    let cell=projected_route_cell(d,r,cols);
+    let x=r.l+index as i32*(cell+d.dip(6));
+    scene::rect(x+d.dip(2),r.t+projected_route_band(d,r),x+cell-d.dip(2),r.b)
+}
+fn projected_route_size(d:&Data,r:Rect,cols:usize,metrics:RouteTextMetrics)->Option<i32>{
+    let cell=projected_route_cell(d,r,cols);
+    let preferred=if cell>=d.dip(91){12}else if cell>=d.dip(84){11}else{10};
+    let label=projected_route_label(d,r,cols,0);
+    (10..=preferred).rev().find(|&size|{
+        let (w,h)=metrics.sizes[(size-10)as usize];
+        // Extra pixel clearance above the existing two-DIP side padding.
+        w<=label.r-label.l-2&&h<=label.b-label.t
+    })
+}
+#[derive(Clone,Copy)]
+struct ProjectedRoutes{heading:Rect,row:Rect,next:Option<Rect>,cols:usize,points:i32}
 #[derive(Clone,Copy)]
 struct HomeProjection {
     title:Rect, nav:Option<Rect>,weather:Option<Rect>,summary:Option<Rect>,
     metrics:Option<[Rect;2]>, media:Option<Rect>,
-    routes:Option<(Rect,Rect,Option<Rect>,usize)>, footer:Option<Rect>,actions:Option<Rect>,
+    routes:Option<ProjectedRoutes>, footer:Option<Rect>,actions:Option<Rect>,
 }
 fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjection>{
     if !home_preview(d,g){return None;}
-    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
-    let h=d.logical(a.b-a.t);let width=d.logical(a.r-a.l);
+    let gate=shell_gate(d,g);let a=gate.shape.area;
+    let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
+    let logical=|v| (v*96+dpi/2)/dpi;
+    let h=logical(a.b-a.t);let width=logical(a.r-a.l);
     let left=a.l+dp(24);let right=a.r-dp(24);
     // Anchor to the advancing left inset from the FIRST legible frame.
     // The title descends as the actual shell makes room for the nav.
@@ -3126,21 +3223,24 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
             &&pair.into_iter().all(|v|!rects_near(v,r,dp(5)))).then_some(r)
     });
     let content_bottom=metrics.map_or(summary.map_or(title.b,|r|r.b),|[cpu,ram]|cpu.b.max(ram.b));
-    // 10 DIP Inter-Medium requires ~70 DIP for the longest full route.
-    // At available cell >=78 DIP (with padding) use one row even before
-    // the target width arrives. Native GDI extents are checked in QA.
+    // Admit all full route labels at the actual selected font and physical
+    // pixel widths. The six-column row must not depend on an estimated DIP
+    // width for Cyrillic glyphs; use two rows until it genuinely fits.
     let route_left=a.l+dp(16);let route_right=a.r-dp(16);
-    let cols=if width>=520{6}else{3};
     let desired=dp(d.fit_y(if wide_target{318}else{280}));
     let start=(content_bottom+dp(14)).max(a.t+desired.min(a.b-a.t-dp(86)));
     let heading=scene::rect(route_left,start,route_right,start+dp(18));
     let row_h=dp(38+((h-345).clamp(0,78)*24/78));
     let row=scene::rect(route_left,heading.b+dp(4),route_right,heading.b+dp(4)+row_h);
     let routes=if route_right-route_left>=dp(255)&&gate.opacity(heading)>0&&gate.opacity(row)>0{
+        let measured=measure_route_text(d);
+        let six=if width>=520{projected_route_size(d,row,6,measured)}else{None};
+        let choice=if let Some(points)=six{Some((6,points))}
+            else{projected_route_size(d,row,3,measured).map(|points|(3,points))};
         let next=scene::rect(route_left,row.b+dp(4),route_right,row.b+dp(4)+row_h);
-        Some((heading,row,(cols==3&&gate.opacity(next)>0).then_some(next),cols))
+        choice.map(|(cols,points)|ProjectedRoutes{heading,row,next:(cols==3&&gate.opacity(next)>0).then_some(next),cols,points})
     }else{None};
-    let footer=routes.and_then(|(_,row,next,cols)|{
+    let footer=routes.and_then(|ProjectedRoutes{row,next,cols,..}|{
         if cols==3&&next.is_none(){return None;}
         let y=(next.unwrap_or(row).b+dp(10)).max(a.t+dp(d.fit_y(if wide_target{420}else{394})));
         let r=scene::rect(left,y,right,(y+dp(68)).min(a.b-dp(12)));
@@ -3155,20 +3255,30 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
 }
 fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
     let Some(layout)=home_projection(d,g)else{return;};
-    let (ink,secondary)=if high_contrast(){let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
-    let dp=|x|d.dip(x);let gate=shell_gate(d,g);
+    let hc=high_contrast();
+    let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
+    let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
+    let logical=|v| (v*96+dpi/2)/dpi;
+    let gate=shell_gate(d,g);
     let tint=|r,c|anchor_color(dc,r,c,gate.opacity(r));
+    // One immutable gate calculation per group. Keep each actual background
+    // sample in its original draw order (the DIB can change between labels).
+    let group_tint=|r|{
+        let opacity=gate.opacity(r);
+        move |c|anchor_color(dc,r,c,opacity)
+    };
     let greeting=match d.clock()[4]{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
     let title=layout.title;let spacious=title.r-title.l>=dp(185);
-    let size=if spacious{(d.logical(gate.shape.area.r-gate.shape.area.l)/25+7).clamp(18,24)}else{15};
+    let size=if spacious{(logical(gate.shape.area.r-gate.shape.area.l)/25+7).clamp(18,24)}else{15};
     let heading=if spacious{greeting}else{"Главная"};
     if layout.nav.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
     label(dc,heading,title,dp(size),650,tint(title,ink));
     if let Some(r)=layout.weather{
+        let tint=group_tint(r);
         if let Some(weather)=d.home_weather(){
-            label_right(dc,&weather.temperature(),scene::rect(r.l,r.t,r.r,r.t+dp(16)),dp(12),500,tint(r,ink));
-            label_right(dc,&format!("{} · {}",weather.city,weather.detail()),scene::rect(r.l,r.t+dp(16),r.r,r.b),dp(11),400,tint(r,secondary));
-        }else{label_right(dc,"Нет свежих данных о погоде",r,dp(11),400,tint(r,secondary));}
+            label_right(dc,&weather.temperature(),scene::rect(r.l,r.t,r.r,r.t+dp(16)),dp(12),500,tint(ink));
+            label_right(dc,&format!("{} · {}",weather.city,weather.detail()),scene::rect(r.l,r.t+dp(16),r.r,r.b),dp(11),400,tint(secondary));
+        }else{label_right(dc,"Нет свежих данных о погоде",r,dp(11),400,tint(secondary));}
     }
     let load=d.home_load();
     if let Some(r)=layout.summary{
@@ -3180,6 +3290,7 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
         let ram_level=load.memory.and_then(|(used,total)|(total>0&&used<=total)
             .then(||(used as u128*1000/total as u128)as u32));
         for (r,name,value,c) in [(cpu,"CPU",cpu_level,0x4be08d),(ram,"RAM",ram_level,0xa67bff)]{
+            let tint=group_tint(r);
             let caption=scene::rect(r.l,r.t,r.r,r.t+dp(20));
             let rich_ram=name=="RAM"&&r.r-r.l>=dp(161)&&layout.media.is_some()&&value.is_some();
             let value_text=if rich_ram{
@@ -3187,26 +3298,27 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
                 let gib=|v:u64|format!("{:.1}",v as f64/1_073_741_824.).replace('.',",");
                 format!("{} / {} ГБ",gib(used),gib(total))
             }else{value.map_or_else(||"Нет данных".to_owned(),|v|format!("{}%",if name=="RAM"{v/10}else{(v+5)/10}))};
-            label(dc,name,caption,dp(12),500,tint(r,secondary));
+            label(dc,name,caption,dp(12),500,tint(secondary));
             label_right(dc,&value_text,scene::rect(r.l,r.t+dp(18),r.r,r.b-dp(9)),
-                dp(if rich_ram{16}else if value.is_some(){20}else{12}),650,tint(r,ink));
+                dp(if rich_ram{16}else if value.is_some(){20}else{12}),650,tint(ink));
             // Read-only meter (never an apparent slider). Unavailable = no
             // value/fill, not zero percent on a coloured track.
             if let Some(v)=value{
                 let y=r.b-dp(5);let rail=scene::rect(r.l,y,r.r,r.b);
                 let fill=scene::rect(r.l,y,r.l+(r.r-r.l)*v as i32/1000,r.b);
-                rounded(dc,rail,dp(4),tint(r,blend(rgb(panel_color(d)),secondary,20)));
+                rounded(dc,rail,dp(4),tint(blend(rgb(panel_color(d)),secondary,20)));
                 if fill.r>fill.l{
-                    let color=if high_contrast(){ink}else if d.look.get().theme==4{rgb(if name=="CPU"{0x126057}else{0x6840a5})}
+                    let color=if hc{ink}else if d.look.get().theme==4{rgb(if name=="CPU"{0x126057}else{0x6840a5})}
                         else{rgb(d.look.get().tint(c))};
-                    rounded(dc,fill,dp(4),tint(r,color));
+                    rounded(dc,fill,dp(4),tint(color));
                 }
             }
         }
     }
     if let Some(r)=layout.media{
+        let tint=group_tint(r);
         let cap=scene::rect(r.l,r.t,r.r,r.t+dp(21));
-        label(dc,"Сейчас играет",cap,dp(12),500,tint(r,secondary));
+        label(dc,"Сейчас играет",cap,dp(12),500,tint(secondary));
         #[cfg(feature="gsmtc-media")]
         let (glyph,title,sub)={
             let v=d.media_view.borrow();
@@ -3218,40 +3330,41 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
         #[cfg(not(feature="gsmtc-media"))]
         let (glyph,title,sub)=(Icon::Sound,"Медиа недоступны".to_owned(),"В этой сборке".to_owned());
         let y=r.t+dp(28);
-        let size=dp((36+((d.logical(gate.shape.area.b-gate.shape.area.t)-300).clamp(0,180)*40/180))
-            .min((d.logical(r.r-r.l)-106).max(36)));
+        let size=dp((36+((logical(gate.shape.area.b-gate.shape.area.t)-300).clamp(0,180)*40/180))
+            .min((logical(r.r-r.l)-106).max(36)));
         let cover=scene::rect(r.l,y,r.l+size,y+size);
-        if !high_contrast(){let look=d.look.get();let _=glass::wash(dc,cover,dp(12)as f32,
+        if !hc{let look=d.look.get();let _=glass::wash(dc,cover,dp(12)as f32,
             rgb(look.tint(0x25223a)),rgb(look.tint(0x151025)));}
         let art_ok={
-            #[cfg(feature="gsmtc-media")] { !high_contrast()&&track_art(d).is_some_and(|art|art.draw(dc,r.l,y,size)) }
+            #[cfg(feature="gsmtc-media")] { !hc&&track_art(d).is_some_and(|art|art.draw(dc,r.l,y,size)) }
             #[cfg(not(feature="gsmtc-media"))] { false }
         };
         if !art_ok{let glyph_size=dp(28).min(size);
-            stroke_icon(dc,glyph,r.l+(size-glyph_size)/2,y+(size-glyph_size)/2,glyph_size,tint(r,secondary));}
+            stroke_icon(dc,glyph,r.l+(size-glyph_size)/2,y+(size-glyph_size)/2,glyph_size,tint(secondary));}
         let l=r.l+size+dp(12);
         let broad=size>=dp(60);
-        label(dc,&title,scene::rect(l,y,r.r,y+dp(27)),dp(if broad{17}else{15}),650,tint(r,ink));
-        label(dc,&sub,scene::rect(l,y+dp(27),r.r,y+dp(48)),dp(if broad{13}else{11}),400,tint(r,secondary));
+        label(dc,&title,scene::rect(l,y,r.r,y+dp(27)),dp(if broad{17}else{15}),650,tint(ink));
+        label(dc,&sub,scene::rect(l,y+dp(27),r.r,y+dp(48)),dp(if broad{13}else{11}),400,tint(secondary));
     }
-    if let Some((heading,row,next,cols))=layout.routes{
+    if let Some(ProjectedRoutes{heading,row,next,cols,points})=layout.routes{
         label(dc,"Быстрые настройки",scene::rect(heading.l+dp(8),heading.t,heading.r,heading.b),dp(12),600,tint(heading,ink));
         if heading.r-heading.l>=dp(320){label_right(dc,"После раскрытия",heading,dp(11),400,tint(heading,secondary));}
         for (index,r) in std::iter::once(row).chain(next).enumerate(){
             let gap=dp(6);
-            let cell=(r.r-r.l-gap*(cols as i32-1))/cols as i32;
-            let icon_band=(r.b-r.t-dp(20)).max(dp(16));
+            let cell=projected_route_cell(d,r,cols);
+            let icon_band=projected_route_band(d,r);
             let size=dp(26).min(icon_band-dp(3));
-            let text_size=dp(if cell>=dp(91){12}else if cell>=dp(84){11}else{10});
+            let text_size=dp(points);
             for (i,(_,name,ic)) in scene::SettingsLink::ROW.iter().skip(index*cols).take(cols).enumerate(){
                 let x=r.l+i as i32*(cell+gap);
                 let color=tint(r,ink);
                 stroke_icon(dc,*ic,x+(cell-size)/2,r.t+(icon_band-size)/2,size,color);
-                label_center(dc,name,scene::rect(x+dp(2),r.t+icon_band,x+cell-dp(2),r.b),text_size,500,tint(r,secondary));
+                label_center(dc,name,projected_route_label(d,r,cols,i),text_size,500,tint(r,secondary));
             }
         }
     }
     if let Some(r)=layout.footer{
+        let tint=group_tint(r);
         use crate::island_system_status::{link_caption,OutputEndpoint};
         let state=match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"};
         let status=d.home_system_view().map_or(0,|v|{
@@ -3260,12 +3373,12 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
         });
         let text=if status==0{"Нет свежих системных данных".to_owned()}else{format!("Доступно источников: {status} из 5")};
         let header=scene::rect(r.l,r.t,r.r,r.t+dp(19));
-        rounded(dc,scene::rect(r.l,r.t,r.r,r.t+dp(1)),dp(1),tint(r,blend(rgb(panel_color(d)),secondary,20)));
-        label(dc,"Состояние системы",header,dp(11),600,tint(r,secondary));
-        label(dc,&text,scene::rect(r.l,r.t+dp(20),r.r,r.t+dp(41)),dp(14),600,tint(r,ink));
-        if r.r-r.l>=dp(380){label_right(dc,state,header,dp(11),500,tint(r,secondary));}
+        rounded(dc,scene::rect(r.l,r.t,r.r,r.t+dp(1)),dp(1),tint(blend(rgb(panel_color(d)),secondary,20)));
+        label(dc,"Состояние системы",header,dp(11),600,tint(secondary));
+        label(dc,&text,scene::rect(r.l,r.t+dp(20),r.r,r.t+dp(41)),dp(14),600,tint(ink));
+        if r.r-r.l>=dp(380){label_right(dc,state,header,dp(11),500,tint(secondary));}
         if status==0&&r.b-r.t>=dp(61){
-            label(dc,"Сеть, Bluetooth, аудио · VPN не проверяется",scene::rect(r.l,r.t+dp(42),r.r,r.b),dp(11),400,tint(r,secondary));
+            label(dc,"Сеть, Bluetooth, аудио · VPN не проверяется",scene::rect(r.l,r.t+dp(42),r.r,r.b),dp(11),400,tint(secondary));
         }
     }
     if let Some(r)=layout.actions{
@@ -3518,16 +3631,31 @@ fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect
     [scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(94)),
      scene::rect(a.l+dp(20),dp(d.fit_y(106)),a.r-dp(20),dp(d.fit_y(134)))]
         .into_iter().find(|r|clear(*r))
+        .or_else(||{
+            // The nav can take the first row while the advancing cover still
+            // blocks the full-width second row. Once title/artist have landed,
+            // preserve the *real* playback state in the remaining mode lane
+            // until the settled footer has space. No simulated segment or hit.
+            if ready(modes)||!d.media_enabled.get()||!music_info_ready(d,g)||music_footer_ready(d,g){return None;}
+            let cover=art?;
+            let r=scene::rect(cover.r+dp(8),dp(d.fit_y(109)),a.r-dp(20),dp(d.fit_y(134)));
+            let info=translated(music_info_bounds(d,g),page.offset);
+            (r.r-r.l>=dp(270)&&clear(r)&&!rects_near(r,info,dp(4))
+                &&lyrics_panel_bounds(d,g).filter(|_|lyrics_panel_ready(d,g)).is_none_or(|p|
+                    !rects_near(r,translated(p,page.offset),dp(5)))
+                &&moving_privacy_marker(d,g).is_none_or(|(p,_)|!rects_near(r,p,dp(8)))).then_some(r)
+        })
 }
 #[cfg(feature="gsmtc-media")]
 fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>,ink:u32,secondary:u32){
     use crate::island_media_center::MediaLayout;
-    let gate=shell_gate(d,g);let dp=|x|d.dip(x);
+    let gate=shell_gate(d,g);let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
     let hc=high_contrast();
     let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
     let passive=music_passive_nav(d,g,anchor);
     if passive.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
     if let Some(r)=music_mode_preview(d,g,anchor){
+        let opacity=gate.opacity(r);
         let mode=match d.media_layout.get(){MediaLayout::CoverOnly=>"Плеер",MediaLayout::Split=>"Вместе",MediaLayout::LyricsOnly=>"Текст"};
         let state=music_info_ready(d,g)&&!music_footer_ready(d,g)&&d.media_enabled.get();
         if passive.is_some()&&!state&&r.r-r.l>=dp(360){
@@ -3537,11 +3665,11 @@ fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Opt
             for (i,(layout,caption)) in layouts.iter().copied().enumerate(){
                 let l=r.l+i as i32*cell;
                 label_center(dc,caption,scene::rect(l,r.t,l+cell,r.b),dp(12),
-                    if layout==d.media_layout.get(){650}else{500},anchor_color(dc,r,if layout==d.media_layout.get(){ink}else{secondary},gate.opacity(r)));
+                    if layout==d.media_layout.get(){650}else{500},anchor_color(dc,r,if layout==d.media_layout.get(){ink}else{secondary},opacity));
             }
         }else{
-            let status=if state{let v=d.media_view.borrow();format!("Музыка · {mode} · {}",v.state)}else{format!("Музыка · {mode}")};
-            label(dc,&status,r,dp(13),600,anchor_color(dc,r,secondary,gate.opacity(r)));
+            let status=if state{let v=d.media_view.borrow();format!("{mode} · {}",v.state)}else{format!("Музыка · {mode}")};
+            label(dc,&status,r,dp(13),600,anchor_color(dc,r,secondary,opacity));
         }
     }
     if let Some(r)=music_lyric_preview(d,g){
@@ -3571,7 +3699,9 @@ fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Opt
     }
 }
 fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{
-    if opacity==256{return ink;}
+    // COLORREF blending rounds 255/256 to a full 100 percent ink. No
+    // GetPixel (or unnecessary GDI flush) is needed at that exact value.
+    if opacity==256||(opacity==255&&ink<=0xffffff){return ink;}
     #[link(name="gdi32")] unsafe extern "system"{fn GetPixel(dc:Raw,x:i32,y:i32)->u32;}
     let bg=unsafe{GetPixel(dc,r.l,r.t)};
     if bg==0xffffffff{ink}else{blend(bg,ink,(opacity*100+128)/256)}
@@ -3580,7 +3710,7 @@ fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{
 pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let r=g.panel;
     let p=g.progress;
-    let dp=|x|d.dip(x);
+    let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
     let ink=rgb(d.look.get().tint(0xfcfbff));
     let mix=|a:i32,b:i32|a+((b-a) as f32*p).round() as i32;
     let start=super::liquid::parts(g.row)[g.source].unwrap();

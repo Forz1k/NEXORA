@@ -1074,7 +1074,8 @@ impl Data {
         if previous==Page::Clipboard&&changed{self.force_clipboard_privacy_paint(self.window.get());}
     }
     fn logical(&self, v: i32) -> i32 {
-        (v * 96 + self.dpi() as i32 / 2) / self.dpi() as i32
+        let dpi=self.dpi() as i32;
+        (v * 96 + dpi / 2) / dpi
     }
     fn fit_y(&self, y: i32) -> i32 {
         let nominal = self.page.get().size().1;
