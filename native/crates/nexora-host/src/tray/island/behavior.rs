@@ -193,26 +193,27 @@ impl Behavior {
             let a=((x>>shift)&255)as f32;let b=((y>>shift)&255)as f32;
             out|(((a+(b-a)*k).round()as u32)<<shift)
         });
-        // One cool head or two complementary heads with a continuous
-        // hue interpolation around the circle. No independent phase.
+        // Signature is a broad violet ribbon; Breathing is a spatially
+        // uniform slow pulse. A comet has a short bright head with a long
+        // fading wake, while the double comet presents two contrasting heads.
+        // All derive from the existing contour clock and the same origin.
         let head=if self.border==8||self.border==9{
             let d=(relative*if self.border==9{2.}else{1.}).rem_euclid(1.);
-            let tail=if self.border==9{0.34}else{0.42};
-            Some(if d<tail{(1.-d/tail).powi(2)}else if d>0.94{((d-0.94)/0.06).powi(2)}else{0.})
+            let (tail,lead)=if self.border==9{(0.44,0.10)}else{(0.48,0.045)};
+            Some(if d<tail{let v=1.-d/tail;if self.border==9{v*v.sqrt()}else{v*v}}else if d>1.-lead{((d-(1.-lead))/lead).powi(2)}else{0.})
         }else{None};
         let rgb=if let Some(head)=head{
-            let peak=if self.border==8{0xc8f2ff}else{
-                mix_color(0xeed0ff,0x87e9f0,0.5+0.5*(relative*std::f32::consts::TAU).cos())
+            let (base,peak)=if self.border==8{(0x4b77ad,0xb1f5ff)}else{
+                (0x7964c8,mix_color(0xffc7fb,0x77f2d7,0.5+0.5*(relative*std::f32::consts::TAU).cos()))
             };
-            mix_color(0x7964c8,peak,0.32+0.68*head)
+            mix_color(base,peak,0.16+0.84*head)
         }else{rgb};
         let level = match self.border {
-            // Signature: a gentle ribbon-shaped moving glint, not constant
-            // multicolor line. Breathing is deliberately spatially uniform.
-            6 => 0.40+0.60*(0.5+0.5*((at+phase)*std::f32::consts::TAU).cos()).powi(3),
-            7 => 0.22+0.78*(0.5-0.5*(phase*std::f32::consts::TAU).cos()),
+            6 => {let v=0.5+0.5*((at-phase)*std::f32::consts::TAU).cos();0.32+0.68*v.sqrt()},
+            7 => {let v=0.5-0.5*(phase*std::f32::consts::TAU).cos();0.14+0.86*v*(0.5+0.5*v)},
             10=>0.36+0.64*((2.*at-phase)*std::f32::consts::TAU).sin().mul_add(0.5,0.5).powf(1.25),
-            8|9=>0.16+0.84*head.unwrap_or(0.),
+            8=>0.10+0.90*head.unwrap_or(0.),
+            9=>0.14+0.86*head.unwrap_or(0.),
             _ => 1.,
         };
         (rgb, (self.brightness as f32 * 255. / 100. * level).round() as u32)
@@ -293,6 +294,31 @@ mod tests {
         }
         assert_ne!(style(6).color(0.,0.5),style(7).color(0.,0.5));
         assert_ne!(style(14).color_context(0.,0.,Some(0xcf5c82)),style(14).color_context(0.,0.,None));
+    }
+    #[test]
+    fn premium_profiles_distinguish_ribbon_pulse_and_comets() {
+        let mode=|border|Behavior{border,brightness:100,..Default::default()};
+        // At a shared phase, Signature retains a broad uninterrupted ribbon,
+        // Breathing is spatially flat, and the comets have one/two bright heads.
+        for t in [0.,0.1,0.25,0.5,0.75,0.9] {
+            let signature=mode(6);
+            let breathing=mode(7);
+            let comet=mode(8);
+            let double=mode(9);
+            let at=|offset:f32|(t+offset).rem_euclid(1.);
+            assert!(signature.color(at(0.25),t).1>145);
+            assert!(signature.color(at(0.5),t).1<100);
+            assert_eq!(breathing.color(at(0.),t),breathing.color(at(0.25),t));
+            assert!(comet.color(at(0.),t).1>240 && comet.color(at(0.5),t).1<40);
+            assert!(double.color(at(0.5),t).1>240 && double.color(at(0.25),t).1<45);
+            assert_ne!(double.color(at(0.),t).0,double.color(at(0.5),t).0);
+        }
+        assert!(mode(7).color(0.,0.5).1>240 && mode(7).color(0.,0.).1<40);
+        // Brightness=0 remains fully dark; no palette overrides user limits.
+        for border in 6..=9 {
+            let b=Behavior{brightness:0,..mode(border)};
+            assert_eq!(b.color(0.35,0.22).1,0);
+        }
     }
     #[test]
     fn every_existing_contour_uses_a_bounded_cyclic_palette() {

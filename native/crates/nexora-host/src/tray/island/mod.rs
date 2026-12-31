@@ -444,6 +444,10 @@ struct Data {
     qa_width: Cell<Option<i32>>,
     #[cfg(any(test,nexora_clipboard_hosted_qa))]
     qa_height: Cell<Option<i32>>,
+    // Only the explicitly qualified owned-renderer test may set an exact
+    // progress coordinate. The production transition/clock remains untouched.
+    #[cfg(all(test, feature="gsmtc-media"))]
+    qa_morph_progress:Cell<Option<f32>>,
     no_motion: Cell<bool>,
     system_reduced: Cell<bool>,
     suppressed: Cell<bool>,
@@ -1630,6 +1634,8 @@ impl Data {
         let w = self.window.get();
         let now=Instant::now();
         let t=self.curve.get().value(now) as f32;
+        #[cfg(all(test, feature="gsmtc-media"))]
+        let t=self.qa_morph_progress.get().unwrap_or(t);
         if monitor_info(self.mon.get()).is_none() {
             self.mon.set(unsafe { MonitorFromWindow(w, 1) });
         }
@@ -1646,6 +1652,9 @@ impl Data {
         self.content_height.set(eh);
         let cw = self.pill_width();
         let moving=self.curve.get().animating(now) && !self.flat.get() && !self.region_failed.get();
+        #[cfg(all(test, feature="gsmtc-media"))]
+        let moving=self.qa_morph_progress.get().map_or(moving,|p|
+            p>0.&&p<1.&&!self.flat.get()&&!self.region_failed.get());
         if !moving || force {self.prepared.borrow_mut().take();}
         let allowed=self.field_allowed();
         if !allowed || moving || t>0. { self.sync_field(0); }
@@ -2264,6 +2273,8 @@ impl Island {
             qa_width: Cell::new(None),
             #[cfg(any(test,nexora_clipboard_hosted_qa))]
             qa_height: Cell::new(None),
+            #[cfg(all(test, feature="gsmtc-media"))]
+            qa_morph_progress:Cell::new(None),
             no_motion: Cell::new(false),
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
@@ -4546,3 +4557,6 @@ mod hosted_qualification {
 mod reference_qa;
 #[cfg(all(test,feature="gsmtc-media"))]
 mod liquid_qa;
+
+#[cfg(all(test, feature = "gsmtc-media"))]
+mod perf_qa;

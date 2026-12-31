@@ -1,7 +1,7 @@
 name: Island 3.1 motion gate
 on:
   push:
-    branches: [design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-4-premium-motion-living-glass]
+    branches: [design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-4-premium-motion-living-glass, design/island-3-1-5-motion-composition-final-art]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   motion:
-    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass')))) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art'))))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -26,9 +26,10 @@ jobs:
           git merge-base --is-ancestor 9b319bcc18e80e18e1e48db2317ec9a3959c9602 HEAD
           if($LASTEXITCODE){throw 'Wrong base'}
           if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish'){git merge-base --is-ancestor c9e56d4431b387352b170265f6dafd91a5841831 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1 L base'}}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass')){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'){git merge-base --is-ancestor d771b61d88c26f511c530b58c98482053218d7a2 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.3 F base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art')))){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art'))){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art')){git merge-base --is-ancestor d771b61d88c26f511c530b58c98482053218d7a2 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.3 F base'}}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art'){git merge-base --is-ancestor 25b894618c91e0d7d1cf550fcb721790522fc011 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.4 final base'}}
           Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
           Set-Location native
           rustup toolchain install 1.100.1 --profile minimal --component clippy
@@ -87,13 +88,13 @@ jobs:
           $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::privacy_ui::tests::owned_metadata_ui -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log | Out-Host
           if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) -and ($log -join "`n") -notmatch 'NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED'){throw 'Expanded privacy marker proof missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass')) -and ($log -join "`n") -notmatch 'NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only'){throw 'Private contour live without cache evidence missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art')))) -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art')))) -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art')))) -and ($log -join "`n") -notmatch 'NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED'){throw 'Expanded privacy marker proof missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art'))) -and ($log -join "`n") -notmatch 'NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only'){throw 'Private contour live without cache evidence missing'}
           Add-Type -AssemblyName System.Drawing
           $names=@('off','unavailable','observed','active','more','revoked','compact-unavailable','compact-split','mixed-active','mixed-unknown','mixed-off')
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))){$names+=@('timer-active','timer-unknown','timer-off')}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art')))){$names+=@('timer-active','timer-unknown','timer-off')}
           foreach($name in $names){
             $f=Get-Item -LiteralPath (Join-Path $raw ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Invalid synthetic output'}
@@ -107,7 +108,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: V3.1.2 exact owned Living Glass matrix and flow recordings
-        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))
+        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art')))
         run: |
           $env:NEXORA_ISLAND_HOSTED_HWND='1'
           $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx312-living-profile'
@@ -147,14 +148,14 @@ jobs:
           }
           @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual own native layered HWND; synthetic metadata only; no desktop';matrix=118;flows=5;physical='NOT_RUN'}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))
+        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art')))
         with:
           name: island312-owned-living-matrix
           path: ${{ runner.temp }}/nx312-living-reviewed/
           retention-days: 1
           if-no-files-found: error
       - name: V3.1.4 exact owned phase continuity and 15 native motion flows
-        if: github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'
+        if: (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art')
         run: |
           $ErrorActionPreference='Stop'
           $env:NEXORA_ISLAND_HOSTED_HWND='1'
@@ -165,6 +166,7 @@ jobs:
           $code=$LASTEXITCODE;$log|Out-Host
           if($code -or ($log -join "`n") -notmatch 'NX314_PREMIUM_PHASE modes=15 raw_flows=15 phase=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Exact V3.1.4 phase evidence missing'}
           if(($log -join "`n") -notmatch 'NX314_PREMIUM_PAGES pages=8 raw_flows=8 reversals=YES desktop=NOT_CAPTURED providers=OFF clipboard=EXCLUDED_PRIVATE_SURFACE'){throw 'Exact page morph evidence missing'}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-5-motion-composition-final-art' -and ($log -join "`n") -notmatch 'NX315_FULL_RGB_CYCLE animated=13 settled_turns_at_least=1 phase=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Full actual V3.1.5 RGB cycle evidence missing'}
           $from=Join-Path $env:RUNNER_TEMP 'nx314-premium-motion';$out=Join-Path $env:RUNNER_TEMP 'nx314-premium-reviewed'
           [void](New-Item -ItemType Directory -Path $out)
           $modes=@(0..14|ForEach-Object{'mode-{0:00}' -f $_})
@@ -200,14 +202,62 @@ jobs:
           }
           @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual owned native HWND plus QA-only phase/rim trace; providers OFF; desktop not captured';modes=15;pages=8;physical='NOT_RUN';files=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'
+        if: (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art')
         with:
           name: island314-owned-premium-phase
           path: ${{ runner.temp }}/nx314-premium-reviewed/
           retention-days: 1
           if-no-files-found: error
+      - name: V3.1.5 fixed composition grid and natural reversals
+        if: github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art'
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:NEXORA_ISLAND_HOSTED_HWND='1'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx315-composition-profile'
+          $from=Join-Path $env:RUNNER_TEMP 'nx315-composition'
+          $out=Join-Path $env:RUNNER_TEMP 'nx315-composition-reviewed'
+          foreach($path in @($env:LOCALAPPDATA,$from,$out)){if(Test-Path -LiteralPath $path){throw 'Requires fresh composition fixture'}}
+          [void](New-Item -ItemType Directory -Path $env:LOCALAPPDATA)
+          Set-Location native
+          $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::motion_composition_grid -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE;$log|Out-Host
+          if($code -or ($log -join "`n") -notmatch 'NX315_COMPOSITION_GRID scenarios=4 grid=56 raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Exact V3.1.5 composition evidence missing'}
+          $scenarios=@('home','music-cover','music-split','music-lyrics')
+          $names=@('frames.csv','motion.nxframes','grid.csv')
+          $root=Get-Item -LiteralPath $from
+          if(!$root.PSIsContainer -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe composition root'}
+          $top=@(Get-ChildItem -LiteralPath $from -Force)
+          if($top.Count -ne $scenarios.Count -or @(Compare-Object ($scenarios|Sort-Object) ($top.Name|Sort-Object) -CaseSensitive).Count){throw 'Unexpected composition inventory'}
+          [void](New-Item -ItemType Directory -Path $out)
+          $meta=@()
+          $total=0L
+          foreach($scenario in $scenarios){
+            $sub=Get-Item -LiteralPath (Join-Path $from $scenario)
+            if(!$sub.PSIsContainer -or ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe scenario folder'}
+            $files=@(Get-ChildItem -LiteralPath $sub.FullName -Force)
+            if($files.Count -ne $names.Count -or @(Compare-Object ($names|Sort-Object) ($files.Name|Sort-Object) -CaseSensitive).Count){throw 'Unexpected scenario output'}
+            $dest=Join-Path $out $scenario
+            [void](New-Item -ItemType Directory -Path $dest)
+            foreach($name in $names){
+              $f=Get-Item -LiteralPath (Join-Path $sub.FullName $name)
+              $cap=if($name -ceq 'motion.nxframes'){64MB+12}else{8MB}
+              if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt $cap -or $f.Length -le 12){throw 'Invalid bounded composition data'}
+              $total+=$f.Length
+              if($total -gt 288MB){throw 'Composition artifact exceeds cap'}
+              Copy-Item -LiteralPath $f.FullName -Destination $dest
+              $meta+=@{name="$scenario/$name";bytes=$f.Length;sha256=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+            }
+          }
+          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='own native HWND, synthetic fixture, fixed grid separated from wall-clock flow';scenarios=4;fixed_frames=56;physical='NOT_RUN';files=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art'
+        with:
+          name: island315-owned-composition
+          path: ${{ runner.temp }}/nx315-composition-reviewed/
+          retention-days: 1
+          if-no-files-found: error
       - name: Build exact private-candidate product executable (no upload)
-        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))
+        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art')))
         run: |
           if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Wrong source'}
           foreach($key in 'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER'){if([Environment]::GetEnvironmentVariable($key)){throw "Unexpected compiler override: $key"}}
@@ -222,7 +272,7 @@ jobs:
           Write-Host "NX311_PRODUCT commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim()) sha256=$hash bytes=$($exe.Length) uploaded=NO signature=$((Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status)"
           # Public repository: do not upload or publish executable.
   studio:
-    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass')))) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || (github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass' || github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art'))))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 18
     steps:
@@ -237,3 +287,248 @@ jobs:
           if($LASTEXITCODE){throw 'Studio build failed'}
           dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true
           if($LASTEXITCODE){throw 'Foundation failed'}
+  performance:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare pinned Rust and locked Windows dependencies
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Unexpected runner or checkout' }
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Pinned toolchain not available' }
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Locked Windows dependencies are not available' }
+      - name: V3.1.5 hosted owned renderer A/B
+        run: |
+          # Body of the "V3.1.5 hosted owned renderer A/B" pwsh CI step. No local/physical fallback.
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $branch = 'refs/heads/design/island-3-1-5-motion-composition-final-art'
+          $base = '25b894618c91e0d7d1cf550fcb721790522fc011'
+          $baseTree = '320d91601e37085cab78522dc6be6b7921946133'
+          $paths = @('native/crates/nexora-host/src/tray/island/layer.rs',
+                     'native/crates/nexora-host/src/tray/island/mod.rs',
+                     'native/crates/nexora-host/src/tray/island/perf_qa.rs')
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+              $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cne $branch -or
+              $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+              $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Unexpected hosted perf scope'
+          }
+          foreach ($name in 'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER') {
+            if ([Environment]::GetEnvironmentVariable($name)) { throw "Unexpected compiler override: $name" }
+          }
+          $head = (git rev-parse HEAD).Trim()
+          $tree = (git rev-parse 'HEAD^{tree}').Trim()
+          if ($head -cne $env:GITHUB_SHA -or @(git status --porcelain=v1 --untracked-files=all).Count) {
+            throw 'Candidate commit or cleanliness mismatch'
+          }
+          git merge-base --is-ancestor $base $head
+          if ($LASTEXITCODE -or (git rev-parse "$base^{tree}").Trim() -cne $baseTree) { throw 'Wrong exact base' }
+          # Candidate may have other approved QA code in mod.rs; never graft it into V3.1.4.
+          $layer = $paths[0]
+          $module = $paths[1]
+          $fixture = $paths[2]
+          $copiedPaths = @($layer,$fixture)
+          $guard = '#[cfg(all(test, feature = "gsmtc-media"))]'
+          $declaration = 'mod perf_qa;'
+          $moduleText = [IO.File]::ReadAllText((Join-Path $root $module))
+          $pattern = '(?m)^'+[Regex]::Escape($guard)+'\r?\n'+[Regex]::Escape($declaration)+'\r?$'
+          if ([Regex]::Matches($moduleText,$pattern).Count -ne 1) { throw 'Expected the unique cfg(test) fixture declaration' }
+          $expectedInserts = @(
+            '                #[cfg(all(test, feature = "gsmtc-media"))]',
+            '                let perf_only = ok && !private_surface',
+            '                    && super::perf_qa::presented(w, self.frame.get().map(|g| g.progress), border_only);',
+            '                if ok && !perf_only && self.reference_scene() && !private_surface {'
+          )
+          $expectedDrop = '                if ok && self.reference_scene() && !private_surface {'
+          $delta = @(git diff --no-ext-diff --no-textconv --unified=0 $base $head -- $layer)
+          if ($LASTEXITCODE) { throw 'Cannot read exact QA hook delta' }
+          $adds = @($delta | Where-Object { $_ -cmatch '^\+(?!\+\+)' } | ForEach-Object { $_.Substring(1) })
+          $drops = @($delta | Where-Object { $_ -cmatch '^-(?!--)' } | ForEach-Object { $_.Substring(1) })
+          if (($drops -join "`n") -cne $expectedDrop -or ($adds -join "`n") -cne ($expectedInserts -join "`n")) {
+            throw 'Baseline overlay would copy noninstrumentation layer changes'
+          }
+          $change = @(git diff --name-status --no-renames $base $head -- $copiedPaths)
+          if ($LASTEXITCODE -or ($change -join "`n") -cne "M`t$layer`nA`t$fixture") {
+            throw 'Unexpected directly copied QA file inventory'
+          }
+          $expectedInventory = "M`t$layer`nM`t$module`nA`t$fixture"
+
+          $basePath = Join-Path $env:RUNNER_TEMP 'nx315-perf-baseline'
+          $export = Join-Path $env:RUNNER_TEMP 'nx315-perf-data'
+          $patch = Join-Path $env:RUNNER_TEMP 'nx315-perf-overlay.patch'
+          $directPatch = Join-Path $env:RUNNER_TEMP 'nx315-perf-direct.patch'
+          foreach ($path in @($basePath,$export,$patch,$directPatch)) {
+            if (Test-Path -LiteralPath $path) { throw 'Fresh perf paths required' }
+          }
+          [void](New-Item -ItemType Directory -Path $export)
+          git diff --binary --no-ext-diff --no-textconv "--output=$directPatch" $base $head -- $copiedPaths
+          if ($LASTEXITCODE) { throw 'Cannot create exact hook + fixture overlay' }
+          # Disable autocrlf for this invocation only, then independently prove the canonical base bytes.
+          git -c core.autocrlf=false worktree add --detach $basePath $base
+          if ($LASTEXITCODE) { throw 'Could not create detached exact V3.1.4 worktree' }
+          $evidence = @{}
+          try {
+            if ((git -C $basePath rev-parse HEAD).Trim() -cne $base -or
+                (git -C $basePath rev-parse 'HEAD^{tree}').Trim() -cne $baseTree -or
+                @(git -C $basePath status --porcelain=v1 --untracked-files=all).Count) {
+              throw 'Baseline was not exact and clean before instrumentation'
+            }
+            git -C $basePath -c core.autocrlf=false apply --check --index $directPatch
+            if ($LASTEXITCODE) { throw 'Exact baseline hook/fixture overlay is not applicable' }
+            git -C $basePath -c core.autocrlf=false apply --index $directPatch
+            if ($LASTEXITCODE) { throw 'Exact baseline hook/fixture overlay failed' }
+
+            $modPath = Join-Path $basePath $module
+            $baseModBlob = (git -C $basePath rev-parse "${base}:$module").Trim()
+            if ($LASTEXITCODE -or (git -C $basePath hash-object --no-filters -- $modPath).Trim() -cne $baseModBlob) {
+              throw 'Baseline mod.rs bytes differ from exact V3.1.4 Git blob before appending'
+            }
+            $original = [IO.File]::ReadAllBytes($modPath)
+            if (!$original.Length -or $original[-1] -ne 10) { throw 'Unexpected canonical base source newline' }
+            $suffix = [Text.Encoding]::ASCII.GetBytes("`n$guard`n$declaration`n")
+            [IO.File]::WriteAllBytes($modPath,[byte[]]($original+$suffix))
+            $expectedMod = (git -C $basePath hash-object --no-filters -- $modPath).Trim()
+            if ($LASTEXITCODE) { throw 'Cannot hash exact baseline mod.rs plus declaration' }
+            git -C $basePath -c core.autocrlf=false add -- $module
+            if ($LASTEXITCODE -or (git -C $basePath rev-parse ":$module").Trim() -cne $expectedMod) {
+              throw 'Staged baseline mod.rs differs from exact base plus declaration'
+            }
+
+            $actual = @(git -C $basePath diff --cached --name-status --no-renames HEAD)
+            if ($LASTEXITCODE -or ($actual -join "`n") -cne $expectedInventory) { throw 'Baseline overlay whitelist mismatch' }
+            foreach ($name in $copiedPaths) {
+              $before = (git -C $basePath rev-parse ":$name").Trim()
+              $after = (git rev-parse "${head}:$name").Trim()
+              if ($before -cne $after) { throw "Different instrumentation blob: $name" }
+            }
+            git -C $basePath diff --cached --binary --no-ext-diff --no-textconv "--output=$patch" HEAD -- $paths
+            if ($LASTEXITCODE) { throw 'Cannot materialize verified exact baseline overlay' }
+            $env:NEXORA_ISLAND_HOSTED_HWND = '1'
+            $env:CARGO_INCREMENTAL = '0'
+            foreach ($variant in 'baseline','candidate') {
+              $source = if ($variant -ceq 'baseline') { $basePath } else { $root }
+              $target = Join-Path $env:RUNNER_TEMP "nx315-perf-$variant-target"
+              $profile = Join-Path $env:RUNNER_TEMP "nx315-perf-$variant-profile"
+              foreach ($path in $target,$profile) {
+                if (Test-Path -LiteralPath $path) { throw 'Fresh targets and profiles required' }
+              }
+              $env:NEXORA_ISLAND_PERF_VARIANT = $variant
+              $env:LOCALAPPDATA = $profile
+              [void](New-Item -ItemType Directory -Path $profile)
+              Push-Location -LiteralPath $source
+              try {
+                $log = cargo +1.100.1 test --release --locked --offline --manifest-path native/media-experiment/Cargo.toml --bin nexora-host --target x86_64-pc-windows-msvc --target-dir $target tray::island::perf_qa::hosted_owned_performance -- --exact --ignored --test-threads=1 --nocapture
+                $code = $LASTEXITCODE
+                $log | Out-Host
+                $text = $log -join "`n"
+                if ($code -or $text -cnotmatch 'NX315_PERF_PASS cycles=100 tabs=50 reversals=12 presents=\d+ desktop=NOT_CAPTURED providers=OFF capture=OFF' -or
+                    $text -cnotmatch 'test result: ok\. 1 passed; 0 failed' -or
+                    $text -cnotmatch 'NX315_PERF_GEOMETRY dpi=(\d+) compact=(\d+x\d+) expanded=(\d+x\d+)') {
+                  throw "Hosted exact perf workload did not pass: $variant"
+                }
+                $evidence[$variant] = @{dpi=$Matches[1]; compact=$Matches[2]; expanded=$Matches[3]}
+              } finally {
+                Pop-Location
+              }
+            }
+          } finally {
+            # This uniquely named temp-only worktree contains the staged synthetic fixture.
+            git -C $basePath restore "--source=$base" --staged --worktree -- $paths
+            if ($LASTEXITCODE) {
+              Write-Warning 'Disposable baseline worktree retained (overlay cleanup failed)'
+            } else {
+              git worktree remove $basePath
+              if ($LASTEXITCODE) { Write-Warning 'Disposable baseline worktree retained' }
+            }
+          }
+
+          function Read-BoundedCsv([string]$path,[int]$max) {
+            $f = Get-Item -LiteralPath $path
+            if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $f.Length -lt 20 -or $f.Length -gt $max) { throw "Invalid synthetic timing output $path" }
+            Import-Csv -LiteralPath $f.FullName
+          }
+          function Rank($values, [double]$p) {
+            if ($values.Count) { $values[[int]([Math]::Ceiling($p * $values.Count) - 1)] }
+          }
+          $phases = @('startup','open_close_off','tabs_off','reversal_off',
+                      'expanded_idle_off','expanded_static','expanded_rgb','compact_recovery_off','teardown')
+          $result = foreach ($variant in 'baseline','candidate') {
+            $dir = Join-Path $export $variant
+            $files = @(Get-ChildItem -LiteralPath $dir -Force)
+            if ($files.Count -ne 2 -or (@($files.Name | Sort-Object) -join ',') -cne 'presents.csv,resources.csv'){
+              throw 'Unexpected perf inventory'
+            }
+            $resources = @(Read-BoundedCsv (Join-Path $dir 'resources.csv') 100KB)
+            $presents = @(Read-BoundedCsv (Join-Path $dir 'presents.csv') 2MB)
+            if ($resources.Count -gt 512 -or $presents.Count -lt 200 -or $presents.Count -gt 12000) {
+              throw 'Unexpected trace size'
+            }
+            if (@($resources + $presents | Where-Object { $_.phase -cnotin $phases }).Count) {
+              throw 'Unexpected trace phase'
+            }
+            foreach ($phase in $phases) {
+              $samples = @($resources | Where-Object { $_.phase -ceq $phase })
+              $times = @($presents | Where-Object { $_.phase -ceq $phase } | ForEach-Object { [long]$_.at_us })
+              if ($samples.Count -lt 2 -or $samples[0].sample -cne 'begin' -or $samples[-1].sample -cne 'end') {
+                throw "Missing resource interval endpoints: $variant $phase"
+              }
+              $duration = [long]$samples[-1].at_us - [long]$samples[0].at_us
+              $cpu = ([long]$samples[-1].kernel_100ns + [long]$samples[-1].user_100ns) -
+                     ([long]$samples[0].kernel_100ns + [long]$samples[0].user_100ns)
+              if ($duration -lt 0 -or $cpu -lt 0 -or ($phase -cnotin @('teardown','startup') -and $duration -eq 0)){
+                throw "Nonmonotonic measurements: $variant $phase"
+              }
+              $intervals = @(@(for ($i=1; $i -lt $times.Count; $i++) { $times[$i] - $times[$i-1] }) | Sort-Object)
+              if ($intervals.Count -and $intervals[0] -lt 0) { throw 'Nonmonotonic successful presents' }
+              $sampleIntervals = @(@(for ($i=1; $i -lt $samples.Count; $i++) {
+                [long]$samples[$i].at_us - [long]$samples[$i-1].at_us
+              }) | Sort-Object)
+              $row = [ordered]@{
+                variant=$variant; phase=$phase; duration_us=$duration; cpu_time_100ns=$cpu
+                cpu_one_core_pct=$(if ($duration -gt 0) { [Math]::Round(10 * $cpu / $duration, 4) })
+                resource_samples=$samples.Count; sample_p50_us=(Rank $sampleIntervals .5)
+                sample_max_us=(Rank $sampleIntervals 1)
+                present_count=$times.Count; present_p50_us=(Rank $intervals .5)
+                present_p95_us=(Rank $intervals .95); present_p99_us=(Rank $intervals .99)
+                present_max_us=(Rank $intervals 1)
+              }
+              foreach ($counter in 'working_set_bytes','private_bytes','handles','user_objects','gdi_objects') {
+                $row[$counter+'_start'] = [long]$samples[0].$counter
+                $row[$counter+'_end'] = [long]$samples[-1].$counter
+                $row[$counter+'_sampled_max'] = ($samples | ForEach-Object { [long]$_.$counter } | Measure-Object -Maximum).Maximum
+              }
+              [pscustomobject]$row
+            }
+          }
+          $result | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $export 'summary.csv')
+          $result | Select-Object variant,phase,cpu_one_core_pct,present_count,present_p50_us,present_p95_us,present_p99_us,present_max_us | Format-Table | Out-Host
+          $hashes = @(Get-ChildItem -LiteralPath $export -File -Recurse | ForEach-Object {
+            @{file=[IO.Path]::GetRelativePath($export,$_.FullName).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+          })
+          @{
+            method='paired A/B, ordered V314 then V315, same hosted Windows runner and release-profile unit-test harness, short soak, not a long-term leak test, pristine product build, or DWM FPS'
+            source="owned UpdateLayeredWindow successes; process kernel/user CPU, WS/private bytes, handle counts and GUI resources; no pixels or real media/clipboard/mic"
+            baseline=@{commit=$base;tree=$baseTree;mod_blob=$expectedMod;overlay_sha256=(Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()}
+            candidate=@{commit=$head;tree=$tree}
+            geometry=$evidence; physical='NOT_RUN'; order=@('baseline','candidate'); runner_image=$env:ImageVersion
+            cycles=100; tab_switches=50; reversals=12; resource_sample_nominal_ms=500
+            full_pixel_capture="OFF"; per_variant_watchdog_seconds=180
+            files=$hashes
+          } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $export 'manifest.json') -Encoding utf8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island315-owned-performance
+          path: ${{ runner.temp }}/nx315-perf-data/
+          retention-days: 1
+          if-no-files-found: error

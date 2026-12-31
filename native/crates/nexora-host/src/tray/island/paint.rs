@@ -783,7 +783,8 @@ fn music_player_plate_ready(d:&Data,g:super::liquid::FrameGeometry,player:Rect)-
 fn music_info_bounds(d:&Data,g:super::liquid::FrameGeometry)->Rect{
     let width=g.target.r-g.target.l;
     let info=scene::media_info(width,d.media_layout.get());
-    scene::rect(d.dip(info.l-2),d.dip(d.fit_y(info.t-2)),d.dip(info.r+2),d.dip(d.fit_y(info.b+2)))
+    let bottom=if scene::media_wide_solo(width,d.media_layout.get()){218}else{info.t+52};
+    scene::rect(d.dip(info.l-2),d.dip(d.fit_y(info.t-2)),d.dip(info.r+2),d.dip(d.fit_y(bottom+2)))
 }
 #[cfg(feature="gsmtc-media")]
 fn lyrics_panel_bounds(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
@@ -2070,7 +2071,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 // keep the complete resting fallback in all other paint paths.
                 let travelling=!draw_contour&&super::morph_text::active(dc)
                     &&d.frame.get().and_then(|g|travelling_cover(d,g)).is_some();
-                if !travelling{
+                if !travelling && d.frame.get().filter(|g|g.morph).is_none_or(|g|page_gate(d,g).opacity(art)>0){
                     wash(art,18,if art_image.is_some(){blend(tile,art_accent,26)}else{blend(tile,theme(0x9c7fdc,8),24)},panel);
                     let sz=dp(cover.r-cover.l-2).min(dp(d.fit_y(cover.b-1)-d.fit_y(top+1))).max(1);
                     if !art_image.is_some_and(|a|a.draw(dc,dp(l+1),dp(d.fit_y(top+1)),sz)){
@@ -2084,17 +2085,25 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
                 let (title_bottom,artist_top,artist_bottom,album_top,album_bottom,source_top,source_bottom)=
                     if solo{(193,195,218,220,240,242,260)}else{(top+28,top+30,top+52,top+53,top+75,top+76,top+99)};
-                // The settled metadata is one reveal unit. Until it fits the
-                // current rim, the travelling title on the actual window owns it.
-                let info_box=rect(info.l-2,info.t-2,info.r+2,source_bottom+2);
+                // The title/artist pair is complete in its own right; album
+                // and source are a second whole pair. The moving anchor hands
+                // over only once the primary pair clears the travelling art.
+                let info_box=rect(info.l-2,info.t-2,info.r+2,artist_bottom+2);
                 let group=super::morph_text::group(dc,info_box);
-                if group.visible && d.frame.get().filter(|g|g.morph).is_none_or(|g|music_info_ready(d,g)){
+                let primary_ready=group.visible && d.frame.get().filter(|g|g.morph).is_none_or(|g|music_info_ready(d,g));
+                if primary_ready{
                     txt(title,info.l,info.t,info.r,title_bottom,if solo{26}else{20},650,ink);
                     txt(if !d.media_enabled.get()||v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info.l,artist_top,info.r,artist_bottom,if solo{16}else{14},500,low);
-                    txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info.l,album_top,info.r,album_bottom,if solo{15}else{13},400,low);
-                    txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info.l,source_top,info.r,source_bottom,if solo{14}else{13},400,low);
                 }
                 drop(group);
+                if primary_ready{
+                    let box_=rect(info.l-2,album_top-1,info.r+2,source_bottom+2);
+                    let group=super::morph_text::group(dc,box_);
+                    if group.visible&&travelling_control_clear(d,box_){
+                        txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info.l,album_top,info.r,album_bottom,if solo{15}else{13},400,low);
+                        txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info.l,source_top,info.r,source_bottom,if solo{14}else{13},400,low);
+                    }
+                }
                 if d.media_enabled.get(){
                     let track=scene::media_seek(w,layout);
                     let mid=(track.t+track.b)/2;
@@ -2146,9 +2155,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         symbol(act,(logical.l+logical.r)/2,(logical.t+logical.b)/2,if main{11}else{9},glyph);
                     }
                     let (left,right)=if solo{(info.l,info.r)}else{(a.l+16,a.r-12)};
-                    txt(if v.result.is_empty(){v.state}else{v.result},left,if solo{360}else{359},right,375,12,600,ink);
-                    let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
-                    txt(mode,left,375,right,389,11,400,low);
+                    let box_=rect(left-1,358,right+1,390);
+                    let group=super::morph_text::group(dc,box_);
+                    if group.visible&&travelling_control_clear(d,box_){
+                        txt(if v.result.is_empty(){v.state}else{v.result},left,if solo{360}else{359},right,375,12,600,ink);
+                        let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
+                        txt(mode,left,375,right,389,11,400,low);
+                    }
                 }else{
                     if solo{txt("Медиа доступны только после согласия.",info.l,271,info.r,306,12,400,low);}
                     else{txt("Отображение данных медиасессии только после согласия.",a.l+16,275,a.r-16,306,12,400,low);}
@@ -2527,6 +2540,33 @@ fn assert_intermediate_geometry(d:&Data){
         let frame=|p|FrameGeometry::new(row,1,scene::rect(left,0,left+width,Page::Home.size().1),p,true);
         assert!(home_preview(d,frame(0.35)));
         assert!(!home_preview(d,frame(1.)));
+        let mid=home_projection(d,frame(0.5)).expect("mid Home projection");
+        assert!(mid.metrics.is_some()||mid.summary.is_some());
+        if width>=620 {
+            let late=home_projection(d,frame(0.75)).expect("late Home projection");
+            assert!(late.metrics.is_some()&&late.media.is_some()&&late.routes.is_some(),"Home middle composition missing");
+        }
+        for source in 0..3{
+            for step in 0..=200{
+                let g=FrameGeometry::new(row,source,scene::rect(left,0,left+width,Page::Home.size().1),step as f32/200.,true);
+                if let Some(plan)=home_projection(d,g){
+                    let mut groups=vec![plan.title];
+                    groups.extend(plan.summary);
+                    if let Some(pair)=plan.metrics{groups.extend(pair);}
+                    groups.extend(plan.media);
+                    if let Some((heading,row,next,_))=plan.routes{groups.extend([heading,row]);groups.extend(next);}
+                    groups.extend(plan.footer);
+                    let gate=shell_gate(d,g);
+                    let marker=moving_privacy_marker(d,g).map(|(r,_)|r);
+                    for (i,&r) in groups.iter().enumerate(){
+                        assert!(gate.opacity(r)>0);
+                        assert!(r.t>=d.dip(43),"Home crosses top shared header");
+                        assert!(marker.is_none_or(|p|!rects_near(r,p,d.dip(4))));
+                        assert!(groups[..i].iter().all(|prior|!rects_near(r,*prior,0)),"Home groups overlap");
+                    }
+                }
+            }
+        }
         d.page.set(Page::Timer);d.content_height.set(Page::Timer.size().1);
         let target=scene::rect(left,0,left+width,132);
         let mut visible=0;
@@ -2584,6 +2624,7 @@ fn assert_intermediate_geometry(d:&Data){
             let target=scene::rect(0,0,width,Page::Music.size().1);
             let row=scene::compact_layout_sized(width.max(scene::COMPACT_ENVELOPE_W),145,190);
             let mut seen=0;
+            let mut lyric_previews=0;
             let box_=scene::media_player(width,layout);
             let plate=scene::rect(d.dip(box_.l),d.dip(d.fit_y(box_.t)),d.dip(box_.r),d.dip(d.fit_y(box_.b)));
             for source in 0..3{
@@ -2599,8 +2640,21 @@ fn assert_intermediate_geometry(d:&Data){
                     let step=if to>=from{from+n}else{from-n};
                     let g=FrameGeometry::new(row,0,target,step as f32/200.,true);
                     let sheet=lyrics_panel_ready(d,g);
-                    if sheet&&layout==MediaLayout::LyricsOnly{assert!(music_anchor(d,g).is_none());}
-                    if let Some((r,detail))=music_anchor(d,g){
+                    let anchor=music_anchor(d,g);
+                    let gate=shell_gate(d,g);
+                    let preview=music_lyric_preview(d,g);
+                    if let Some(r)=preview{
+                        lyric_previews+=1;
+                        assert!(!sheet&&gate.opacity(r)>0);
+                        assert!(travelling_cover(d,g).is_none_or(|p|!rects_near(r,p,d.dip(6))));
+                        assert!(anchor.is_none_or(|(title,detail)|!rects_near(r,title,d.dip(4))&&detail.is_none_or(|b|!rects_near(r,b,d.dip(4)))));
+                    }
+                    if let Some(r)=music_mode_preview(d,g,anchor){
+                        assert!(gate.opacity(r)>0);
+                        assert!(preview.is_none_or(|p|!rects_near(r,p,d.dip(5))));
+                    }
+                    if sheet&&layout==MediaLayout::LyricsOnly{assert!(anchor.is_none());}
+                    if let Some((r,detail))=anchor{
                         seen+=1;
                         let gate=super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)};
                         assert!(gate.opacity(r)>0);
@@ -2616,6 +2670,7 @@ fn assert_intermediate_geometry(d:&Data){
                 }
             }
             assert!(seen>0,"music anchor absent for {layout:?} {width} DIP");
+            if scene::media_lyrics(width,layout).is_some(){assert!(lyric_previews>0,"adaptive lyric preview absent for {layout:?} {width} DIP");}
         }
     }
     d.media_layout.set(previous);
@@ -2850,8 +2905,160 @@ fn travelling_timer_caption(d:&Data,g:super::liquid::FrameGeometry,clock:Rect)->
         .into_iter().find(|&r| gate.opacity(r)>0 && privacy.is_none_or(|p|!rects_near(r,p,dp(8)))
             && (g.progress<=0.72 || !rects_near(r,chevron,dp(6))))
 }
+// Progressive read-only groups use the SAME rounded shell as paint/hit-testing.
+// No additional Target is created and the settled-only control gate stays intact.
+fn shell_gate(d:&Data,g:super::liquid::FrameGeometry)->super::morph_text::Gate{
+    super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)}
+}
+#[derive(Clone,Copy)]
+struct HomeProjection {
+    title:Rect, split:bool, summary:Option<Rect>,
+    metrics:Option<[Rect;2]>, media:Option<Rect>,
+    routes:Option<(Rect,Rect,Option<Rect>,usize)>, footer:Option<Rect>,
+}
+fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjection>{
+    if !home_preview(d,g){return None;}
+    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
+    let h=d.logical(a.b-a.t);let width=d.logical(a.r-a.l);
+    let left=a.l+dp(20);let right=a.r-dp(20);
+    let top=44+((h-36).max(0)/5).min(61);
+    let mut title=scene::rect(left,a.t+dp(top),right,a.t+dp(top+31));
+    if gate.opacity(title)==0{
+        // A short capsule can fit a complete title before the large row fits.
+        title=scene::rect(left,a.t+dp(43),right,a.t+dp(65));
+    }
+    if gate.opacity(title)==0||right-left<dp(126){return None;}
+    let mid=left+(right-left)*55/100;
+    // Both metrics remain the same actual values on reverse. Land in the
+    // right column at virtually the final heights as the shell grows. Keep
+    // the earlier horizontal pair until the whole vertical pair fits.
+    let metric_top=title.b+dp(17);
+    let row_h=dp(47+((h-230).clamp(0,145)*15/145));
+    let vertical=[scene::rect(mid+dp(14),metric_top,right,metric_top+row_h),
+        scene::rect(mid+dp(14),metric_top+row_h+dp(6),right,metric_top+2*row_h+dp(6))];
+    let horizontal=[scene::rect(left,metric_top,(left+right)/2-dp(4),metric_top+row_h),
+        scene::rect((left+right)/2+dp(4),metric_top,right,metric_top+row_h)];
+    let fits=|pair:[Rect;2]|pair.into_iter().all(|r|gate.opacity(r)>0);
+    let split=width>=350&&fits(vertical);
+    let [cpu,ram]=if split{vertical}else{horizontal};
+    let metrics=(width>=255&&fits([cpu,ram])).then_some([cpu,ram]);
+    let summary=if metrics.is_none(){
+        let r=scene::rect(left,title.b+dp(4),right,title.b+dp(28));
+        (gate.opacity(r)>0).then_some(r)
+    }else{None};
+    let media=metrics.filter(|_|split).and_then(|_|{
+        let r=scene::rect(left,metric_top,mid-dp(7),ram.b);
+        (r.r-r.l>=dp(150)&&gate.opacity(r)>0).then_some(r)
+    });
+    let content_bottom=metrics.map_or(summary.map_or(title.b,|r|r.b),|[cpu,ram]|cpu.b.max(ram.b));
+    // The quick routes are a labelled, passive catalogue until the actual
+    // final buttons arrive. Reveal a complete first/second row, never a stub.
+    let cols=if width>=560 {6}else{3};
+    let start=content_bottom+dp(14);
+    let heading=scene::rect(left,start,right,start+dp(18));
+    let row=scene::rect(left,heading.b+dp(5),right,heading.b+dp(43));
+    let routes=if right-left>=dp(255)&&gate.opacity(heading)>0&&gate.opacity(row)>0{
+        let next=scene::rect(left,row.b+dp(4),right,row.b+dp(42));
+        Some((heading,row,(cols==3&&gate.opacity(next)>0).then_some(next),cols))
+    }else{None};
+    let footer=routes.and_then(|(_,row,next,cols)|{
+        if cols==3&&next.is_none(){return None;}
+        let y=next.unwrap_or(row).b+dp(9);
+        let r=scene::rect(left,y,right,y+dp(23));
+        (gate.opacity(r)>0).then_some(r)
+    });
+    Some(HomeProjection{title,split,summary,metrics,media,routes,footer})
+}
+fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
+    let Some(layout)=home_projection(d,g)else{return;};
+    let (ink,secondary)=if high_contrast(){let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
+    let dp=|x|d.dip(x);let gate=shell_gate(d,g);
+    let tint=|r,c|anchor_color(dc,r,c,gate.opacity(r));
+    let greeting=match d.clock()[4]{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
+    let title=layout.title;let spacious=title.r-title.l>=dp(210);
+    let size=if spacious{(d.logical(gate.shape.area.r-gate.shape.area.l)/25+7).clamp(19,24)}else{15};
+    let heading=if spacious{greeting}else{"Главная"};
+    if layout.split{label(dc,heading,title,dp(size),650,tint(title,ink));}
+    else{label_center(dc,heading,title,dp(size),650,tint(title,ink));}
+    let load=d.home_load();
+    if let Some(r)=layout.summary{
+        let summary=meter_summary(load.cpu.map(|v|format!("CPU {}%",(v+5)/10)),load.memory);
+        label_center(dc,&summary,r,dp(12),500,tint(r,secondary));
+    }
+    if let Some([cpu,ram])=layout.metrics{
+        let cpu_level=load.cpu.filter(|v|*v<=1000);
+        let ram_level=load.memory.and_then(|(used,total)|(total>0&&used<=total)
+            .then(||(used as u128*1000/total as u128)as u32));
+        for (r,name,value,c) in [(cpu,"CPU",cpu_level,0x4be08d),(ram,"RAM",ram_level,0xa67bff)]{
+            let caption=scene::rect(r.l,r.t,r.r,r.t+dp(20));
+            let value_text=value.map_or_else(||"Нет данных".to_owned(),|v|format!("{}%",(v+5)/10));
+            label(dc,name,caption,dp(12),500,tint(r,secondary));
+            label_right(dc,&value_text,scene::rect(r.l,r.t+dp(18),r.r,r.b-dp(9)),dp(if value.is_some(){20}else{12}),650,tint(r,ink));
+            // Read-only meter (never an apparent slider). Unavailable = no
+            // value/fill, not zero percent on a coloured track.
+            if let Some(v)=value{
+                let y=r.b-dp(5);let rail=scene::rect(r.l,y,r.r,r.b);
+                let fill=scene::rect(r.l,y,r.l+(r.r-r.l)*v as i32/1000,r.b);
+                rounded(dc,rail,dp(4),tint(r,blend(rgb(panel_color(d)),secondary,20)));
+                if fill.r>fill.l{
+                    let color=if high_contrast(){ink}else if d.look.get().theme==4{rgb(if name=="CPU"{0x126057}else{0x6840a5})}
+                        else{rgb(d.look.get().tint(c))};
+                    rounded(dc,fill,dp(4),tint(r,color));
+                }
+            }
+        }
+    }
+    if let Some(r)=layout.media{
+        let cap=scene::rect(r.l,r.t,r.r,r.t+dp(21));
+        label(dc,"Сейчас играет",cap,dp(12),500,tint(r,secondary));
+        #[cfg(feature="gsmtc-media")]
+        let (glyph,title,sub)={
+            let v=d.media_view.borrow();
+            let (title,sub)=if !d.media_enabled.get(){("Медиа отключены".into(),"Выбери источник".into())}
+                else if v.title.is_empty(){("Нет трека".into(),v.state.to_owned())}
+                else{(v.title.clone(),if v.artist.is_empty(){v.state.to_owned()}else{v.artist.clone()})};
+            (Icon::Music,title,sub)
+        };
+        #[cfg(not(feature="gsmtc-media"))]
+        let (glyph,title,sub)=(Icon::Sound,"Медиа недоступны".to_owned(),"В этой сборке".to_owned());
+        let y=r.t+dp(28);
+        let size=dp(36);
+        let art_ok={
+            #[cfg(feature="gsmtc-media")] { !high_contrast()&&track_art(d).is_some_and(|art|art.draw(dc,r.l,y,size)) }
+            #[cfg(not(feature="gsmtc-media"))] { false }
+        };
+        if !art_ok{stroke_icon(dc,glyph,r.l+dp(5),y+dp(5),dp(26),tint(r,secondary));}
+        let l=r.l+size+dp(9);
+        label(dc,&title,scene::rect(l,y,r.r,y+dp(26)),dp(15),650,tint(r,ink));
+        label(dc,&sub,scene::rect(l,y+dp(26),r.r,y+dp(47)),dp(11),400,tint(r,secondary));
+    }
+    if let Some((heading,row,next,cols))=layout.routes{
+        label(dc,"Настройки · доступны после раскрытия",heading,dp(11),500,tint(heading,secondary));
+        for (index,r) in std::iter::once(row).chain(next).enumerate(){
+            let cell=(r.r-r.l)/cols as i32;
+            for (i,(_,name,ic)) in scene::SettingsLink::ROW.iter().skip(index*cols).take(cols).enumerate(){
+                let x=r.l+i as i32*cell;
+                let color=tint(r,ink);
+                stroke_icon(dc,*ic,x+(cell-dp(17))/2,r.t+dp(1),dp(17),color);
+                label_center(dc,name,scene::rect(x+dp(1),r.t+dp(20),x+cell-dp(1),r.b),dp(11),500,tint(r,secondary));
+            }
+        }
+    }
+    if let Some(r)=layout.footer{
+        use crate::island_system_status::{link_caption,OutputEndpoint};
+        let state=match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"};
+        let status=d.home_system_view().map_or(0,|v|{
+            [link_caption(v.links.ethernet),link_caption(v.links.wifi),v.bluetooth.caption(),v.capture.caption()]
+                .into_iter().filter(|s|*s!="Нет данных").count()+usize::from(matches!(v.output,OutputEndpoint::Available{..}))
+        });
+        let text=if status==0{"Система · нет свежих данных".to_owned()}else{format!("Система · источники {status} из 5")};
+        label(dc,&text,r,dp(12),500,tint(r,secondary));
+        if r.r-r.l>=dp(380){label_right(dc,state,r,dp(12),500,tint(r,secondary));}
+    }
+}
 fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
     if !page_preview(d,g){return;}
+    if d.page.get()==Page::Home{moving_home(dc,d,g,ink,secondary);return;}
     let dp=|x|d.dip(x);
     let shape=d.shape(g.panel,g.progress);
     let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
@@ -2861,13 +3068,6 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
     let visible=gate.opacity(title);
     if visible==0 || right-left<dp(126) || privacy_traveller(d,g).is_some_and(|r|rects_near(r,title,dp(4))){return;}
     let (main,detail)=match d.page.get(){
-        Page::Home=>{
-            let h=d.clock()[4];
-            let greeting=match h{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
-            let text=if right-left>=dp(210){greeting}else{"Главная"};
-            let load=d.home_load(); // moving scene reads existing sample, not a new poll
-            (text,meter_summary(load.cpu.map(|v|format!("CPU {}%",(v+5)/10)),load.memory))
-        }
         Page::Pc=>("ПК",pc_anchor_summary(d)),
         Page::Tools=>("Инструменты",match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"}.into()),
         Page::Widgets=>("Виджеты","Каталог · 12 видов".into()),
@@ -2885,6 +3085,55 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
     if visible>0 && right-left>=dp(162) && privacy_traveller(d,g).is_none_or(|r|!rects_near(r,band,dp(4))){
         label_center(dc,&detail,band,dp(12),500,anchor_color(dc,band,secondary,visible));
     }
+    // A second semantic group for the other large pages, not fake cards or
+    // unready buttons. No new data acquisition, privacy/clipboard paths unchanged.
+    let extra=match d.page.get(){
+        Page::Pc=>Some(("Системный снимок",match &*d.pc_view.borrow(){
+            super::pc::View::Ready(_)=>"Снимок по запросу готов",
+            super::pc::View::Reading=>"Чтение снимка",
+            super::pc::View::Busy=>"Чтение занято",
+            super::pc::View::Unavailable=>"Снимок недоступен",
+            super::pc::View::Idle=>"Разовый снимок по запросу",
+        })),
+        Page::Tools=>Some(("Заметки",if d.notes_fence.borrow().as_ref().is_some_and(super::NotesFence::alive){"Редактор Studio"}else{"Открой Studio через трей"})),
+        Page::Widgets=>Some(("Категории","Время и планы · Компьютер · Другие виды")),
+        Page::Aurora=>Some(("Локальный помощник","Текст и голос здесь не отправляются")),
+        _=>None,
+    };
+    if let Some((heading,sub))=extra{
+        let box_=scene::rect(left,band.b+dp(13),right,band.b+dp(66));
+        let alpha=gate.opacity(box_);
+        if alpha>0 && right-left>=dp(205){
+            let mid=box_.t+dp(28);
+            label_center(dc,heading,scene::rect(box_.l,box_.t,box_.r,mid),dp(17),650,anchor_color(dc,box_,ink,alpha));
+            label_center(dc,sub,scene::rect(box_.l,mid,box_.r,box_.b),dp(12),500,anchor_color(dc,box_,secondary,alpha));
+        }
+    }
+}
+// A growing *read-only* lyric summary. The real lyric sheet and file/action
+// controls still share their original all-or-nothing admission gate.
+#[cfg(feature="gsmtc-media")]
+fn music_lyric_preview(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    if !g.morph||lyrics_panel_ready(d,g){return None;}
+    let width=g.target.r-g.target.l;
+    let r=scene::media_lyrics(width,d.media_layout.get())?;
+    let gate=shell_gate(d,g);let a=gate.shape.area;
+    let shift=page_gate(d,g).offset;let dp=|x|d.dip(x);
+    let box_=scene::rect((dp(r.l)+shift).max(a.l+dp(13)),dp(d.fit_y(r.t)),
+        (dp(r.r)+shift).min(a.r-dp(13)),dp(d.fit_y(r.b)).min(a.b-dp(12)));
+    (box_.r-box_.l>=dp(108)&&box_.b-box_.t>=dp(78)&&gate.opacity(box_)>0
+        &&travelling_cover(d,g).is_none_or(|art|!rects_near(box_,art,dp(6)))).then_some(box_)
+}
+#[cfg(feature="gsmtc-media")]
+fn music_footer_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
+    use crate::island_media_center::MediaLayout;
+    if d.media_layout.get()==MediaLayout::LyricsOnly||!d.media_enabled.get(){return false;}
+    let w=g.target.r-g.target.l;
+    let a=scene::media_player(w,d.media_layout.get());let i=scene::media_info(w,d.media_layout.get());
+    let (l,r)=if scene::media_wide_solo(w,d.media_layout.get()){(i.l,i.r)}else{(a.l+16,a.r-12)};
+    let gate=page_gate(d,g);
+    let box_=scene::rect(d.dip(l-1),d.dip(d.fit_y(358)),d.dip(r+1),d.dip(d.fit_y(390)));
+    gate.opacity(box_)>0&&travelling_cover(d,g).is_none_or(|art|!rects_near(translated(box_,gate.offset),art,d.dip(3)))
 }
 #[cfg(feature="gsmtc-media")]
 fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rect>)>{
@@ -2910,7 +3159,8 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
     let center=scene::transport(width,d.media_layout.get(),Action::Play);
     let controls=actual(previous.l-6,center.t-6,next.r+6,center.b+6);
     let art=travelling_cover(d,g);
-    let lyric=lyrics_panel_bounds(d,g).filter(|_|lyric_ready).map(|r|translated(r,page_gate.offset));
+    let lyric=lyrics_panel_bounds(d,g).filter(|_|lyric_ready).map(|r|translated(r,page_gate.offset))
+        .or_else(||music_lyric_preview(d,g));
     let visible=|r:Rect|gate.opacity(r)>0;
     let clear=|r:Rect|{
         visible(r)&&r.r-r.l>=dp(86)&&art.is_none_or(|a|!rects_near(r,a,dp(6)))
@@ -2960,8 +3210,7 @@ fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,seconda
     if let Some(b)=detail{
         // The landed footer can already own the playback state before the
         // title lands. Don't repeat it in the temporary artist line.
-        let footer_room=d.frame.get().is_some_and(|g|
-            d.dip(g.panel.b)>=d.dip(d.fit_y(356)));
+        let footer_room=d.frame.get().is_some_and(|g|music_footer_ready(d,g));
         let sub=if !enabled{state.to_owned()}
             else if !v.artist.is_empty(){
                 if footer_room{v.artist.clone()}else if broad{format!("{} · {}",v.artist,state)}else{state.to_owned()}
@@ -2969,6 +3218,62 @@ fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,seconda
         if !sub.is_empty(){
             if broad{label(dc,&sub,b,d.dip(13),500,secondary);}
             else{label_center(dc,&sub,b,d.dip(11),500,secondary);}
+        }
+    }
+}
+#[cfg(feature="gsmtc-media")]
+fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>)->Option<Rect>{
+    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|x|d.dip(x);
+    let width=g.target.r-g.target.l;let page=page_gate(d,g);
+    let mapped=|l,t,r,b|translated(scene::rect(dp(l),dp(d.fit_y(t)),dp(r),dp(d.fit_y(b))),page.offset);
+    let nav=mapped(12,59,width-12,105);
+    let modes=mapped(10,100,width-10,140);
+    let art=travelling_cover(d,g);
+    let ready=|r|gate.opacity(r)>0&&art.is_none_or(|cover|!rects_near(r,cover,dp(3)));
+    if ready(nav)&&ready(modes){return None;}
+    let clear=|r:Rect|{
+        r.r-r.l>=dp(140)&&gate.opacity(r)>0
+            &&art.is_none_or(|cover|!rects_near(r,cover,dp(5)))
+            &&anchor.is_none_or(|(title,detail)|!rects_near(r,title,dp(4))&&detail.is_none_or(|b|!rects_near(r,b,dp(4))))
+            &&(!ready(nav)||!rects_near(r,nav,dp(3)))
+            &&(!ready(modes)||!rects_near(r,modes,dp(3)))
+            &&music_lyric_preview(d,g).is_none_or(|p|!rects_near(r,p,dp(5)))
+    };
+    [scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(94)),
+     scene::rect(a.l+dp(20),dp(d.fit_y(106)),a.r-dp(20),dp(d.fit_y(134)))]
+        .into_iter().find(|r|clear(*r))
+}
+#[cfg(feature="gsmtc-media")]
+fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>,ink:u32,secondary:u32){
+    use crate::island_media_center::MediaLayout;
+    let gate=shell_gate(d,g);let dp=|x|d.dip(x);
+    let hc=high_contrast();
+    let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
+    if let Some(r)=music_mode_preview(d,g,anchor){
+        let mode=match d.media_layout.get(){MediaLayout::CoverOnly=>"Плеер",MediaLayout::Split=>"Вместе",MediaLayout::LyricsOnly=>"Текст"};
+        let status=if music_info_ready(d,g)&&!music_footer_ready(d,g)&&d.media_enabled.get(){
+            let v=d.media_view.borrow();format!("Музыка · {mode} · {}",v.state)
+        }else{format!("Музыка · {mode}")};
+        // Plain breadcrumb, not the segmented-control or focus affordance.
+        label(dc,&status,r,dp(13),600,anchor_color(dc,r,secondary,gate.opacity(r)));
+    }
+    if let Some(r)=music_lyric_preview(d,g){
+        let look=d.look.get();
+        // All of the rounded plate (including its feather) fits before any
+        // pixels are drawn. It is a new adaptive rectangle, not a cropped
+        // screenshot or a partly painted final lyrics panel.
+        let base=rgb(look.tint(0x25223a));let foot=rgb(look.tint(0x151025));
+        if hc{rounded(dc,r,dp(13),unsafe{GetSysColor(5)});}
+        else{let _=glass::wash(dc,r,dp(13)as f32,base,foot);}
+        let wide=r.r-r.l>=dp(190);let l=r.l+dp(12);let right=r.r-dp(10);
+        label(dc,if wide{"ТЕКСТ КОМПОЗИЦИИ"}else{"ТЕКСТ"},scene::rect(l,r.t+dp(10),right,r.t+dp(30)),dp(11),600,secondary);
+        // Reconcile ONLY already-attached text against the current in-memory
+        // track key. Do not look up text, read a file, poll a provider or retain
+        // any old song. The full sheet owns actual lyric content and actions.
+        let loaded=d.media_enabled.get()&&d.local_lyrics.borrow_mut().reconcile(d.track_key()).is_some();
+        label(dc,if loaded{"Текст загружен"}else{"Нет текста"},scene::rect(l,r.t+dp(33),right,r.t+dp(62)),dp(if wide{23}else{16}),650,ink);
+        if wide&&r.b-r.t>=dp(105){
+            label(dc,if loaded{"Локальный файл"}else{"Текст не загружен."},scene::rect(l,r.t+dp(63),right,r.t+dp(88)),dp(12),400,secondary);
         }
     }
 }
@@ -3023,6 +3328,11 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let drawn=!high_contrast() && track_art(d).is_some_and(|art|art.draw(dc,r.l,r.t,size));
         if !drawn{
             let solo=scene::media_wide_solo(g.target.r-g.target.l,d.media_layout.get());
+            if !high_contrast()&&size>=dp(36)&&shell_gate(d,g).opacity(r)>0{
+                let look=d.look.get();
+                let face=rgb(look.tint(0x25223a));let foot=rgb(look.tint(0x151025));
+                let _=glass::wash(dc,r,dp(13).min(size/3)as f32,face,foot);
+            }
             let glyph=dp(mix(16,if solo{54}else{36})).min(size);
             stroke_icon(dc,Icon::Music,r.l+(size-glyph)/2,r.t+(size-glyph)/2,glyph,blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
         }
@@ -3052,6 +3362,8 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     moving_page_anchor(dc,d,g,rgb(d.look.get().tint(0xfcfbff)),rgb(d.look.get().tint(0xc4c9e0)));
     #[cfg(feature="gsmtc-media")]
     if let Some(bounds)=music{moving_music_anchor(dc,d,bounds,rgb(d.look.get().tint(0xfcfbff)),rgb(d.look.get().tint(0xc4c9e0)));}
+    #[cfg(feature="gsmtc-media")]
+    if d.page.get()==Page::Music{moving_music_context(dc,d,g,music,rgb(d.look.get().tint(0xfcfbff)),rgb(d.look.get().tint(0xc4c9e0)));}
     // Until the neighboring privacy lane retires, it already shows the dot.
     // Afterwards carry one marker inside the growing rim, away from clock ink.
     if let Some((r,c))=moving_privacy_marker(d,g){rounded(dc,r,dp(8),c);}

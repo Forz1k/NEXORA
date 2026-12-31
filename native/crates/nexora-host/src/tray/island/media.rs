@@ -958,7 +958,7 @@ mod hosted {
         for(k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NEXORA_ISLAND_ART_QA","1"),
             ("NEXORA_ISLAND_HOSTED_HWND","1")]{assert_eq!(std::env::var(k).as_deref(),Ok(v));}
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
         let _apt=Apartment::start().expect("test MTA");
         let reference=artwork::fixture_reference().expect("synthetic PNG reference")
             .cast::<IRandomAccessStreamReference>().unwrap();
@@ -1603,7 +1603,7 @@ mod hosted {
             // Only own synthetic SMTC + own synthetic file. No system media.
             let capture_lyrics=|filename:&str|{
                 if std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1") {
-                    assert!(matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass")));
+                    assert!(matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
                     // The V3.1 window uses per-pixel layered presentation rather than an HWND region.
                     // Require the owned SMTC identity again and capture the real successful layered frame.
                     assert_eq!(d.media_view.borrow().source,app_id);

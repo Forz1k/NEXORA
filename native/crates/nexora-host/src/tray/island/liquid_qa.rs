@@ -122,10 +122,10 @@ pub(super) fn sample_owned_hero(d:&Data,region:Rect)->Vec<u32>{
 // provider reads, desktop pixels, or retained real metadata.
 thread_local! {static PHASE_TRACE:RefCell<Option<PhaseTrace>>=const{RefCell::new(None)};}
 struct PhaseTrace{
-    start:Instant, frame:usize, calls:Vec<String>, rims:Vec<String>, active:usize, drawn:usize,
+    start:Instant, frame:usize, calls:Vec<String>, rims:Vec<String>, active:usize, drawn:usize, settled_turns:f64,
 }
 impl PhaseTrace{
-    fn new()->Self{Self{start:Instant::now(),frame:0,calls:vec![],rims:vec![],active:0,drawn:0}}
+    fn new()->Self{Self{start:Instant::now(),frame:0,calls:vec![],rims:vec![],active:0,drawn:0,settled_turns:0.}}
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn flow_sample(d:&Data,now:Instant,b:behavior::Behavior,ratio:f32,allowed:bool,before:(Instant,f32),phase:f32){
@@ -137,6 +137,7 @@ pub(super) fn flow_sample(d:&Data,now:Instant,b:behavior::Behavior,ratio:f32,all
         if allowed&&dt>0.{t.active+=1;}
         assert!(t.calls.len()<20_000);
         let g=d.frame.get().unwrap();
+        if allowed&&!g.morph&&g.progress==1.{t.settled_turns+=f64::from((dt*signed_rate).abs());}
         t.calls.push(format!("{},{},call,{},{},{},{:.8},{:.8},{:.9},{:.6},{:.7},{},{:.7},{},{},{},{},{},{:?}",t.frame,
             now.saturating_duration_since(t.start).as_micros(),b.border,b.speed,b.reverse,before.1,phase,dt,ratio,signed_rate,allowed,
             g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()));
@@ -224,7 +225,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -375,7 +376,7 @@ fn living_glass_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -508,9 +509,11 @@ fn living_glass_matrix(){
 fn premium_motion_phase_matrix(){
     for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
-        ("GITHUB_REF","refs/heads/design/island-3-1-4-premium-motion-living-glass"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art")));
+    let full_cycle=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-5-motion-composition-final-art");
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx314-premium-motion");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -532,7 +535,13 @@ fn premium_motion_phase_matrix(){
         assert!(t.rows.len()>=10&&t.rows.len()==p.frame&&t.stream.count as usize==p.frame);
         if mode==0{assert_eq!(p.drawn,0);assert_eq!(p.active,0);}
         else if mode==13{assert!(p.drawn>0);assert_eq!(p.active,0);}
-        else{assert!(p.drawn>0&&p.active>0,"animated mode did not advance");}
+        else{
+            assert!(p.drawn>0&&p.active>0,"animated mode did not advance");
+            if full_cycle&&path.file_name().and_then(|s|s.to_str()).is_some_and(|s|s.starts_with("mode-")){
+                assert!(p.settled_turns>=1.,"RGB mode {mode}: less than one actual settled cycle");
+                println!("NX315_RGB_FULL_CYCLE mode={mode:02} settled_turns={:.6}",p.settled_turns);
+            }
+        }
         std::fs::create_dir(path).unwrap();
         let mut out=std::fs::File::create(path.join("frames.csv")).unwrap();
         writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
@@ -557,11 +566,14 @@ fn premium_motion_phase_matrix(){
         begin(Page::Home,mode,1);
         start();
         run(250,65);d.pinned.set(true);d.target();run(430,25);
-        run(4900,120);
+        // Only the V315 qualified branch extends dwell; the original V314
+        // replay schedule remains its own reproducible baseline.
+        run(if full_cycle{12_500}else{4_900},120);
         d.dismiss_expansion();run(90,18);d.pinned.set(true);d.target();run(420,25);
         d.dismiss_expansion();run(400,25);run(200,70);
         finish(&dir.join(format!("mode-{mode:02}")),mode);
     }
+    if full_cycle{println!("NX315_FULL_RGB_CYCLE animated=13 settled_turns_at_least=1 phase=PASS desktop=NOT_CAPTURED providers=OFF");}
     println!("NX314_PREMIUM_PHASE modes=15 raw_flows=15 phase=PASS desktop=NOT_CAPTURED providers=OFF");
     let pages=dir.join("pages");std::fs::create_dir(&pages).unwrap();
     for (name,page,source) in [("music",Page::Music,0),("pc",Page::Pc,1),("tools",Page::Tools,1),
@@ -591,4 +603,111 @@ fn premium_motion_phase_matrix(){
     assert!(d.media_client.borrow().is_none());
     assert!(!d.has_clipboard_toast_payload());
     println!("NX314_PREMIUM_PAGES pages=8 raw_flows=8 reversals=YES desktop=NOT_CAPTURED providers=OFF clipboard=EXCLUDED_PRIVATE_SURFACE");
+}
+
+/// Exact composition grid plus the ordinary timed retarget/reversal path.
+/// This explicit hosted fixture uses synthetic title/state and only our own
+/// renderer buffers. Grid timestamps are capture timestamps, not real FPS.
+#[test]
+#[ignore="explicit exact hosted V3.1.5 composition evidence"]
+fn motion_composition_grid(){
+    use crate::island_media_center::MediaLayout;
+    for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
+        ("GITHUB_REF","refs/heads/design/island-3-1-5-motion-composition-final-art"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        assert_eq!(std::env::var(k).as_deref(),Ok(v));
+    }
+    let root=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx315-composition");
+    std::fs::create_dir(&root).expect("fresh owned output");
+    let island=Island::open(false).expect("own HWND");
+    let d=&island.data;let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
+    d.look.set(look::Look{click:true,..Default::default()});d.system_reduced.set(false);
+    d.set_living(behavior::Living{ambient:0,cursor:0,..Default::default()});
+    d.set_behavior(behavior::Behavior{border:1,brightness:78,glow:66,..Default::default()});
+    let render=||{
+        d.paint_layout(false);assert!(d.present(w,None));assert!(!d.flat.get()&&!d.region_failed.get());
+        let g=d.frame.get().unwrap();
+        if g.morph {let mut r=Rect::default();assert_ne!(unsafe{GetClientRect(w,&mut r)},0);
+            assert!(!d.can_paint_controls(w,r),"exact moving frame is interactive");}
+    };
+    let timed=|ms:u64,step:u64|{
+        assert!(d.qa_morph_progress.get().is_none());
+        let start=Instant::now();
+        while start.elapsed()<Duration::from_millis(ms){
+            render();std::thread::sleep(Duration::from_millis(step));
+        }
+    };
+    for (name,page,layout,source) in [("home",Page::Home,MediaLayout::CoverOnly,1),
+        ("music-cover",Page::Music,MediaLayout::CoverOnly,0),
+        ("music-split",Page::Music,MediaLayout::Split,0),
+        ("music-lyrics",Page::Music,MediaLayout::LyricsOnly,0)]{
+        d.no_motion.set(true);d.dismiss_expansion();d.page.set(page);d.media_layout.set(layout);
+        d.origin.set(source);d.magnet.set(Default::default());d.reference_privacy.set(1);
+        d.media_enabled.set(page==Page::Music);
+        *d.media_view.borrow_mut()=if page==Page::Music{
+            Snapshot{generation:1,track_revision:1,title:"Тихий космос — синтетический длинный заголовок".into(),
+                artist:"NEXORA QA".into(),source:"Тестовый плеер".into(),state:"Воспроизводится",
+                actions:Action::Pause.bit(),..Snapshot::default()}
+        }else{Snapshot::default()};
+        render();assert!(d.frame.get().unwrap().compact());
+        d.no_motion.set(false);d.light_since.set(None);d.sync_border();
+        TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,
+            selected:vec![],selected_bytes:0,stream:Stream::default()}));
+        let mut grid=Vec::new();
+        let phases=[0.,0.1,0.25,0.5,0.75,0.9,1.];
+        for (opening,direction) in [(true,"open"),(false,"close")]{
+            for i in 0..phases.len(){
+                let p=phases[if opening{i}else{phases.len()-1-i}];
+                let endpoint=p==0.||p==1.;
+                let to=if endpoint{f64::from(p)}else if opening{1.}else{0.};
+                let from=if endpoint{to}else{1.-to};
+                // Same layout/render path, exact progress chosen in-memory.
+                // Neither the real clock nor OS/user settings are changed.
+                d.curve.set(Transition{start:Instant::now(),from,velocity:0.,to});
+                d.pinned.set((opening&&p>0.)||p==1.);
+                d.qa_morph_progress.set(Some(p));
+                render();
+                let g=d.frame.get().unwrap();
+                assert_eq!(g.progress,p);assert_eq!(g.morph,!endpoint);
+                TAPE.with_borrow(|slot|{
+                    let t=slot.as_ref().unwrap();let id=t.rows.len()-1;
+                    let row=t.rows.last().unwrap();let us=row.split(',').next().unwrap();
+                    assert_eq!(row.split(',').nth(3).unwrap().parse::<f32>().unwrap(),p);
+                    grid.push(format!("{direction},{p},{id},{},{us}",g.progress));
+                });
+            }
+        }
+        d.qa_morph_progress.set(None);
+        // The following actual page sequence uses only the normal monotonic
+        // clock and the real target/dismiss path; the grid is not cadence data.
+        d.no_motion.set(true);d.dismiss_expansion();render();d.no_motion.set(false);
+        timed(140,35);d.pinned.set(true);d.target();timed(85,18);
+        let before=d.frame.get().unwrap().progress;
+        assert!(before>0.&&before<1.,"timed open needs an intermediate frame");
+        d.dismiss_expansion();timed(45,15);
+        if d.frame.get().unwrap().progress>=before{timed(60,15);}
+        let reverse=d.frame.get().unwrap().progress;
+        assert!(reverse>0.&&reverse<before,"timed reversal must precede compact landing");
+        d.pinned.set(true);d.target();
+        timed(480,23);assert_eq!(d.frame.get().unwrap().progress,1.);
+        timed(150,50);d.dismiss_expansion();timed(460,22);
+        println!("NX315_COMPOSITION_REVERSE scenario={name} initial={before:.6} reversed={reverse:.6} opened=1 closed=0");
+        assert!(d.frame.get().unwrap().compact()&&!d.pinned.get());
+        assert!(d.media_client.borrow().is_none()&&!d.has_clipboard_toast_payload());
+        let tape=TAPE.take().unwrap();
+        assert_eq!(grid.len(),14);assert_eq!(tape.rows.len(),tape.stream.count as usize);
+        let last:usize=grid.last().unwrap().split(',').nth(2).unwrap().parse().unwrap();
+        assert!(last+10<tape.rows.len(),"timed trace missing");
+        let path=root.join(name);std::fs::create_dir(&path).unwrap();
+        let mut out=std::fs::File::create(path.join("frames.csv")).unwrap();
+        writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
+        for row in &tape.rows{writeln!(out,"{row}").unwrap();}
+        tape.stream.write(&path);
+        let mut out=std::fs::File::create(path.join("grid.csv")).unwrap();
+        writeln!(out,"direction,target,frame_id,progress,us").unwrap();
+        for row in &grid{writeln!(out,"{row}").unwrap();}
+        println!("NX315_COMPOSITION scenario={name} grid={} frames={} timed_start={}",grid.len(),tape.rows.len(),last+1);
+    }
+    println!("NX315_COMPOSITION_GRID scenarios=4 grid=56 raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED");
 }

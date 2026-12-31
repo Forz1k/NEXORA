@@ -416,8 +416,11 @@ impl Data {
                     UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)
                 } != 0;
                 }
+                #[cfg(all(test, feature = "gsmtc-media"))]
+                let perf_only = ok && !private_surface
+                    && super::perf_qa::presented(w, self.frame.get().map(|g| g.progress), border_only);
                 #[cfg(all(test,feature="gsmtc-media"))]
-                if ok && self.reference_scene() && !private_surface {
+                if ok && !perf_only && self.reference_scene() && !private_surface {
                     super::liquid_qa::presented(self,r,unsafe{std::slice::from_raw_parts(ptr,len)});
                 }
                 // Private Clipboard and capture metadata are never RGB cached. Clear the local
