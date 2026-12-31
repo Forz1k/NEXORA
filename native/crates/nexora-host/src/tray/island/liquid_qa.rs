@@ -137,9 +137,9 @@ pub(super) fn flow_sample(d:&Data,now:Instant,b:behavior::Behavior,ratio:f32,all
         if allowed&&dt>0.{t.active+=1;}
         assert!(t.calls.len()<20_000);
         let g=d.frame.get().unwrap();
-        t.calls.push(format!("{},{},call,{},{},{},{:.8},{:.8},{:.9},{:.6},{:.7},{},{:.7},{},{},{},{},{}",t.frame,
+        t.calls.push(format!("{},{},call,{},{},{},{:.8},{:.8},{:.9},{:.6},{:.7},{},{:.7},{},{},{},{},{},{:?}",t.frame,
             now.saturating_duration_since(t.start).as_micros(),b.border,b.speed,b.reverse,before.1,phase,dt,ratio,signed_rate,allowed,
-            g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b));
+            g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()));
     });
 }
 pub(super) fn rim_sample(r:Rect,radius:f32,inset:f32,b:behavior::Behavior,phase:f32,progress:f32,album:Option<u32>){
@@ -164,8 +164,8 @@ fn presented_phase(d:&Data){
     PHASE_TRACE.with_borrow_mut(|slot|if let Some(t)=slot{
         let g=d.frame.get().unwrap();let b=d.behavior.get();
         let (_,phase)=d.flow_clock.get().diagnostic();
-        t.calls.push(format!("{},{},present,{},{},{},{phase:.8},{phase:.8},0,0,0,false,{:.7},{},{},{},{},{}",t.frame,
-            t.start.elapsed().as_micros(),b.border,b.speed,b.reverse,g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b));
+        t.calls.push(format!("{},{},present,{},{},{},{phase:.8},{phase:.8},0,0,0,false,{:.7},{},{},{},{},{},{:?}",t.frame,
+            t.start.elapsed().as_micros(),b.border,b.speed,b.reverse,g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b,d.media_layout.get()));
         if b.border==0||b.brightness==0{
             // Observe no rendered pattern. No invented peak or color sample.
             let a=d.shape(g.panel,g.progress).area;
@@ -538,7 +538,7 @@ fn premium_motion_phase_matrix(){
         for r in &t.rows{writeln!(out,"{r}").unwrap();}
         t.stream.write(path);
         let mut out=std::fs::File::create(path.join("phase-calls.csv")).unwrap();
-        writeln!(out,"frame_id,us,kind,mode,speed,reverse,phase_before,phase_after,dt_used,perimeter_ratio,signed_rate,allowed,progress,source,left,top,right,bottom").unwrap();
+        writeln!(out,"frame_id,us,kind,mode,speed,reverse,phase_before,phase_after,dt_used,perimeter_ratio,signed_rate,allowed,progress,source,left,top,right,bottom,media_layout").unwrap();
         for r in &p.calls{writeln!(out,"{r}").unwrap();}
         let mut out=std::fs::File::create(path.join("rims.csv")).unwrap();
         writeln!(out,"frame_id,us,kind,mode,phase,progress,left,top,right,bottom,radius,inset,perimeter,origin_s,peak_s,sample_0,sample_25,sample_50,sample_75,album_available").unwrap();
@@ -571,9 +571,20 @@ fn premium_motion_phase_matrix(){
                 artist:"NEXORA QA".into(),source:"Тестовый плеер".into(),state:"Воспроизводится",
                 actions:Action::Pause.bit(),..Snapshot::default()}
         }else{Snapshot::default()};
+        use crate::island_media_center::MediaLayout;
+        // Keep the eight exact output folders. The Music stream contains three
+        // individually tagged layout intervals in phase-calls.csv.
+        let layouts:&[MediaLayout]=if page==Page::Music{
+            &[MediaLayout::CoverOnly,MediaLayout::Split,MediaLayout::LyricsOnly]
+        }else{&[MediaLayout::CoverOnly]};
+        d.media_layout.set(layouts[0]);
         begin(page,1,source);
-        start();run(140,35);d.pinned.set(true);d.target();run(85,18);d.dismiss_expansion();run(45,15);
-        d.pinned.set(true);d.target();run(420,23);run(250,70);d.dismiss_expansion();run(440,22);
+        start();
+        for (i,&layout) in layouts.iter().enumerate(){
+            if i!=0{d.media_layout.set(layout);begin(page,1,source);}
+            run(140,35);d.pinned.set(true);d.target();run(85,18);d.dismiss_expansion();run(45,15);
+            d.pinned.set(true);d.target();run(420,23);run(250,70);d.dismiss_expansion();run(440,22);
+        }
         finish(&pages.join(name),1);
     }
     assert!(d.media_client.borrow().is_none());

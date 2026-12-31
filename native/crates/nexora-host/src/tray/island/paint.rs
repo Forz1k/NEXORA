@@ -713,6 +713,18 @@ fn music_info_bounds(d:&Data,g:super::liquid::FrameGeometry)->Rect{
     scene::rect(d.dip(info.l-2),d.dip(d.fit_y(info.t-2)),d.dip(info.r+2),d.dip(d.fit_y(info.b+2)))
 }
 #[cfg(feature="gsmtc-media")]
+fn lyrics_panel_bounds(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    let width=g.target.r-g.target.l;
+    let r=scene::media_lyrics(width,d.media_layout.get())?;
+    Some(scene::rect(d.dip(r.l-2),d.dip(d.fit_y(r.t-2)),d.dip(r.r+2),d.dip(d.fit_y(r.b+2))))
+}
+#[cfg(feature="gsmtc-media")]
+fn lyrics_panel_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
+    let gate=page_gate(d,g);
+    lyrics_panel_bounds(d,g).is_some_and(|bounds|gate.opacity(bounds)>0 &&
+        travelling_cover(d,g).is_none_or(|art|!rects_near(translated(bounds,gate.offset),art,d.dip(6))))
+}
+#[cfg(feature="gsmtc-media")]
 fn music_info_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
     use crate::island_media_center::MediaLayout;
     if d.media_layout.get()==MediaLayout::LyricsOnly{return false;}
@@ -720,6 +732,39 @@ fn music_info_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
     let bounds=music_info_bounds(d,g);
     gate.opacity(bounds)>0 && travelling_cover(d,g).is_none_or(|art|
         !rects_near(translated(bounds,gate.offset),art,d.dip(6)))
+}
+struct PcMeters{
+    cpu:Option<u32>, // hundredths of one percent, same as PcNumbers
+    memory:Option<(u64,u64)>,
+}
+fn pc_meters(d:&Data,n:crate::island_model::PcNumbers)->PcMeters{
+    // A reference-owned PC fixture is distinct from the reference Home demo.
+    // The actual product uses the already-authorized/rate-limited live source.
+    #[cfg(test)]
+    let live=if d.reference_clock.get().is_some(){None}else{Some(d.home_load())};
+    #[cfg(not(test))]
+    let live=Some(d.home_load());
+    let cpu=match live{Some(sample)=>sample.cpu.map(|v|v*10),None=>n.cpu}.filter(|v|*v<=10_000);
+    let memory=match live{
+        Some(sample)=>sample.memory,
+        None=>n.memory.and_then(|m|m.physical_total_bytes.checked_sub(m.physical_available_bytes)
+            .map(|used|(used,m.physical_total_bytes)))
+    }.filter(|(used,total)|*total!=0&&used<=total);
+    PcMeters{cpu,memory}
+}
+fn meter_summary(cpu:Option<String>,memory:Option<(u64,u64)>)->String{
+    let ram=memory.and_then(|(used,total)|(total>0&&used<=total)
+        .then(||format!("RAM {}%",(used as u128*100/total as u128)as u32)));
+    match (cpu,ram){
+        (Some(a),Some(b))=>format!("{a}  ·  {b}"),
+        (Some(a),None)|(None,Some(a))=>a,
+        (None,None)=>"Нет свежих данных".to_owned(),
+    }
+}
+fn pc_anchor_summary(d:&Data)->String{
+    let n=match &*d.pc_view.borrow(){super::pc::View::Ready(r)=>r.numbers,_=>Default::default()};
+    let values=pc_meters(d,n);
+    meter_summary(values.cpu.map(|v|format!("CPU {:.1}%",v as f64/100.).replace('.',",")),values.memory)
 }
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
@@ -1368,13 +1413,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 None
             };
             let n = reading.map(|r| r.numbers).unwrap_or_default();
-            #[cfg(test)]
-            let live=if d.reference_clock.get().is_some(){None}else{Some(d.home_load())};
-            #[cfg(not(test))]
-            let live=Some(d.home_load());
-            let cpu_value=match live{Some(sample)=>sample.cpu.map(|v|v*10),None=>n.cpu};
-            let memory_value=match live{Some(sample)=>sample.memory,None=>n.memory.map(|m|
-                (m.physical_total_bytes-m.physical_available_bytes,m.physical_total_bytes))};
+            let PcMeters{cpu:cpu_value,memory:memory_value}=pc_meters(d,n);
             let cpu = cpu_value
                 .map(|v| format!("{:.1}%", v as f64 / 100.).replace('.', ","))
                 .unwrap_or_else(|| "—".into());
@@ -2013,7 +2052,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     else{txt("Отображение данных медиасессии только после согласия.",a.l+16,275,a.r-16,306,12,400,low);}
                 }
             }
-            if let Some(r)=scene::media_lyrics(w,layout){
+            // The lyrics body and its local actions appear as one coherent
+            // unit. During morph a partly visible lyric sheet is not a UI.
+            if let Some(r)=scene::media_lyrics(w,layout)
+                && d.frame.get().filter(|g|g.morph).is_none_or(|g|lyrics_panel_ready(d,g)){
+                let _whole=super::morph_text::group(dc,rect(r.l-2,r.t-2,r.r+2,r.b+2));
                 wash(r,18,card,panel);
                 txt("ТЕКСТ КОМПОЗИЦИИ",r.l+16,r.t+16,r.r-16,r.t+38,12,600,low);
                 let key=d.track_key();
@@ -2063,6 +2106,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         #[cfg(feature = "gsmtc-media")]
         if matches!(b.target, Target::Transport(_) | Target::MediaSeek) {
             continue; // drawn with the page as round symbols
+        }
+        #[cfg(feature="gsmtc-media")]
+        if matches!(b.target,Target::LyricImport|Target::LyricScroll(_)|Target::LyricFollow|Target::LyricOffset(_))
+            && d.frame.get().filter(|g|g.morph).is_some_and(|g|!lyrics_panel_ready(d,g)){
+            continue; // same complete-sheet geometry as the lyric body
         }
         let tab = r.t == 65;
         // The entire control must fit: never show an empty piece of the selected
@@ -2393,6 +2441,23 @@ fn assert_intermediate_geometry(d:&Data){
         assert!(visible>0,"timer intermediate caption width {width}");
         d.page.set(Page::Home);d.content_height.set(Page::Home.size().1);
     }
+    // A PC reference page with no snapshot must not inherit Home's known
+    // synthetic percentages. An actual PC fixture uses those exact values.
+    let old_pc=d.pc_view.replace(super::pc::View::Unavailable);
+    let acquisitions=super::pc::acquisition_count();
+    assert!(d.reference_scene());
+    d.page.set(Page::Pc);
+    assert_eq!(pc_anchor_summary(d),"Нет свежих данных");
+    let numbers=crate::island_model::PcNumbers{cpu:Some(640),
+        memory:Some(nexora_telemetry::Memory{physical_total_bytes:32*1_073_741_824,physical_available_bytes:18*1_073_741_824}),
+        logical:Some(24),uptime_ms:Some(9000)};
+    let values=pc_meters(d,numbers);
+    assert_eq!(values.cpu,Some(640));assert_eq!(values.memory,Some((14*1_073_741_824,32*1_073_741_824)));
+    *d.pc_view.borrow_mut()=super::pc::View::Ready(super::pc::Reading::fixture(numbers,super::PowerView{
+        source:"Тестовый источник",battery:"Нет данных",percent:None,summary:"Синтетическая проверка".into()}));
+    assert_eq!(pc_anchor_summary(d),"CPU 6,4%  ·  RAM 43%");
+    assert_eq!(super::pc::acquisition_count(),acquisitions);
+    *d.pc_view.borrow_mut()=old_pc;
     // Every intermediate page retains its own meaningful anchor rather than
     // leaking a previous page. The snapshot does not poll any provider.
     for page in [Page::Pc,Page::Tools,Page::Widgets,Page::Aurora,Page::Volume,Page::Power,Page::Clipboard,Page::PrivacyFixture]{
@@ -2403,21 +2468,39 @@ fn assert_intermediate_geometry(d:&Data){
         assert!(!page_preview(d,FrameGeometry::new(row,1,target,1.,true)));
     }
     d.page.set(Page::Music);d.content_height.set(Page::Music.size().1);
-    let target=scene::rect(0,0,640,Page::Music.size().1);
-    let row=scene::compact_layout_sized(640,145,190);
-    let mut seen=0;
-    for i in 0..=200 {
-        let g=FrameGeometry::new(row,0,target,i as f32/200.,true);
-        if let Some((r,detail))=music_anchor(d,g){
-            seen+=1;
-            let gate=super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)};
-            assert!(gate.opacity(r)>0);
-            assert!(!music_info_ready(d,g));
-            if let Some(art)=travelling_cover(d,g){assert!(!rects_near(r,art,d.dip(6)));}
-            if let Some(b)=detail{assert!(gate.opacity(b)>0&&!rects_near(r,b,0));}
+    use crate::island_media_center::MediaLayout;
+    let previous=d.media_layout.get();
+    for layout in [MediaLayout::CoverOnly,MediaLayout::Split,MediaLayout::LyricsOnly]{
+        d.media_layout.set(layout);
+        for width in [340,620,640,850]{
+            let target=scene::rect(0,0,width,Page::Music.size().1);
+            let row=scene::compact_layout_sized(width.max(scene::COMPACT_ENVELOPE_W),145,190);
+            let mut seen=0;
+            for (from,to) in [(0i32,200i32),(200,0),(0,50),(50,16),(16,150),(150,0)]{
+                for n in 0..=(to-from).abs(){
+                    let step=if to>=from{from+n}else{from-n};
+                    let g=FrameGeometry::new(row,0,target,step as f32/200.,true);
+                    let sheet=lyrics_panel_ready(d,g);
+                    if sheet&&layout==MediaLayout::LyricsOnly{assert!(music_anchor(d,g).is_none());}
+                    if let Some((r,detail))=music_anchor(d,g){
+                        seen+=1;
+                        let gate=super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)};
+                        assert!(gate.opacity(r)>0);
+                        assert!(!music_info_ready(d,g));
+                        if let Some(art)=travelling_cover(d,g){assert!(!rects_near(r,art,d.dip(6)));}
+                        if let Some(b)=detail{assert!(gate.opacity(b)>0&&!rects_near(r,b,0));}
+                        if sheet{
+                            let bounds=translated(lyrics_panel_bounds(d,g).unwrap(),page_gate(d,g).offset);
+                            assert!(!rects_near(r,bounds,d.dip(4)));
+                            assert!(detail.is_none_or(|b|!rects_near(b,bounds,d.dip(4))));
+                        }
+                    }
+                }
+            }
+            assert!(seen>0,"music anchor absent for {layout:?} {width} DIP");
         }
     }
-    assert!(seen>0,"music anchor must survive at least one intermediate interval");
+    d.media_layout.set(previous);
     d.reference_privacy.set(old_fixture);d.page.set(old_page);d.content_height.set(old_height);
     println!("NX313_INTERMEDIATE_ANCHORS=PASS;synthetic_geometry;no_provider_read");
 }
@@ -2660,19 +2743,14 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
     let visible=gate.opacity(title);
     if visible==0 || right-left<dp(126) || privacy_traveller(d,g).is_some_and(|r|rects_near(r,title,dp(4))){return;}
     let (main,detail)=match d.page.get(){
-        Page::Home|Page::Pc=>{
-            let home=d.page.get()==Page::Home;
+        Page::Home=>{
             let h=d.clock()[4];
             let greeting=match h{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
-            let text=if !home{"ПК"}else if right-left>=dp(210){greeting}else{"Главная"};
+            let text=if right-left>=dp(210){greeting}else{"Главная"};
             let load=d.home_load(); // moving scene reads existing sample, not a new poll
-            let cpu=load.cpu.map(|v|format!("CPU {}%",(v+5)/10));
-            let ram=load.memory.and_then(|(used,total)|(total>0&&used<=total)
-                .then(||format!("RAM {}%",(used as u128*100/total as u128)as u32)));
-            let status=match (cpu,ram){(Some(a),Some(b))=>format!("{a}  ·  {b}"),(Some(a),None)|(None,Some(a))=>a,
-                (None,None)=>"Нет свежих данных".to_owned()};
-            (text,status)
+            (text,meter_summary(load.cpu.map(|v|format!("CPU {}%",(v+5)/10)),load.memory))
         }
+        Page::Pc=>("ПК",pc_anchor_summary(d)),
         Page::Tools=>("Инструменты",match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"}.into()),
         Page::Widgets=>("Виджеты","Каталог · 12 видов".into()),
         Page::Aurora=>("Аврора",if d.studio_route.as_ref().is_some_and(|r|r.strong_count()!=0){"Открытие через Studio"}else{"Локальный переход недоступен"}.into()),
@@ -2692,7 +2770,11 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
 }
 #[cfg(feature="gsmtc-media")]
 fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rect>)>{
+    use crate::island_media_center::MediaLayout;
     if d.page.get()!=Page::Music || music_info_ready(d,g){return None;}
+    let lyrics_only=d.media_layout.get()==MediaLayout::LyricsOnly;
+    let lyric_ready=lyrics_panel_ready(d,g);
+    if lyrics_only&&lyric_ready{return None;}
     let dp=|x|d.dip(x);
     let shape=d.shape(g.panel,g.progress);
     let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
@@ -2710,15 +2792,18 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
     let center=scene::transport(width,d.media_layout.get(),Action::Play);
     let controls=actual(previous.l-6,center.t-6,next.r+6,center.b+6);
     let art=travelling_cover(d,g);
+    let lyric=lyrics_panel_bounds(d,g).filter(|_|lyric_ready).map(|r|translated(r,page_gate.offset));
     let visible=|r:Rect|gate.opacity(r)>0;
     let clear=|r:Rect|{
         visible(r)&&r.r-r.l>=dp(86)&&art.is_none_or(|a|!rects_near(r,a,dp(6)))
             && privacy.is_none_or(|a|!rects_near(r,a,dp(8)))
             && (g.progress<=0.72||!rects_near(r,arrow,dp(6)))
-            && [nav,modes,timeline,controls].into_iter().all(|b|!visible(b)||!rects_near(r,b,dp(4)))
+            && lyric.is_none_or(|sheet|!rects_near(r,sheet,dp(4)))
+            && [nav,modes].into_iter().all(|b|!visible(b)||!rects_near(r,b,dp(4)))
+            && (lyrics_only||[timeline,controls].into_iter().all(|b|!visible(b)||!rects_near(r,b,dp(4))))
     };
     let a=shape.area;
-    let title_h=dp(23);
+    let title_h=dp(if a.b-a.t>=dp(150){30}else{23});
     let candidates=if let Some(c)=art{
         let y=(c.t+c.b-title_h)/2;
         [scene::rect(c.r+dp(10),y,a.r-dp(20),y+title_h),
@@ -2730,10 +2815,15 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
         [scene::rect(a.l+dp(20),y,a.r-dp(20),y+title_h),
          scene::rect(a.l+dp(20),dp(144),a.r-dp(20),dp(144)+title_h),
          scene::rect(a.l+dp(20),dp(110),a.r-dp(20),dp(110)+title_h),
-         scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(65)+title_h)]
+         if lyrics_only&&g.source==0{
+             // In the shortest part of the compact media lane do not wait for
+             // a lyrics rectangle that cannot yet exist.
+             scene::rect(a.l+dp(20),a.t+dp(7),a.r-dp(20),a.t+dp(7)+title_h)
+         }else{scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(65)+title_h)}]
     };
     candidates.into_iter().find(|r|clear(*r)).map(|r|{
-        let detail=scene::rect(r.l,r.b+dp(2),r.r,r.b+dp(20));
+        let band=if title_h>=dp(28){24}else{20};
+        let detail=scene::rect(r.l,r.b+dp(2),r.r,r.b+dp(band));
         (r,clear(detail).then_some(detail))
     })
 }
@@ -2743,8 +2833,26 @@ fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,seconda
     let title=if !enabled{"Музыка отключена"}else if v.title.is_empty(){"Нет активного трека"}else{v.title.as_str()};
     let state=if !enabled{"Подключение вручную"}else{v.state};
     let (r,detail)=bounds;
-    label_center(dc,title,r,d.dip(if r.r-r.l>=d.dip(180){16}else{12}),650,ink);
-    if let Some(b)=detail{label_center(dc,state,b,d.dip(11),500,secondary);}
+    let broad=r.b-r.t>=d.dip(28)&&r.r-r.l>=d.dip(185);
+    let size=if broad{20}else if r.r-r.l>=d.dip(145){16}else{12};
+    // Align the larger landing title with the final metadata column; the
+    // compact state keeps its centered composition. Both use the admitted box.
+    if broad{label(dc,title,r,d.dip(size),650,ink);}
+    else{label_center(dc,title,r,d.dip(size),650,ink);}
+    if let Some(b)=detail{
+        // The landed footer can already own the playback state before the
+        // title lands. Don't repeat it in the temporary artist line.
+        let footer_room=d.frame.get().is_some_and(|g|
+            d.dip(g.panel.b)>=d.dip(d.fit_y(356)));
+        let sub=if !enabled{state.to_owned()}
+            else if !v.artist.is_empty(){
+                if footer_room{v.artist.clone()}else if broad{format!("{} · {}",v.artist,state)}else{state.to_owned()}
+            }else if footer_room{String::new()}else{state.to_owned()};
+        if !sub.is_empty(){
+            if broad{label(dc,&sub,b,d.dip(13),500,secondary);}
+            else{label_center(dc,&sub,b,d.dip(11),500,secondary);}
+        }
+    }
 }
 fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{
     if opacity==256{return ink;}
