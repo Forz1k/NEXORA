@@ -1,7 +1,7 @@
 name: Island 3 Visual Foundation focused Windows QA
 on:
   push:
-    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-4-premium-motion-living-glass, design/island-3-1-5-motion-composition-final-art, design/island-3-1-6-final-readiness, design/island-3-1-2-studio-typography]
+    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-4-premium-motion-living-glass, design/island-3-1-5-motion-composition-final-art, design/island-3-1-6-final-readiness, design/island-3-1-7-visual-perfection, design/island-3-1-2-studio-typography]
 permissions:
   contents: read
 concurrency:
@@ -102,7 +102,7 @@ jobs:
           }
       - name: Small synthetic visual evidence (not installer)
         id: visual
-        continue-on-error: ${{ github.ref != 'refs/heads/design/island-3-1-1-physical-polish' && github.ref != 'refs/heads/design/island-3-1-2-living-glass' && github.ref != 'refs/heads/design/island-3-1-3-art-qa' && github.ref != 'refs/heads/design/island-3-1-4-premium-motion-living-glass' && (github.ref != 'refs/heads/design/island-3-1-5-motion-composition-final-art' && github.ref != 'refs/heads/design/island-3-1-6-final-readiness','refs/heads/design/island-3-1-7-visual-perfection') }}
+        continue-on-error: ${{ github.ref != 'refs/heads/design/island-3-1-1-physical-polish' && github.ref != 'refs/heads/design/island-3-1-2-living-glass' && github.ref != 'refs/heads/design/island-3-1-3-art-qa' && github.ref != 'refs/heads/design/island-3-1-4-premium-motion-living-glass' && (github.ref != 'refs/heads/design/island-3-1-5-motion-composition-final-art' && github.ref != 'refs/heads/design/island-3-1-6-final-readiness' && github.ref != 'refs/heads/design/island-3-1-7-visual-perfection') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: island3-owned-visual
