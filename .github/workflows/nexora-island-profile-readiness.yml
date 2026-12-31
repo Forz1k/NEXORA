@@ -1,0 +1,71 @@
+name: NEXORA Island offline profile readiness
+on:
+  push:
+    branches: [diagnostic/island-profile-readiness]
+    paths: ['tests/benchmark/island319/readiness/**','.github/workflows/nexora-island-profile-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  owner-entry-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pinned Windows toolchain and exact locked package dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Locked dependency unavailable'}
+      - name: Real owner entry, raw numeric outputs and fail-closed controls
+        run: ./tests/benchmark/island319/readiness/smoke.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island-profile-readiness
+          path: ${{ runner.temp }}/owned-profile-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+  unchanged-product-regression:
+    runs-on: windows-2025
+    timeout-minutes: 28
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Windows strict Clippy and tests on both native manifests
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'No pinned toolchain'}
+          foreach($entry in @('native/Cargo.toml:nexora-host','native/media-experiment/Cargo.toml:nexora-island-media-host')){
+            $m,$p=$entry -split ':'
+            cargo +1.100.1 clippy --locked --manifest-path $m -p $p --all-targets -- -D warnings
+            if($LASTEXITCODE){throw "Clippy failed $p"}
+            cargo +1.100.1 test --locked --manifest-path $m -p $p -- --test-threads=1
+            if($LASTEXITCODE){throw "Tests failed $p"}
+          }
+      - name: Strict WPF build, Foundation and isolated real Studio launch
+        run: |
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Studio build failed'}
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Foundation failed'}
+          $p=Join-Path $env:RUNNER_TEMP ('nx319-restore-' + [guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--smoke-test','--data-dir',('"'+$p+'"')) -PassThru
+          try{
+            if(!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0){throw 'Owned Studio smoke failed'}
+            foreach($marker in @(' island3_constructor_synthetic_preview_passed$',' smoke_passed$')){
+              if(!(Select-String -Quiet -LiteralPath (Join-Path $p 'nexora.log') -Pattern $marker)){throw "Missing $marker"}
+            }
+            Write-Host 'NX319_RESTORED_STUDIO exact source verifier; own WPF constructor; synthetic; exit=0'
+          }finally{if(!$proc.HasExited){$proc.Kill();[void]$proc.WaitForExit(5000)};$proc.Dispose()}
