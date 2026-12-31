@@ -1,0 +1,57 @@
+name: NEXORA V319 exact K restoration
+on:
+  push:
+    branches: [design/island-3-1-9-measured-performance-recovery]
+permissions:
+  contents: read
+jobs:
+  restore-proof:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-9-measured-performance-recovery' && github.event.after == github.sha && contains(github.event.head_commit.message, '[V319_RESTORE]')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exact K product restoration, allowing only added diagnostics and their CI
+        run: |
+          $k='e474b119d70181064c284e8b1d03305121464fd9'
+          if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or (git rev-parse "${k}^{tree}").Trim() -cne 'd2736f1043e41fd55a99d9a20d39f8bcd49598c8'){throw 'Wrong source'}
+          git merge-base --is-ancestor $k HEAD
+          if($LASTEXITCODE){throw 'Wrong ancestor'}
+          $changes=@(git diff --name-status $k HEAD)
+          if($LASTEXITCODE -or !$changes.Count){throw 'No restore record'}
+          foreach($line in $changes){if($line -cnotmatch '^A\s+(tests/benchmark/island319/|\.github/workflows/nexora-island-v319-(profile|narrow|restore)\.yml$)'){throw "Unexpected difference: $line"}}
+          foreach($p in 'native','src'){if((git rev-parse "HEAD:$p").Trim() -cne (git rev-parse "${k}:$p").Trim()){throw "Not exact K: $p"}}
+          Write-Host "NX319_RESTORED_PRODUCT_HEAD=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim()) native=$((git rev-parse 'HEAD:native').Trim()) studio=$((git rev-parse 'HEAD:src').Trim())"
+      - name: Windows strict Clippy and tests on both native manifests
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'No pinned toolchain'}
+          foreach($entry in @('native/Cargo.toml:nexora-host','native/media-experiment/Cargo.toml:nexora-island-media-host')){
+            $m,$p=$entry -split ':'
+            cargo +1.100.1 clippy --locked --manifest-path $m -p $p --all-targets -- -D warnings
+            if($LASTEXITCODE){throw "Clippy failed $p"}
+            cargo +1.100.1 test --locked --manifest-path $m -p $p -- --test-threads=1
+            if($LASTEXITCODE){throw "Tests failed $p"}
+          }
+      - name: Strict WPF build, Foundation and isolated real Studio launch
+        run: |
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Studio build failed'}
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Foundation failed'}
+          $p=Join-Path $env:RUNNER_TEMP ('nx319-restore-' + [guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--smoke-test','--data-dir',('"'+$p+'"')) -PassThru
+          try{
+            if(!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0){throw 'Owned Studio smoke failed'}
+            foreach($marker in @(' island3_constructor_synthetic_preview_passed$',' smoke_passed$')){
+              if(!(Select-String -Quiet -LiteralPath (Join-Path $p 'nexora.log') -Pattern $marker)){throw "Missing $marker"}
+            }
+            Write-Host 'NX319_RESTORED_STUDIO exact source verifier; own WPF constructor; synthetic; exit=0'
+          }finally{if(!$proc.HasExited){$proc.Kill();[void]$proc.WaitForExit(5000)};$proc.Dispose()}

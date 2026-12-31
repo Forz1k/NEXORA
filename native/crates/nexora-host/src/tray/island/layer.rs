@@ -158,23 +158,6 @@ const SMOKE_ALPHA: u32 = 244; // 95.7%: keep dark glass dark on light windows.
 fn morph_smoke_alpha(progress:f32)->u32{
     255-((255-SMOKE_ALPHA)as f32*progress.clamp(0.,1.)).round()as u32
 }
-/// Exact integer premultiplied attenuation on the moving own-surface buffer.
-fn moving_smoke(pixels: &mut [u32], level: u8) {
-    if level == 255 { return; }
-    let level = u32::from(level);
-    // For v=channel*level <= 65025, floor(v/255) equals
-    // (v + 1 + (v >> 8)) >> 8. Two 16-bit lanes cannot carry into
-    // each other: the maximum intermediate is 65280, below 65536.
-    let m = 0x00ff_00ffu32;
-    let scale = |channels: u32| {
-        let v = (channels & m) * level;
-        ((v + 0x0001_0001 + ((v >> 8) & m)) >> 8) & m
-    };
-    for pixel in pixels {
-        let src = *pixel;
-        *pixel = scale(src) | (scale(src >> 8) << 8);
-    }
-}
 fn smoke_pixel(p: &mut u32) {
     *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
         acc | ((((*p >> s) & 255) * SMOKE_ALPHA / 255) << s)
@@ -465,7 +448,9 @@ impl Data {
                         if smoke {
                             if let Some(g)=self.frame.get().filter(|g|g.morph) {
                                 let level=morph_smoke_alpha(g.progress);
-                                moving_smoke(pixels,level as u8);
+                                for p in pixels{
+                                    *p=[24,16,8,0].into_iter().fold(0,|acc,s|acc|((((*p>>s)&255)*level/255)<<s));
+                                }
                             } else {smoke_panel(pixels,r.r,shape.area);}
                         }
                     }
@@ -524,26 +509,6 @@ mod tests {
         assert_ne!(layout,PreparedLayout{size:(640,551),..layout});
         let look=super::super::look::Look{theme:1,..layout.look};
         assert_ne!(layout,PreparedLayout{look,..layout});
-    }
-    #[test]
-    fn moving_smoke_matches_raw_bgra_for_all_opacities_and_byte_values() {
-        let scale = |p: u32, level: u8| [0,8,16,24].into_iter().fold(0u32,
-            |n, s: u32| n | ((((p >> s) & 255) * u32::from(level) / 255) << s));
-        // Every possible channel input occurs in every lane, including
-        // arbitrary alpha. Complements and alternations test neighbouring
-        // lanes, and random packed values guard against lane carries.
-        let mut seed = vec![0, u32::MAX, 0x00ff_00ff, 0xff00_ff00, 0x0100_ff01];
-        for byte in 0..=255u32 {
-            seed.push(byte | ((byte ^ 255) << 8) | (((byte + 127) & 255) << 16) | ((byte ^ 0x55) << 24));
-        }
-        let mut x=0x9e37_79b9u32;
-        for _ in 0..1024 {x=x.wrapping_mul(1664525).wrapping_add(1013904223);seed.push(x);}
-        for level in 0..=255u8 {
-            let expected:Vec<_>=seed.iter().map(|&p|scale(p,level)).collect();
-            let mut actual=seed.clone();moving_smoke(&mut actual,level);
-            assert_eq!(actual,expected,"raw BGRA level={level}");
-        }
-        moving_smoke(&mut [], 0);
     }
     #[test]
     fn morph_material_row_matches_original_exactly() {
