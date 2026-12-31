@@ -37,8 +37,8 @@ try{
     $exe=Resolve-OwnedTestExecutable $messages $src $target
     $binHash=(Get-FileHash $exe.FullName).Hash.ToLowerInvariant()
     $raw=Invoke-OwnedPerfBinary $exe $src $profile 'd' 'profile'
-    if($raw -cnotmatch "NX316_PROBE_SCOPE exact=D staged_tree=$index capture=OFF" -or $raw -cnotmatch 'test result: ok\. 1 passed; 0 failed'
-       -or $raw -cnotmatch 'NX315_PERF_PASS cycles=100 tabs=50 reversals=12 presents=\d+ desktop=NOT_CAPTURED providers=OFF capture=OFF'){throw 'Incomplete separate diagnostic'}
+    if($raw -cnotmatch "NX316_PROBE_SCOPE exact=D staged_tree=$index capture=OFF" -or $raw -cnotmatch 'test result: ok\. 1 passed; 0 failed' -or
+       $raw -cnotmatch 'NX315_PERF_PASS cycles=100 tabs=50 reversals=12 presents=\d+ desktop=NOT_CAPTURED providers=OFF capture=OFF'){throw 'Incomplete separate diagnostic'}
     $probe=Join-Path $export 'probe'
     $items=@(Get-ChildItem -LiteralPath $probe -File -Force)
     if((($items.Name|Sort-Object) -join ',') -cne 'presents.csv,probe-frames.csv,probe.csv,resources.csv' -or @($items|Where-Object {$_.Length -le 12 -or $_.Length -gt 7MB -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}).Count){throw 'Unexpected probe results'}
