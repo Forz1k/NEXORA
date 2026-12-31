@@ -1211,6 +1211,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let page = d.page.get();
     let now=Instant::now();
     let transforming=d.frame.get().is_some_and(|g|g.morph);
+    // The only measured candidate is Aurora's moving material. Use the actual
+    // synchronous compositor offset and mask, not the nominal page geometry.
+    // No clipping for private, flat/settled, high-contrast or other routes.
+    let aurora_clip=if !draw_contour&&transforming&&page==Page::Aurora&&!hc&&!d.private_pixel_surface(){
+        super::morph_text::material_clip(dc)
+    }else{None};
     // Moving surface keeps one exact silhouette, header and optional contour. Before
     // content reveal, avoid constructing a full GDI+ material that will be discarded.
     let shell = rect(0, 0, w, h);
@@ -1257,8 +1263,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         let a=(quiet*l.ambient as f32*(1.04+0.14*t.sin())).round()as u32;
         let b=(quiet*l.ambient as f32*(0.70+0.12*(t*2.).cos())).round()as u32;
         if l.ambient!=0{
-            glass::ambient(dc,rect(2+drift.max(0),2,w*3/4+drift.min(0),h*3/5),theme(primary,8),a);
-            glass::ambient(dc,rect(w*2/5, (h/3+drift2).max(3),w-2,h-3),theme(secondary,8),b);
+            glass::ambient_clipped(dc,rect(2+drift.max(0),2,w*3/4+drift.min(0),h*3/5),theme(primary,8),a,aurora_clip);
+            glass::ambient_clipped(dc,rect(w*2/5, (h/3+drift2).max(3),w-2,h-3),theme(secondary,8),b,aurora_clip);
         }
         if !transforming && d.cursor_allowed(){
             let ((x,y,level),_)=d.cursor_glow.get().sample(now);
@@ -1444,8 +1450,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if !hc && look.theme != 4 {
                 let a=rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323));
                 let b=rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380));
-                if touches(a){glass::ambient(dc,a,theme(0xbd8aff,8),155);}
-                if touches(b){glass::ambient(dc,b,theme(0x6aafff,8),96);}
+                if touches(a){glass::ambient_clipped(dc,a,theme(0xbd8aff,8),155,aurora_clip);}
+                if touches(b){glass::ambient_clipped(dc,b,theme(0x6aafff,8),96,aurora_clip);}
             }
             if !hc && small {
                 let halo = size / 2 + 5;
@@ -1469,7 +1475,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let fallback=rect(center-36,y-36,center+36,y+36);
             let fresh=||if small{glass::avatar(dc,left,art_top,art_w)}else{glass::portrait(dc,left,art_top,art_w,art_h)};
             let rendered=if hc{false}else if !touches(art)&&!touches(fallback){true}else if optimize_public{
-                glass::moving_aurora(d,dc,!small,art) || fresh()
+                glass::moving_aurora(d,dc,!small,art,aurora_clip) || fresh()
             }else{fresh()};
             if !rendered {
                 if touches(fallback){box_(fallback, 36, panel, ink);}

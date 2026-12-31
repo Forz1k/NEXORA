@@ -11,6 +11,15 @@ pub(super) struct Gate {
     pub ramp: i32,
 }
 impl Gate {
+    /// Bounds of all source pixels which can survive the actual material shift
+    /// and rounded mask in layer.rs. Two native pixels of padding keep raster
+    /// antialiasing and interpolation away from any retained pixel.
+    fn material_clip(self)->Option<Rect>{
+        let a=self.shape.area;
+        if self.offset<0||a.l>=a.r||a.t>=a.b{return None;}
+        Some(Rect{l:a.l.checked_sub(self.offset)?.checked_sub(2)?,
+            t:a.t.checked_sub(2)?,r:a.r.checked_sub(self.offset)?.checked_add(2)?,b:a.b.checked_add(2)?})
+    }
     /// Conservative pixel-space culling for a public route's specified paint
     /// bounds. Two extra pixels preserve antialias/rounding at the actual rim;
     /// a partly visible or ambiguous bound must still paint normally.
@@ -67,6 +76,26 @@ pub(super) unsafe fn paint(dc:Raw,gate:Gate, backing:Option<(*const u32,i32,i32)
     draw();
     let state=STATE.take().unwrap();
     (state.patches,state.complete)
+}
+#[cfg(all(test,feature="gsmtc-media"))]
+thread_local! { static TEST_DISABLE_MATERIAL_CLIP:std::cell::Cell<bool>=const{std::cell::Cell::new(false)}; }
+#[cfg(all(test,feature="gsmtc-media"))]
+pub(super) fn without_material_clip<T>(draw:impl FnOnce()->T)->T{
+    struct Restore(bool);
+    impl Drop for Restore{fn drop(&mut self){TEST_DISABLE_MATERIAL_CLIP.set(self.0);}}
+    let _restore=Restore(TEST_DISABLE_MATERIAL_CLIP.replace(true));
+    draw()
+}
+/// Only the synchronous, non-recording material paint on its own DC can
+/// supply this clip. Prepared/replayed content, settled and flat paints use
+/// their original rasterization path. This is geometry, not a pixel cache.
+pub(super) fn material_clip(dc:Raw)->Option<Rect>{
+    #[cfg(all(test,feature="gsmtc-media"))]
+    if TEST_DISABLE_MATERIAL_CLIP.get(){return None;}
+    STATE.with_borrow(|slot| {
+        let s=slot.as_ref().filter(|s|s.dc==dc&&s.backing.is_none())?;
+        s.gate.material_clip()
+    })
 }
 pub(super) fn active(dc:Raw)->bool {STATE.with_borrow(|s|s.as_ref().is_some_and(|s|s.dc==dc && !s.group))}
 /// Treat the face, glow, icon and caption of an action as one reveal unit.
@@ -135,6 +164,44 @@ pub(super) fn after(dc:Raw,before:Before){
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature="gsmtc-media")]
+    #[test] fn hosted_material_clip_bypass_is_scoped_and_restores(){
+        let rect=super::super::scene::rect;
+        let gate=Gate{shape:Shape{area:rect(4,0,45,33),radius:12.},offset:5,ramp:12};
+        let dc=std::ptr::null_mut(); // Pure geometry scope; no DC operations here.
+        unsafe{paint(dc,gate,None,||{
+            assert!(material_clip(dc).is_some());
+            without_material_clip(||{
+                assert!(material_clip(dc).is_none());
+                without_material_clip(||assert!(material_clip(dc).is_none()));
+                assert!(material_clip(dc).is_none());
+            });
+            assert!(material_clip(dc).is_some());
+        });}
+        assert!(material_clip(dc).is_none());
+    }
+    #[test] fn material_clip_contains_every_retained_source_pixel(){
+        let rect=super::super::scene::rect;
+        for dpi in [96,120,144,168,192]{
+            let dp=|x:i32|(x*dpi+48)/96;
+            for (l,r,b,offset) in [(0,120,64,0),(42,240,116,18),(55,320,286,90),(0,640,410,0),(93,640,440,280)]{
+                let gate=Gate{shape:Shape{area:rect(dp(l),0,dp(r),dp(b)),radius:dp(22)as f32},offset:dp(offset),ramp:dp(12)};
+                let clip=gate.material_clip().unwrap();
+                for y in gate.shape.area.t..gate.shape.area.b{
+                    for x in gate.shape.area.l..gate.shape.area.r{
+                        if gate.shape.cover(x,y)>0{
+                            let src=x-gate.offset;
+                            assert!(src>=clip.l+2&&src<clip.r-2&&y>=clip.t+2&&y<clip.b-2);
+                        }
+                    }
+                }
+            }
+        }
+        let invalid=Gate{shape:Shape{area:rect(0,0,20,20),radius:0.},offset:-1,ramp:12};
+        assert!(invalid.material_clip().is_none());
+        let invalid=Gate{shape:Shape{area:rect(i32::MIN,0,20,20),radius:0.},offset:1,ramp:12};
+        assert!(invalid.material_clip().is_none());
+    }
     #[test] fn coarse_public_cull_never_skips_an_admitted_ink_rect(){
         let rect=super::super::scene::rect;
         for offset in [0,12,60,130]{

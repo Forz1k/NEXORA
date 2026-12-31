@@ -375,6 +375,13 @@ jobs:
           path: ${{ runner.temp }}/nx318-handoff-raw/
           retention-days: 1
           if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island318-owned-aurora-clip-parity
+          path: ${{ runner.temp }}/nx318-aurora-clip-raw/
+          retention-days: 1
+          if-no-files-found: warn
   performance:
     if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-5-motion-composition-final-art' && github.event.after == github.sha
     runs-on: windows-2025
@@ -860,5 +867,34 @@ jobs:
         with:
           name: island318-bounded-candidate-soak
           path: ${{ runner.temp }}/nx316-soak-data/
+          retention-days: 1
+          if-no-files-found: warn
+  aurora_experiment318:
+    needs: handoff318
+    # Explicit exploratory marker: no full timing or soak; only after clip parity.
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-8-visual-performance' && github.event.after == github.sha && contains(github.event.head_commit.message, '[V318_AURORA_EXPERIMENT]')
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pinned Windows toolchain and exact locked dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Pinned toolchain not available'}
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Locked Windows dependencies are not available'}
+      - name: Four exact uninstrumented G vs clip pairs, 20 actual Aurora cycles
+        run: ./tests/benchmark/island318/aurora/run.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island318-owned-aurora-experiment
+          path: ${{ runner.temp }}/nx318-aurora-timing-data/
           retention-days: 1
           if-no-files-found: warn

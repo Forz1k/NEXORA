@@ -26,6 +26,7 @@ unsafe extern "system" {
     fn GdipSetSmoothingMode(graphics: Raw, mode: i32) -> i32;
     fn GdipSetPixelOffsetMode(graphics: Raw, mode: i32) -> i32;
     fn GdipSetInterpolationMode(graphics: Raw, mode: i32) -> i32;
+    fn GdipSetClipRectI(graphics:Raw,x:i32,y:i32,width:i32,height:i32,combine:i32)->i32;
     fn GdipCreatePath(fill: i32, path: *mut Raw) -> i32;
     fn GdipDeletePath(path: Raw) -> i32;
     fn GdipAddPathArc(
@@ -117,6 +118,20 @@ impl Graphics {
             GdipSetPixelOffsetMode(raw, 4);
         }
         Some(Self(raw))
+    }
+    /// Intersect only a fresh native Graphics, preserving its original
+    /// smoothing, pixel-offset and transform. An invalid clip or a failed
+    /// native call leaves the original full render in charge.
+    fn new_clipped(dc:Raw,clip:Option<Rect>,primitive:Rect)->Option<Self>{
+        let Some(c)=clip.filter(|c|primitive.l<c.l||primitive.t<c.t||primitive.r>c.r||primitive.b>c.b)
+            else{return Self::new(dc);};
+        let (Some(w),Some(h))=(c.r.checked_sub(c.l).filter(|v|*v>0),c.b.checked_sub(c.t).filter(|v|*v>0))
+            else{return Self::new(dc);};
+        let g=Self::new(dc)?;
+        // CombineModeIntersect=1; do not expand any existing HDC clip.
+        if unsafe{GdipSetClipRectI(g.0,c.l,c.t,w,h,1)}==0{return Some(g);}
+        drop(g);
+        Self::new(dc)
     }
 }
 
@@ -328,10 +343,14 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
 /// Localized, genuinely feathered ambient light painted on our own HDC.
 /// The call takes an already-bounded interior ellipse and never samples a wallpaper.
 pub(super) fn ambient(dc: Raw, r: Rect, color: u32, alpha: u32) {
+    ambient_clipped(dc,r,color,alpha,None);
+}
+/// Only moving Aurora supplies the actual retained material rectangle.
+pub(super) fn ambient_clipped(dc:Raw,r:Rect,color:u32,alpha:u32,clip:Option<Rect>){
     let w = (r.r - r.l) as f32;
     let h = (r.b - r.t) as f32;
     if w < 4. || h < 4. { return }
-    let Some(g) = Graphics::new(dc) else { return };
+    let Some(g) = Graphics::new_clipped(dc,clip,r) else { return };
     let mut shape = null_mut();
     if unsafe { GdipCreatePath(0, &mut shape) } != 0 || shape.is_null() { return; }
     let shape = Path(shape);
@@ -550,8 +569,8 @@ impl AuroraMotionArt{
         unsafe{GdipSetInterpolationMode(g.0,7);GdipDrawImageRectI(g.0,self.image,r.l,r.t,r.r-r.l,r.b-r.t)==0}
     }
 }
-pub(super) fn moving_aurora(d:&super::Data,dc:Raw,portrait:bool,r:Rect)->bool{
-    let Some(g)=Graphics::new(dc)else{return false;};
+pub(super) fn moving_aurora(d:&super::Data,dc:Raw,portrait:bool,r:Rect,clip:Option<Rect>)->bool{
+    let Some(g)=Graphics::new_clipped(dc,clip,r)else{return false;};
     // Never hold a slot borrow across native rendering. Failed bitmap creation
     // or draw uses the caller's original uncached path and clears this slot.
     let Some(art)=d.aurora_motion_art.borrow_mut().take().filter(|a|a.portrait==portrait)
@@ -582,6 +601,54 @@ fn moving_aurora_source_reuse_preserves_native_interpolation_bytes(){
             dib.reset(body);
             let g=Graphics::new(dib.dc).unwrap();assert!(art.draw(&g,r));drop(g);
             assert_eq!(dib.snapshot(),original,"immutable source reuse changed native raster: {portrait} {w}x{h}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn moving_aurora_material_clip_preserves_native_retained_bytes(){
+    let rect=super::scene::rect;
+    for dpi in [96,120,144,168,192]{
+        let px=|x:i32|(x*dpi+48)/96;
+        let r=|l,t,right,bottom|rect(px(l),px(t),px(right),px(bottom));
+        let w=px(640);let h=px(440);
+        let dib=super::paint::PaintTestDib::new(w,h);
+        let g=Graphics::new(dib.dc).unwrap();
+        let portrait_art=AuroraMotionArt::new(true).unwrap();let avatar_art=AuroraMotionArt::new(false).unwrap();
+        drop(g);
+        for (area,art,portrait,body) in [
+            (r(70,0,260,135),r(18,65,224,337),true,0x0011_121a),
+            (r(0,12,175,252),r(52,90,258,362),true,0x0031_2945),
+            (r(160,0,340,380),r(48,66,254,338),true,0x0023_2938),
+            (r(60,0,240,180),r(115,94,239,218),false,0x0021_172c),
+            (r(80,0,510,400),r(155,102,279,226),false,0x00a0_a0b0),
+            (r(0,0,640,440),r(18,112,224,384),true,0x0018_1820),
+        ]{
+            let clip=rect(area.l-2,area.t-2,area.r+2,area.b+2);
+            let bitmap=if portrait{&portrait_art}else{&avatar_art};
+            let paint=|clip|{
+                ambient_clipped(dib.dc,r(2,2,480,264),0x008a_bdff,120,clip);
+                ambient_clipped(dib.dc,r(256,126,638,437),0x00ff_af6a,94,clip);
+                ambient_clipped(dib.dc,r(18,94,286,323),0x00ff_8abd,155,clip);
+                ambient_clipped(dib.dc,r(56,162,326,380),0x00ff_af6a,96,clip);
+                let g=Graphics::new_clipped(dib.dc,clip,art).unwrap();
+                assert!(bitmap.draw(&g,art));
+            };
+            dib.reset(body);paint(None);let original=dib.snapshot();
+            dib.reset(body);paint(Some(clip));let clipped=dib.snapshot();
+            let mut changed_outside=0;
+            for y in 0..h{
+                for x in 0..w{
+                    let i=(y*w+x)as usize;
+                    if x>=area.l&&x<area.r&&y>=area.t&&y<area.b{
+                        assert_eq!(clipped[i],original[i],"retained byte differs {dpi} {portrait} ({x},{y})");
+                    }else if clipped[i]!=original[i]{changed_outside+=1;}
+                }
+            }
+            if area.r<w&&area.b<h{
+                assert!(changed_outside>0,"clip did not exercise discarded paint at dpi {dpi}");
+            }
         }
     }
 }

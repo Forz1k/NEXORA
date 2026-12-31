@@ -9,6 +9,7 @@ thread_local! {
     static RESIZE_CALLBACK:Cell<Option<Raw>>=const{Cell::new(None)};
 }
 pub(super) fn high_contrast_override()->Option<bool>{HCM.get()}
+pub(super) fn controlled_hcm(v:Option<bool>){HCM.set(v);}
 /// Deterministic test callback after a successful owned presentation but before the
 /// outer layered call returns. Reentrancy injection, NOT evidence of a real OS pump.
 pub(super) fn after_present(d:&Data){
@@ -20,7 +21,7 @@ pub(super) fn after_present(d:&Data){
         assert!(d.frame.get().is_some_and(|g|g.target.r-g.target.l==340));
     }
 }
-struct FixtureReset;
+pub(super) struct FixtureReset;
 impl Drop for FixtureReset{fn drop(&mut self){HCM.set(None);RESIZE_CALLBACK.set(None);ART_FRAME.set(None);}}
 
 const BRANCH:&str="refs/heads/design/island-3-1-8-visual-performance";
@@ -65,10 +66,10 @@ fn scope()->PathBuf{
     out
 }
 #[derive(Clone,Copy)]
-struct Case{
-    name:&'static str,page:Page,layout:MediaLayout,source:usize,width:i32,scale:u32,theme:u8,
+pub(super) struct Case{
+    pub(super) name:&'static str,pub(super) page:Page,pub(super) layout:MediaLayout,pub(super) source:usize,pub(super) width:i32,pub(super) scale:u32,pub(super) theme:u8,
 }
-fn seed(d:&Data,c:Case){
+pub(super) fn seed(d:&Data,c:Case){
     d.qa_morph_progress.set(None);d.no_motion.set(true);d.dismiss_expansion();d.page.set(c.page);
     d.reference_privacy.set(1);d.origin.set(c.source);d.magnet.set(Default::default());
     d.qa_width.set((c.width!=0).then_some(c.width));d.qa_height.set(None);d.look.set(look::Look{theme:c.theme,scale:c.scale,click:true,..Default::default()});
@@ -105,7 +106,7 @@ fn fixed_flow(d:&Data,quarter:u8){
     assert_eq!(clock.diagnostic().1,f32::from(quarter)*0.25);
     d.flow_clock.set(clock);
 }
-fn exact(d:&Data,p:f32,opening:bool){
+pub(super) fn exact(d:&Data,p:f32,opening:bool){
     let endpoint=p==0.||p==1.;
     let to=if endpoint{f64::from(p)}else if opening{1.}else{0.};
     let from=if endpoint{to}else{1.-to};
@@ -113,10 +114,10 @@ fn exact(d:&Data,p:f32,opening:bool){
     d.pinned.set((opening&&p>0.)||p==1.);d.qa_morph_progress.set(Some(p));
     d.paint_layout(true);
 }
-struct Record{stream:Stream,rows:Vec<String>,start:Instant}
+pub(super) struct Record{pub(super) stream:Stream,pub(super) rows:Vec<String>,start:Instant}
 impl Record{
-    fn new()->Self{Self{stream:Default::default(),rows:vec![],start:Instant::now()}}
-    fn capture(&mut self,d:&Data,label:&str,direction:&str,quarter:u8){
+    pub(super) fn new()->Self{Self{stream:Default::default(),rows:vec![],start:Instant::now()}}
+    pub(super) fn capture(&mut self,d:&Data,label:&str,direction:&str,quarter:u8){
         assert!(d.reference_scene()&&!d.private_pixel_surface()&&d.media_client.borrow().is_none());
         assert!(!d.flat.get()&&!d.region_failed.get()&&!d.has_clipboard_toast_payload()&&d.pc_job.borrow().is_none());
         fixed_flow(d,quarter);
@@ -150,7 +151,7 @@ impl Record{
             unsafe{GetDpiForWindow(w)},d.dpi(),u8::from(g.morph),u8::from(can),u8::from(stamp),targets,expanded,
             u8::from(high_contrast()),u8::from(d.system_reduced.get()),u8::from(d.border_timer.get()),g.target.r-g.target.l));
     }
-    fn finish(self,out:&Path){
+    pub(super) fn finish(self,out:&Path){
         std::fs::create_dir(out).unwrap();assert_eq!(self.rows.len(),self.stream.count as usize);
         self.stream.write(out);
         let mut file=std::fs::File::create(out.join("frames.csv")).unwrap();
@@ -158,7 +159,7 @@ impl Record{
         for s in &self.rows{writeln!(file,"{s}").unwrap();}
     }
 }
-fn route(name:&'static str,page:Page,layout:MediaLayout,source:usize)->Case{Case{name,page,layout,source,width:0,scale:100,theme:0}}
+pub(super) fn route(name:&'static str,page:Page,layout:MediaLayout,source:usize)->Case{Case{name,page,layout,source,width:0,scale:100,theme:0}}
 #[test]
 #[ignore="explicit hosted V318 exact synthetic fixed phases only"]
 fn owned_handoff_matrix(){
@@ -220,14 +221,14 @@ fn owned_handoff_matrix(){
     let mut restricted=Record::new();
     for (name,hc,reduced) in [("controlled-hcm",true,false),("controlled-reduced",false,true)]{
         seed(d,home);d.set_behavior(behavior::Behavior{border:8,..off});
-        HCM.set(Some(hc));d.system_reduced.set(reduced);
+        controlled_hcm(Some(hc));d.system_reduced.set(reduced);
         d.pinned.set(true);d.target();d.paint_layout(true);
         assert!(!d.frame.get().unwrap().morph && !d.border_timer.get());
         restricted.capture(d,name,"settled",0);
         d.dismiss_expansion();d.paint_layout(true);
         assert!(d.frame.get().unwrap().compact()&&!d.border_timer.get());
         restricted.capture(d,name,"compact",0);
-        HCM.set(None);d.system_reduced.set(false);
+        controlled_hcm(None);d.system_reduced.set(false);
     }
     restricted.finish(&out.join("restrictions"));
     seed(d,Case{width:640,..home});d.set_behavior(off);
