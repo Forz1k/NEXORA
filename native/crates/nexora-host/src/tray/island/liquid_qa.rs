@@ -920,7 +920,3 @@ fn motion_composition_grid(){
 #[path="handoff_318_qa.rs"]
 mod handoff318;
 pub(super) fn handoff_hc_override()->Option<bool>{handoff318::high_contrast_override()}
-
-// Independent candidate-only native GDI+ clip on/off parity fixture.
-#[path="aurora_clip_318_qa.rs"]
-mod aurora_clip318;

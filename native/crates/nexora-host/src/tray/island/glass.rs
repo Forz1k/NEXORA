@@ -26,7 +26,6 @@ unsafe extern "system" {
     fn GdipSetSmoothingMode(graphics: Raw, mode: i32) -> i32;
     fn GdipSetPixelOffsetMode(graphics: Raw, mode: i32) -> i32;
     fn GdipSetInterpolationMode(graphics: Raw, mode: i32) -> i32;
-    fn GdipSetClipRectI(graphics:Raw,x:i32,y:i32,width:i32,height:i32,combine:i32)->i32;
     fn GdipCreatePath(fill: i32, path: *mut Raw) -> i32;
     fn GdipDeletePath(path: Raw) -> i32;
     fn GdipAddPathArc(
@@ -118,20 +117,6 @@ impl Graphics {
             GdipSetPixelOffsetMode(raw, 4);
         }
         Some(Self(raw))
-    }
-    /// Intersect only a fresh native Graphics, preserving its original
-    /// smoothing, pixel-offset and transform. An invalid clip or a failed
-    /// native call leaves the original full render in charge.
-    fn new_clipped(dc:Raw,clip:Option<Rect>,primitive:Rect)->Option<Self>{
-        let Some(c)=clip.filter(|c|primitive.l<c.l||primitive.t<c.t||primitive.r>c.r||primitive.b>c.b)
-            else{return Self::new(dc);};
-        let (Some(w),Some(h))=(c.r.checked_sub(c.l).filter(|v|*v>0),c.b.checked_sub(c.t).filter(|v|*v>0))
-            else{return Self::new(dc);};
-        let g=Self::new(dc)?;
-        // CombineModeIntersect=1; do not expand any existing HDC clip.
-        if unsafe{GdipSetClipRectI(g.0,c.l,c.t,w,h,1)}==0{return Some(g);}
-        drop(g);
-        Self::new(dc)
     }
 }
 
@@ -343,14 +328,10 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
 /// Localized, genuinely feathered ambient light painted on our own HDC.
 /// The call takes an already-bounded interior ellipse and never samples a wallpaper.
 pub(super) fn ambient(dc: Raw, r: Rect, color: u32, alpha: u32) {
-    ambient_clipped(dc,r,color,alpha,None);
-}
-/// Only moving Aurora supplies the actual retained material rectangle.
-pub(super) fn ambient_clipped(dc:Raw,r:Rect,color:u32,alpha:u32,clip:Option<Rect>){
     let w = (r.r - r.l) as f32;
     let h = (r.b - r.t) as f32;
     if w < 4. || h < 4. { return }
-    let Some(g) = Graphics::new_clipped(dc,clip,r) else { return };
+    let Some(g) = Graphics::new(dc) else { return };
     let mut shape = null_mut();
     if unsafe { GdipCreatePath(0, &mut shape) } != 0 || shape.is_null() { return; }
     let shape = Path(shape);
@@ -569,8 +550,8 @@ impl AuroraMotionArt{
         unsafe{GdipSetInterpolationMode(g.0,7);GdipDrawImageRectI(g.0,self.image,r.l,r.t,r.r-r.l,r.b-r.t)==0}
     }
 }
-pub(super) fn moving_aurora(d:&super::Data,dc:Raw,portrait:bool,r:Rect,clip:Option<Rect>)->bool{
-    let Some(g)=Graphics::new_clipped(dc,clip,r)else{return false;};
+pub(super) fn moving_aurora(d:&super::Data,dc:Raw,portrait:bool,r:Rect)->bool{
+    let Some(g)=Graphics::new(dc)else{return false;};
     // Never hold a slot borrow across native rendering. Failed bitmap creation
     // or draw uses the caller's original uncached path and clears this slot.
     let Some(art)=d.aurora_motion_art.borrow_mut().take().filter(|a|a.portrait==portrait)
@@ -605,51 +586,131 @@ fn moving_aurora_source_reuse_preserves_native_interpolation_bytes(){
     }
 }
 
+// Test-only forensic isolation of the rejected V318 H experiment. This
+// compiles against exact G/restored production; it does not enable clipping.
 #[cfg(test)]
-#[test]
-fn moving_aurora_material_clip_preserves_native_retained_bytes(){
-    let rect=super::scene::rect;
-    for dpi in [96,120,144,168,192]{
-        let px=|x:i32|(x*dpi+48)/96;
-        let r=|l,t,right,bottom|rect(px(l),px(t),px(right),px(bottom));
-        let w=px(640);let h=px(440);
-        let dib=super::paint::PaintTestDib::new(w,h);
-        let g=Graphics::new(dib.dc).unwrap();
-        let portrait_art=AuroraMotionArt::new(true).unwrap();let avatar_art=AuroraMotionArt::new(false).unwrap();
-        drop(g);
-        for (area,art,portrait,body) in [
-            (r(70,0,260,135),r(18,65,224,337),true,0x0011_121a),
-            (r(0,12,175,252),r(52,90,258,362),true,0x0031_2945),
-            (r(160,0,340,380),r(48,66,254,338),true,0x0023_2938),
-            (r(60,0,240,180),r(115,94,239,218),false,0x0021_172c),
-            (r(80,0,510,400),r(155,102,279,226),false,0x00a0_a0b0),
-            (r(0,0,640,440),r(18,112,224,384),true,0x0018_1820),
-        ]{
-            let clip=rect(area.l-2,area.t-2,area.r+2,area.b+2);
-            let bitmap=if portrait{&portrait_art}else{&avatar_art};
-            let paint=|clip|{
-                ambient_clipped(dib.dc,r(2,2,480,264),0x008a_bdff,120,clip);
-                ambient_clipped(dib.dc,r(256,126,638,437),0x00ff_af6a,94,clip);
-                ambient_clipped(dib.dc,r(18,94,286,323),0x00ff_8abd,155,clip);
-                ambient_clipped(dib.dc,r(56,162,326,380),0x00ff_af6a,96,clip);
-                let g=Graphics::new_clipped(dib.dc,clip,art).unwrap();
-                assert!(bitmap.draw(&g,art));
-            };
-            dib.reset(body);paint(None);let original=dib.snapshot();
-            dib.reset(body);paint(Some(clip));let clipped=dib.snapshot();
-            let mut changed_outside=0;
-            for y in 0..h{
-                for x in 0..w{
-                    let i=(y*w+x)as usize;
-                    if x>=area.l&&x<area.r&&y>=area.t&&y<area.b{
-                        assert_eq!(clipped[i],original[i],"retained byte differs {dpi} {portrait} ({x},{y})");
-                    }else if clipped[i]!=original[i]{changed_outside+=1;}
+mod rejected_aurora_clip_diagnostic {
+    use super::*;
+    #[link(name="gdiplus")]
+    unsafe extern "system"{
+        fn GdipSetClipRectI(graphics:Raw,x:i32,y:i32,width:i32,height:i32,combine:i32)->i32;
+    }
+    fn graphics(dc:Raw,clip:Option<Rect>,primitive:Rect)->Graphics{
+        let g=Graphics::new(dc).expect("owned DIB graphics");
+        if let Some(c)=clip.filter(|c|primitive.l<c.l||primitive.t<c.t||primitive.r>c.r||primitive.b>c.b){
+            assert_eq!(unsafe{GdipSetClipRectI(g.0,c.l,c.t,c.r-c.l,c.b-c.t,1)},0,"native clip refused");
+        }
+        g
+    }
+    // Test replica of the original ambient primitive. The unclipped replica
+    // MUST match the actual original ambient() byte-for-byte before any clip
+    // result counts, preventing a test-renderer discrepancy from masquerading
+    // as a clipping defect.
+    fn ambient_probe(dc:Raw,r:Rect,color:u32,alpha:u32,clip:Option<Rect>){
+        let g=graphics(dc,clip,r);
+        let mut shape=null_mut();
+        assert_eq!(unsafe{GdipCreatePath(0,&mut shape)},0);assert!(!shape.is_null());
+        let shape=Path(shape);
+        assert_eq!(unsafe{GdipAddPathEllipse(shape.0,r.l as f32,r.t as f32,(r.r-r.l)as f32,(r.b-r.t)as f32)},0);
+        let mut brush=null_mut();
+        assert_eq!(unsafe{GdipCreatePathGradientFromPath(shape.0,&mut brush)},0);assert!(!brush.is_null());
+        let brush=Brush(brush);let tint=argb(color)&0x00ff_ffff;let mut count=1;
+        assert_eq!(unsafe{GdipSetPathGradientCenterColor(brush.0,(alpha.min(255)<<24)|tint)},0);
+        assert_eq!(unsafe{GdipSetPathGradientSurroundColorsWithCount(brush.0,&tint,&mut count)},0);
+        assert_eq!(unsafe{GdipFillPath(g.0,brush.0,shape.0)},0);
+    }
+    #[derive(Default)]
+    struct Delta {
+        retained:usize,rgb:usize,alpha:usize,discarded:usize,
+        first:Option<(i32,i32,u32,u32)>,
+    }
+    fn compare(old:&[u32],new:&[u32],w:i32,h:i32,area:Rect)->Delta{
+        assert_eq!(old.len(),(w*h)as usize);assert_eq!(new.len(),old.len());
+        let mut d=Delta::default();
+        for (i,(&a,&b)) in old.iter().zip(new).enumerate(){
+            if a==b{continue;}
+            let x=i as i32%w;let y=i as i32/w;
+            if x>=area.l&&x<area.r&&y>=area.t&&y<area.b{
+                d.retained+=1;d.rgb+=usize::from(a&0x00ff_ffff!=b&0x00ff_ffff);d.alpha+=usize::from(a>>24!=b>>24);
+                if d.first.is_none(){d.first=Some((x,y,a,b));}
+            }else{d.discarded+=1;}
+        }
+        d
+    }
+    #[test]
+    #[ignore="explicit native owned-DIB diagnostic of rejected GDI+ clip; not a parity approval"]
+    fn isolate_rejected_clip(){
+        let rect=super::super::scene::rect;
+        let names=["broad-a","broad-b","local-a","local-b","ambient-stack","art-only","art-on-original-ambient","all"];
+        let mut total=[(0usize,0usize,0usize,0usize,0usize,0usize);8];
+        println!("NX318_REJECTED_CLIP_DIAGNOSTIC_BEGIN cases=30 components=8 result=FORENSIC_ONLY production_clip=OFF");
+        for dpi in [96,120,144,168,192]{
+            let px=|x:i32|(x*dpi+48)/96;
+            let r=|l,t,right,bottom|rect(px(l),px(t),px(right),px(bottom));
+            let (w,h)=(px(640),px(440));
+            let dib=super::super::paint::PaintTestDib::new(w,h);
+            let g=Graphics::new(dib.dc).unwrap();
+            let portrait_art=AuroraMotionArt::new(true).unwrap();let avatar_art=AuroraMotionArt::new(false).unwrap();
+            drop(g);
+            for (id,(area,art,portrait,body)) in [
+                (r(70,0,260,135),r(18,65,224,337),true,0x0011_121a),
+                (r(0,12,175,252),r(52,90,258,362),true,0x0031_2945),
+                (r(160,0,340,380),r(48,66,254,338),true,0x0023_2938),
+                (r(60,0,240,180),r(115,94,239,218),false,0x0021_172c),
+                (r(80,0,510,400),r(155,102,279,226),false,0x00a0_a0b0),
+                (r(0,0,640,440),r(18,112,224,384),true,0x0018_1820),
+            ].into_iter().enumerate(){
+                let clip=rect(area.l-2,area.t-2,area.r+2,area.b+2);
+                let bitmap=if portrait{&portrait_art}else{&avatar_art};
+                let ellipses=[(r(2,2,480,264),0x008a_bdff,120),(r(256,126,638,437),0x00ff_af6a,94),
+                    (r(18,94,286,323),0x00ff_8abd,155),(r(56,162,326,380),0x00ff_af6a,96)];
+                let ambient_stack=|probe:bool,c:Option<Rect>|{
+                    for (bounds,color,alpha) in ellipses{
+                        if probe{ambient_probe(dib.dc,bounds,color,alpha,c);}else{ambient(dib.dc,bounds,color,alpha);}
+                    }
+                };
+                let draw_art=|c|{let g=graphics(dib.dc,c,art);assert!(bitmap.draw(&g,art));};
+                for (i,name) in names.into_iter().enumerate(){
+                    dib.reset(body);
+                    if i<4{
+                        let (bounds,color,alpha)=ellipses[i];ambient(dib.dc,bounds,color,alpha);
+                    }else{
+                        if matches!(i,4|6|7){ambient_stack(false,None);}
+                        if i>=5{draw_art(None);}
+                    }
+                    let expected=dib.snapshot();
+                    // Independently validate the unmodified native probe path
+                    // before measuring the clipped variant against it.
+                    dib.reset(body);
+                    if i<4{
+                        let (bounds,color,alpha)=ellipses[i];ambient_probe(dib.dc,bounds,color,alpha,None);
+                    }else{
+                        if matches!(i,4|6|7){ambient_stack(true,None);}
+                        if i>=5{draw_art(None);}
+                    }
+                    assert_eq!(dib.snapshot(),expected,"unclipped forensic probe changed original raster {dpi} {id} {name}");
+                    dib.reset(body);
+                    if i<4{
+                        let (bounds,color,alpha)=ellipses[i];ambient_probe(dib.dc,bounds,color,alpha,Some(clip));
+                    }else{
+                        if matches!(i,4|7){ambient_stack(true,Some(clip));}
+                        if i==6{ambient_stack(false,None);}
+                        if i>=5{draw_art(Some(clip));}
+                    }
+                    let d=compare(&expected,&dib.snapshot(),w,h,area);
+                    let first=d.first.map_or("-".to_owned(),|(x,y,a,b)|format!("{x}:{y}:{a:08x}:{b:08x}"));
+                    println!("NX318_CLIP_COMPONENT dpi={dpi} case={id} portrait={} component={name} retained={} rgb={} alpha={} discarded={} first={first}",
+                        u8::from(portrait),d.retained,d.rgb,d.alpha,d.discarded);
+                    let t=&mut total[i];t.0+=1;t.1+=usize::from(d.retained>0);t.2+=d.retained;t.3+=d.rgb;t.4+=d.alpha;t.5+=d.discarded;
                 }
             }
-            if area.r<w&&area.b<h{
-                assert!(changed_outside>0,"clip did not exercise discarded paint at dpi {dpi}");
-            }
         }
+        for (name,(cases,failed,retained,rgb,alpha,discarded)) in names.into_iter().zip(total){
+            assert_eq!(cases,30);
+            println!("NX318_CLIP_SUMMARY component={name} cases={cases} mismatch_cases={failed} retained={retained} rgb={rgb} alpha={alpha} discarded={discarded} parity={}",if failed>0{"FAIL"}else{"BYTE_EXACT_DIAGNOSTIC_ONLY"});
+        }
+        let failed=total.iter().filter(|v|v.1>0).count();
+        println!("NX318_REJECTED_CLIP_DIAGNOSTIC_END components=8 comparisons=240 mismatch_components={failed} status=FORENSIC_ONLY production_clip=OFF");
     }
 }
 

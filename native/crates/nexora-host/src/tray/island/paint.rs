@@ -103,14 +103,21 @@ fn inset(r: Rect, size: i32) -> Rect {
         b: r.b - size,
     }
 }
+// The Public variant is opt-in at immutable catalogue/heading callsites.
+// It is not a cache: dynamic labels, numeric runs and measured ink near the
+// moving rim retain the original GDI measurement and reveal path.
+enum LabelText<'a> { Ordinary(&'a str), Public(&'static str) }
 fn label(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
-    draw_label(dc, s, r, size, weight, color, 0)
+    draw_label(dc, LabelText::Ordinary(s), r, size, weight, color, 0)
 }
 fn label_center(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
-    draw_label(dc, s, r, size, weight, color, 1)
+    draw_label(dc, LabelText::Ordinary(s), r, size, weight, color, 1)
 }
 fn label_right(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
-    draw_label(dc, s, r, size, weight, color, 2)
+    draw_label(dc, LabelText::Ordinary(s), r, size, weight, color, 2)
+}
+fn public_label(dc:Raw,s:&'static str,r:Rect,size:i32,weight:i32,color:u32) {
+    draw_label(dc,LabelText::Public(s),r,size,weight,color,0)
 }
 #[repr(C)]
 #[derive(Clone,Copy,Default)]
@@ -161,7 +168,8 @@ fn drawing_font(dc:Raw,size:i32,weight:i32)->(Raw,bool){
     })else{return (super::typography::make_font(size,weight),false);};
     (font,true)
 }
-fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {
+fn draw_label(dc: Raw, text: LabelText<'_>, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {
+    let (s,public)=match text{LabelText::Ordinary(s)=>(s,false),LabelText::Public(s)=>(s,true)};
     let (font,scoped) = drawing_font(dc,size,weight);
     let old = if font.is_null() {
         null_mut()
@@ -174,7 +182,9 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
     let mut color=color;
     let mut visible=true;
     let mut snapshot=None;
-    if super::morph_text::active(dc) {
+    if super::morph_text::active(dc) &&
+        !(public && !s.is_empty() && numeric.is_none() && !font.is_null()
+            && !old.is_null() && old as isize!=-1 && super::morph_text::whole_label_admitted(dc,r)) {
         // Same selected font and same single-line literal layout as the real draw.
         let mut measure=Rect::default();
         if unsafe {DrawTextW(dc,words.as_ptr(),-1,&mut measure,0x400|0x20|0x800)}!=0 {
@@ -259,6 +269,100 @@ fn scoped_route_fonts_match_original_owned_dib_without_persisting_handles(){
     assert!(ROUTE_FONTS.with_borrow(|slot|slot.is_none()));
     assert_eq!(dib.snapshot(),original,"scoped HFONT reuse changed actual own-window glyph pixels");
 }
+#[cfg(test)]
+#[test]
+fn public_static_labels_match_exact_gdi_measure_path() {
+    use super::{layer::Shape,morph_text::{Gate,paint,whole_label_admitted}};
+    // Every opt-in literal, including the two footer sizes, narrow PC labels
+    // and current public availability variants. Dynamic values stay ordinary.
+    let labels=[
+        ("Виджеты рабочего стола",14,600,0),("Каталог видов · схематичные миниатюры",12,400,0),
+        ("Время и планы",14,600,0),("Компьютер",14,600,0),("Другие виды",14,600,0),
+        (scene::widget_footer_caption(true),11,400,0),(scene::widget_footer_caption(false),12,400,0),
+        ("Ресурсы компьютера",12,600,0),("Свежие замеры",11,500,2),("Нет свежих замеров",11,500,2),
+        ("Часть данных недоступна",11,500,2),("Нет измерений",11,500,2),("Разовый снимок",11,500,2),
+        ("CPU",13,500,0),("RAM",13,500,0),("GPU",13,500,0),("VRAM",13,500,0),
+        ("Текущий замер · без истории",12,400,0),("Разовое измерение",12,400,0),
+        ("Нет свежего замера",12,400,0),("Нет измерения",12,400,0),("Нет измерения",11,400,0),
+        ("GPU и VRAM · Нет измерений",12,400,0),("Система",15,600,0),
+        ("Потоков CPU",13,400,0),("Время работы",13,400,0),("Питание",15,600,0),("Звук",15,600,0)
+    ];
+    // Explicitly exercise the system fallback face without changing OS HCM or
+    // registration. The ordinary path also uses the host's actual typography.
+    #[link(name="gdi32")] unsafe extern "system" {
+        fn CreateFontW(height:i32,width:i32,escapement:i32,orientation:i32,weight:i32,
+            italic:u32,underline:u32,strike:u32,charset:u32,out:u32,clip:u32,quality:u32,
+            pitch:u32,name:*const u16)->Raw;
+    }
+    let dib=PaintTestDib::new(640,128);let mut compared=0;let mut admitted=0;
+    for dpi in [96,120,144,168,192]{
+        let dp=|v:i32|(v*dpi+48)/96;
+        for (text,sz,weight,align) in labels {
+            let size=dp(sz);
+            let large=scene::rect(dp(25),dp(25),dp(250),dp(46));
+            let small=scene::rect(dp(25),dp(25),dp(70),dp(34));
+            let full=Gate{shape:Shape{area:scene::rect(0,0,dp(300),dp(64)),radius:dp(18)as f32},offset:dp(3),ramp:dp(12)};
+            let partial=Gate{shape:Shape{area:scene::rect(0,0,dp(110),dp(64)),radius:dp(18)as f32},..full};
+            let hidden=Gate{shape:Shape{area:scene::rect(0,0,dp(11),dp(64)),radius:dp(5)as f32},..full};
+            for font_mode in [0,1] {
+                let _scope=RouteFontScope::enter(dib.dc);
+                if font_mode==1{
+                    let font=unsafe{CreateFontW(-size,0,0,0,weight,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr())};
+                    assert!(!font.is_null());
+                    ROUTE_FONTS.with_borrow_mut(|s|s.as_mut().unwrap().entries.push((size,weight,font)));
+                }
+                // Validate the legacy nonempty ink bounds from actual selected
+                // font on the target DC. No synthetic text advances.
+                let (font,_)=drawing_font(dib.dc,size,weight);
+                assert!(!font.is_null());
+                let old=unsafe{SelectObject(dib.dc,font)};assert!(!old.is_null()&&old as isize!=-1);
+                let mut m=Rect::default();let words=wide(text);
+                let ok=unsafe{DrawTextW(dib.dc,words.as_ptr(),-1,&mut m,0x400|0x20|0x800)}!=0;
+                unsafe{SelectObject(dib.dc,old);}
+                assert!(ok && m.r>=m.l && m.b>m.t,"invalid GDI metrics: {text}, dpi={dpi}, weight={weight}");
+                for (bounds,gate,can_skip) in [(large,full,true),(small,full,true),(large,partial,false),(large,hidden,false)]{
+                    let run=|kind| {
+                        dib.reset(if font_mode==0{0x0011_121a}else{0x00ee_eef0});
+                        let (patches,complete)=unsafe{paint(dib.dc,gate,None,||{
+                            assert_eq!(whole_label_admitted(dib.dc,bounds),can_skip);
+                            draw_label(dib.dc,kind,bounds,size,weight,if font_mode==0{0x00ee_eefe}else{0x0011_121a},align);
+                        })};
+                        assert!(patches.is_empty()&&complete);dib.snapshot()
+                    };
+                    assert_eq!(run(LabelText::Ordinary(text)),run(LabelText::Public(text)),
+                        "public text changed pixels: {text}, DPI={dpi}, fallback={font_mode}");
+                    compared+=1;admitted+=usize::from(can_skip);
+                }
+            }
+        }
+    }
+    // Recording and semantic groups must never use the shortcut; missing
+    // font selection must also take the original path (same stock-font draw).
+    let gate=Gate{shape:Shape{area:scene::rect(0,0,600,128),radius:18.},offset:0,ramp:12};
+    let r=scene::rect(32,32,260,64);
+    for mode in [0,1,2]{
+        let run=|kind|{
+            dib.reset(0x0011_121a);
+            let _scope=RouteFontScope::enter(dib.dc);
+            if mode==2{
+                ROUTE_FONTS.with_borrow_mut(|s|s.as_mut().unwrap().entries.push((14,600,null_mut())));
+            }
+            let backing=(mode==0).then_some((dib.pixels.cast_const(),640,128));
+            let (patches,complete)=unsafe{paint(dib.dc,gate,backing,||{
+                let _group=(mode==1).then(||super::morph_text::group(dib.dc,r));
+                assert_eq!(whole_label_admitted(dib.dc,r),mode==2);
+                draw_label(dib.dc,kind,r,14,600,0x00ff_ffff,0);
+            })};
+            assert!(complete);
+            let mut pixels=dib.snapshot();for patch in &patches{patch.reveal(&mut pixels,gate);}
+            (pixels,patches.len())
+        };
+        assert_eq!(run(LabelText::Ordinary("Ресурсы компьютера")),run(LabelText::Public("Ресурсы компьютера")));
+        compared+=1;
+    }
+    println!("NX_PUBLIC_STATIC_TEXT compared={compared} whole_boxes={admitted} exact_gdi_parity=PASS");
+}
+
 pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
     let dc = unsafe { BeginPaint(w, &mut p) };
@@ -741,6 +845,49 @@ fn numeric_cells_keep_timer_advance(){
     unsafe{SelectObject(dc,old);DeleteObject(font);DeleteDC(dc);}
 }
 /// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
+#[cfg(test)]
+#[test]
+fn prepared_home_nav_and_footer_match_live_whole_group_gate() {
+    use super::{layer::Shape,morph_text::{Gate,paint,group_in_with_home_mode}};
+    let dib=PaintTestDib::new(340,120);
+    let whole=scene::rect(15,27,321,99);
+    let padded=scene::rect(19,31,151,61);
+    let face=scene::rect(20,32,150,60);
+    let mut opacities=vec![];
+    for shell_left in [-18,-5,0,4,10,20]{
+        let gate=Gate{shape:Shape{area:scene::rect(shell_left,-18,364,130),radius:18.},offset:0,ramp:12};
+        let alpha=gate.opacity(whole);opacities.push(alpha);
+        // If a nonzero reveal is granted, all padded corners actually lie
+        // inside the material inset. No captured control falls on the rim.
+        if alpha>0{
+            assert!(gate.opacity(padded)>=alpha);
+            for x in [padded.l,padded.r-1]{for y in [padded.t,padded.b-1]{
+                assert_eq!(gate.shape.cover(x,y),255);
+            }}
+        }
+        let run=|record:bool,home:bool|{
+            dib.reset(0x0011_121a);
+            let backing=record.then_some((dib.pixels.cast_const(),340,120));
+            let (patches,complete)=unsafe{paint(dib.dc,gate,backing,||{
+                let group=group_in_with_home_mode(dib.dc,padded,whole,home);
+                if group.visible{
+                    rounded(dib.dc,face,12,0x0050_405a);
+                    label(dib.dc,"Начать таймер",face,12,500,0x00f2_f2f2);
+                }
+            })};
+            assert!(complete);
+            let mut pixels=dib.snapshot();for patch in patches{patch.reveal(&mut pixels,gate);}
+            pixels
+        };
+        let live=run(false,true);let replay=run(true,true);
+        assert_eq!(replay,live,"Home prepared group changed admission at alpha={alpha}");
+        let faded=run(true,false);
+        if alpha!=0&&alpha<256{assert_ne!(replay,faded,"ordinary group should retain existing fade");}
+        else{assert_eq!(replay,faded);}
+    }
+    assert!(opacities.contains(&0)&&opacities.contains(&256)&&opacities.iter().any(|&a|a>0&&a<256));
+    println!("NX318_HOME_GROUP_ALPHA {:?} cached_and_live_exact",opacities);
+}
 pub(super) fn panel_color(d: &Data) -> u32 {
     if d.look.get().theme == 4 { d.look.get().tint(0x151025) } else { 0x11121a }
 }
@@ -1211,12 +1358,6 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let page = d.page.get();
     let now=Instant::now();
     let transforming=d.frame.get().is_some_and(|g|g.morph);
-    // The only measured candidate is Aurora's moving material. Use the actual
-    // synchronous compositor offset and mask, not the nominal page geometry.
-    // No clipping for private, flat/settled, high-contrast or other routes.
-    let aurora_clip=if !draw_contour&&transforming&&page==Page::Aurora&&!hc&&!d.private_pixel_surface(){
-        super::morph_text::material_clip(dc)
-    }else{None};
     // Moving surface keeps one exact silhouette, header and optional contour. Before
     // content reveal, avoid constructing a full GDI+ material that will be discarded.
     let shell = rect(0, 0, w, h);
@@ -1263,8 +1404,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         let a=(quiet*l.ambient as f32*(1.04+0.14*t.sin())).round()as u32;
         let b=(quiet*l.ambient as f32*(0.70+0.12*(t*2.).cos())).round()as u32;
         if l.ambient!=0{
-            glass::ambient_clipped(dc,rect(2+drift.max(0),2,w*3/4+drift.min(0),h*3/5),theme(primary,8),a,aurora_clip);
-            glass::ambient_clipped(dc,rect(w*2/5, (h/3+drift2).max(3),w-2,h-3),theme(secondary,8),b,aurora_clip);
+            glass::ambient(dc,rect(2+drift.max(0),2,w*3/4+drift.min(0),h*3/5),theme(primary,8),a);
+            glass::ambient(dc,rect(w*2/5, (h/3+drift2).max(3),w-2,h-3),theme(secondary,8),b);
         }
         if !transforming && d.cursor_allowed(){
             let ((x,y,level),_)=d.cursor_glow.get().sample(now);
@@ -1365,10 +1506,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     // No clipped ink is turned into an artificially complete line. Reject a
     // wholly exterior allocated rect before making a font, not a partially
     // admitted row. Existing per-glyph/rounded-rim gates stay authoritative.
-    let txt=|s:&str,l,t,r,b,sz,bold,c|{
+    let text_bounds=|l,t,r,b|{
         let bounds=rect(l,t,r,b);
-        if r>l&&b>t&&touches(bounds)&&frame_gate.is_none_or(|g|bounds.t<g.shape.area.b&&bounds.b>g.shape.area.t){
-            label(dc,s,bounds,dp(sz),bold,c);
+        (r>l&&b>t&&touches(bounds)&&frame_gate.is_none_or(|g|bounds.t<g.shape.area.b&&bounds.b>g.shape.area.t)).then_some(bounds)
+    };
+    let txt=|s:&str,l,t,r,b,sz,bold,c|{
+        if let Some(bounds)=text_bounds(l,t,r,b){label(dc,s,bounds,dp(sz),bold,c);}
+    };
+    let public_txt=|s:&'static str,l,t,r,b,sz,bold,c|{
+        if let Some(bounds)=text_bounds(l,t,r,b){
+            if optimize_public {public_label(dc,s,bounds,dp(sz),bold,c);}
+            else{label(dc,s,bounds,dp(sz),bold,c);}
         }
     };
     let icon=|i,x,y,s,c|{
@@ -1450,8 +1598,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if !hc && look.theme != 4 {
                 let a=rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323));
                 let b=rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380));
-                if touches(a){glass::ambient_clipped(dc,a,theme(0xbd8aff,8),155,aurora_clip);}
-                if touches(b){glass::ambient_clipped(dc,b,theme(0x6aafff,8),96,aurora_clip);}
+                if touches(a){glass::ambient(dc,a,theme(0xbd8aff,8),155);}
+                if touches(b){glass::ambient(dc,b,theme(0x6aafff,8),96);}
             }
             if !hc && small {
                 let halo = size / 2 + 5;
@@ -1475,7 +1623,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let fallback=rect(center-36,y-36,center+36,y+36);
             let fresh=||if small{glass::avatar(dc,left,art_top,art_w)}else{glass::portrait(dc,left,art_top,art_w,art_h)};
             let rendered=if hc{false}else if !touches(art)&&!touches(fallback){true}else if optimize_public{
-                glass::moving_aurora(d,dc,!small,art,aurora_clip) || fresh()
+                glass::moving_aurora(d,dc,!small,art) || fresh()
             }else{fresh()};
             if !rendered {
                 if touches(fallback){box_(fallback, 36, panel, ink);}
@@ -1603,7 +1751,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }
         Page::Widgets => {
             let small = scene::narrow(target_w);
-            txt("Виджеты рабочего стола", 20, 106, w - 18, 128, 14, 600, ink);
+            public_txt("Виджеты рабочего стола", 20, 106, w - 18, 128, 14, 600, ink);
             let clock = format!("{:02}:{:02}", time[4], time[5]);
             let date = format!("{:02}.{:02}", time[3], time[1]);
             // Catalog labels are available feature types, not active desktop widgets.
@@ -1611,10 +1759,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             // note/photo/task data or sample system metrics on this page.
             let rows=if flow.is_some(){scene::widget_cards_layout(w,small)}else{scene::widget_cards(w)};
             if !small{
-                txt("Каталог видов · схематичные миниатюры",20,132,w-18,154,12,400,low);
+                public_txt("Каталог видов · схематичные миниатюры",20,132,w-18,154,12,400,low);
                 for (i,title) in ["Время и планы","Компьютер","Другие виды"].into_iter().enumerate(){
                     let r=rows[i*4];
-                    txt(title,r.l+4,178,r.r-4,204,14,600,ink);
+                    public_txt(title,r.l+4,178,r.r-4,204,14,600,ink);
                     let divider=rect(r.l+4,207,r.r-4,208);
                     if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,45));}
                 }
@@ -1718,7 +1866,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 500,
                 low,
             );
-            txt(
+            public_txt(
                 scene::widget_footer_caption(small),
                 left,
                 534,
@@ -1746,7 +1894,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let ram=memory_value.map(|(used,total)|format!("{} / {} ГБ",gib(used),gib(total))).unwrap_or_else(||"—".into());
             let used=memory_value.and_then(|(used,total)|(total>0&&used<=total).then(||(used as u128*10_000/total as u128)as u32));
             if !scene::narrow(target_w){
-                txt("Ресурсы компьютера",30,105,w/2,121,12,600,ink);
+                public_txt("Ресурсы компьютера",30,105,w/2,121,12,600,ink);
                 let source=match (is_live,cpu_value.is_some(),used.is_some()){
                     (true,true,true)=>"Свежие замеры",
                     (true,false,false)=>"Нет свежих замеров",
@@ -1754,7 +1902,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     (false,false,false)=>"Нет измерений",
                     (false,_,_)=>"Разовый снимок",
                 };
-                label_right(dc,source,rect(w/2,104,w-30,121),dp(11),500,low);
+                if optimize_public{
+                    draw_label(dc,LabelText::Public(source),rect(w/2,104,w-30,121),dp(11),500,low,2);
+                }else{label_right(dc,source,rect(w/2,104,w-30,121),dp(11),500,low);}
                 let surface=rect(16,122,w-16,278);
                 if hc{wash(surface,17,card,panel);}
                 page_entry_accent(surface,theme(0x25b5d6,8),cpu_value.is_some()||used.is_some());
@@ -1764,7 +1914,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     ("CPU",cpu,cpu_value,0x25b5d6),("RAM",ram,used,0x9d87ff)
                 ]){
                     let metric=metric_ink(color);
-                    txt(name,r.l,132,r.r,152,13,500,low);
+                    public_txt(name,r.l,132,r.r,152,13,500,low);
                     txt(&value,r.l,155,r.r,185,25,650,if fraction.is_some(){ink}else{low});
                     if fraction.is_some_and(|v|v<=10_000){
                         let l=r.l;let right=r.r;
@@ -1785,12 +1935,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                                 let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
                             }
                             txt(&format!("Замеров: {}",points.len()),l,220,right,238,11,400,low);
-                        }else{txt(if is_live{"Текущий замер · без истории"}else{"Разовое измерение"},l,197,right,228,12,400,low);}
-                    }else{txt(if is_live{"Нет свежего замера"}else{"Нет измерения"},r.l,195,r.r,231,12,400,low);}
+                        }else{public_txt(if is_live{"Текущий замер · без истории"}else{"Разовое измерение"},l,197,right,228,12,400,low);}
+                    }else{public_txt(if is_live{"Нет свежего замера"}else{"Нет измерения"},r.l,195,r.r,231,12,400,low);}
                 }
                 let divider=rect(30,239,w-30,240);
                 if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,45));}
-                txt("GPU и VRAM · Нет измерений",30,244,w-30,270,12,400,low);
+                public_txt("GPU и VRAM · Нет измерений",30,244,w-30,270,12,400,low);
             }else{
                 let cards=scene::pc_cards(w);
                 for (r,(title,value,fraction,color)) in cards.into_iter().zip([
@@ -1803,7 +1953,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let top=if measured{blend(card,metric,18)}else{panel};
                     wash(bounds,15,top,card);
                     if measured{primary_crown(rect(r.l,r.t,r.r,r.b),15,metric);}
-                    txt(title,r.l+14,r.t+9,r.r-10,r.t+29,13,500,low);
+                    public_txt(title,r.l+14,r.t+9,r.r-10,r.t+29,13,500,low);
                     txt(&value,r.l+14,r.t+30,r.r-9,r.t+56,14,650,if measured{ink}else{low});
                     if let Some(bp)=fraction.filter(|v|*v<=10_000){
                         let l=r.l+14;let right=r.r-14;let y=r.b-18;
@@ -1813,7 +1963,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             if !hc&&look.theme!=4{glass::ambient(dc,rect(l,y-6,pos.min(right),y+13),metric,92);}
                             rounded(dc,rect(l,y,pos,y+6),dp(6),metric);
                         }
-                    }else{txt("Нет измерения",r.l+14,r.b-26,r.r-9,r.b-8,11,400,low);}
+                    }else{public_txt("Нет измерения",r.l+14,r.b-26,r.r-9,r.b-8,11,400,low);}
                 }
             }
             let narrow = scene::narrow(target_w);
@@ -1823,7 +1973,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let quiet = |value: &str| if value == "—" { low } else { ink };
             let divider=rect(30,sy+1,w-30,sy+3);
             if touches(divider){rounded(dc,divider,dp(2),rail);}
-            txt("Система",30,sy+8,w-28,sy+if narrow{32}else{28},15,600,ink);
+            public_txt("Система",30,sy+8,w-28,sy+if narrow{32}else{28},15,600,ink);
             let logical = n.logical.map_or_else(|| "—".to_owned(), |v| v.to_string());
             let uptime = n.uptime_ms.map_or_else(
                 || "—".to_owned(),
@@ -1834,7 +1984,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 (mid + 16, w - 28, "Время работы", &uptime),
             ] {
                 let (label_top,label_bottom,value_top,value_bottom)=if narrow{(37,56,57,83)}else{(33,51,52,75)};
-                txt(name,l,sy+label_top,r,sy+label_bottom,13,400,low);
+                public_txt(name,l,sy+label_top,r,sy+label_bottom,13,400,low);
                 txt(value,l,sy+value_top,r,sy+value_bottom,18,600,quiet(value));
             }
             let power = reading.map_or("Нет снимка", |r| r.power.summary.as_str());
@@ -1845,7 +1995,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let divider=rect(l+14,gy+1,r-12,gy+3);
                 if touches(divider){rounded(dc,divider,dp(2),rail);}
                 let (top, step) = if narrow { (4, 22) } else { (8, 24) };
-                txt(name, l + 14, gy + top, r - 12, gy + top + 22, 15, 600, ink);
+                public_txt(name, l + 14, gy + top, r - 12, gy + top + 22, 15, 600, ink);
                 txt(
                     value,
                     l + 14,
@@ -2519,7 +2669,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         // An entire 72-DIP timer row need not fit before its leading word.
         // Partial rows are passive children, with normal ink and icon gates,
         // never a fabricated label or an early target.
-        let group=(!partial_tool).then(||super::morph_text::group_in(dc,bounds,whole));
+        // A Home projection has already presented these passive wells. After
+        // the full-page handoff match the ordinary group admission in cached
+        // repaint too, without dimming the selected tab or footer a second time.
+        // The flag is scoped to precisely the nav and bottom descriptor row.
+        let home_control=page==Page::Home && (tab || matches!(b.target,
+            Target::Focus|Target::Presets|Target::Tab(Page::Timer|Page::Power)|Target::Aurora));
+        let group=(!partial_tool).then(||super::morph_text::group_in_with_home_mode(dc,bounds,whole,home_control));
         if group.as_ref().is_some_and(|group|!group.visible){continue;}
         let hot = flow.is_none() && d.hot.get() == Some(b.target);
         let quick = scene::is_home_tile(page, b.target);
@@ -3500,7 +3656,7 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
     let actions=footer.and_then(|f|{
         let y=(f.b+dp(7)).max(a.t+dp(d.fit_y(500)));
         let end=a.t+dp(d.fit_y(538));
-        let r=scene::rect(route_left,y,route_right,end.min(a.b-dp(10)));
+        let r=scene::rect(route_left,y,route_right,end.min(a.b-dp(12)));
         (right-left>=dp(340)&&r.b-r.t>=dp(20)&&gate.opacity(r)>0).then_some(r)
     });
     Some(HomeProjection{title,nav,weather,summary,metrics,media,routes,footer,actions})
@@ -4145,8 +4301,10 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let style=PassiveStyle::new(d.look.get(),dpi,hc);
         if large{
             let accent=art.as_ref().map_or_else(||if hc{style.ink}else{rgb(d.look.get().tint(0x9c7fdc))},|a|rgb(a.tint));
-            let shell=scene::rect(r.l-dp(1),r.t-dp(1),r.r+dp(1),r.b+dp(1));
-            if shell_gate(d,g).opacity(shell)>0{
+            let gate=shell_gate(d,g);
+            let margin=(r.l-gate.shape.area.l-dp(8)).clamp(0,dp(1));
+            let shell=scene::rect(r.l-margin,r.t-margin,r.r+margin,r.b+margin);
+            if gate.opacity(shell)>0{
                 paint_wash(dc,dpi,shell,18,blend(style.tile,accent,if art.is_some(){26}else{24}),style.panel,style.ink,hc);
                 if solo && art.is_none() && !hc && !style.pure {
                     glass::ambient(dc,scene::rect(shell.l+dp(8),shell.t+dp(10),shell.r-dp(8),shell.b-dp(8)),style.accent,42);

@@ -54,8 +54,7 @@ function Invoke-OwnedPerfBinary([IO.FileInfo]$exe,[string]$source,[string]$profi
   $info.RedirectStandardOutput = $true
   $info.RedirectStandardError = $true
   $soak = ($slot -ceq 'soak' -and $variant -ceq 'cand')
-  $aurora = ($slot -cmatch '^aurora-(ab1|ba1|ba2|ab2)$' -and $variant -cmatch '^(g|clip)$')
-  $entry = if($soak){'tray::island::perf_qa::scope316::hosted_owned_soak'}elseif($aurora){'tray::island::perf_qa::aurora318::hosted_aurora_experiment'}else{'tray::island::perf_qa::hosted_owned_performance'}
+  $entry = if($soak){'tray::island::perf_qa::scope316::hosted_owned_soak'}else{'tray::island::perf_qa::hosted_owned_performance'}
   foreach ($arg in $entry,'--exact','--ignored','--test-threads=1','--nocapture') {
     $info.ArgumentList.Add($arg)
   }
@@ -76,7 +75,7 @@ function Invoke-OwnedPerfBinary([IO.FileInfo]$exe,[string]$source,[string]$profi
     if (!$proc.Start()) { throw 'Exact test process could not start' }
     $stdout = $proc.StandardOutput.ReadToEndAsync()
     $stderr = $proc.StandardError.ReadToEndAsync()
-    $deadline = if($soak){940000}elseif($aurora){90000}else{210000}
+    $deadline = if($soak){940000}else{210000}
     $timedOut = !$proc.WaitForExit($deadline)
     if ($timedOut) {
       $proc.Kill($true) # disposable own test subtree only; no other process

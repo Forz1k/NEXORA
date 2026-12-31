@@ -11,15 +11,6 @@ pub(super) struct Gate {
     pub ramp: i32,
 }
 impl Gate {
-    /// Bounds of all source pixels which can survive the actual material shift
-    /// and rounded mask in layer.rs. Two native pixels of padding keep raster
-    /// antialiasing and interpolation away from any retained pixel.
-    fn material_clip(self)->Option<Rect>{
-        let a=self.shape.area;
-        if self.offset<0||a.l>=a.r||a.t>=a.b{return None;}
-        Some(Rect{l:a.l.checked_sub(self.offset)?.checked_sub(2)?,
-            t:a.t.checked_sub(2)?,r:a.r.checked_sub(self.offset)?.checked_add(2)?,b:a.b.checked_add(2)?})
-    }
     /// Conservative pixel-space culling for a public route's specified paint
     /// bounds. Two extra pixels preserve antialias/rounding at the actual rim;
     /// a partly visible or ambiguous bound must still paint normally.
@@ -48,10 +39,14 @@ impl Gate {
         (256.*t*t*(3.-2.*t)).round() as u32
     }
 }
-pub(super) struct Patch { bounds:Rect, changes:Vec<(u32,u32,u32)> }
+pub(super) struct Patch { bounds:Rect, changes:Vec<(u32,u32,u32)>, admitted_home_control:bool }
 impl Patch {
     pub(super) fn reveal(&self, pixels:&mut [u32], gate:Gate) {
-        let alpha=gate.opacity(self.bounds);
+        let opacity=gate.opacity(self.bounds);
+        // A prepared public Home control uses precisely the ordinary live
+        // group contract: all pixels only after the complete padded box fits.
+        // Never re-fade an already revealed well at the final handoff.
+        let alpha=if self.admitted_home_control && opacity>0{256}else{opacity};
         if alpha==256 {return;}
         for &(idx,before,after) in &self.changes {
             if let Some(p)=pixels.get_mut(idx as usize) && *p==after {
@@ -77,27 +72,16 @@ pub(super) unsafe fn paint(dc:Raw,gate:Gate, backing:Option<(*const u32,i32,i32)
     let state=STATE.take().unwrap();
     (state.patches,state.complete)
 }
-#[cfg(all(test,feature="gsmtc-media"))]
-thread_local! { static TEST_DISABLE_MATERIAL_CLIP:std::cell::Cell<bool>=const{std::cell::Cell::new(false)}; }
-#[cfg(all(test,feature="gsmtc-media"))]
-pub(super) fn without_material_clip<T>(draw:impl FnOnce()->T)->T{
-    struct Restore(bool);
-    impl Drop for Restore{fn drop(&mut self){TEST_DISABLE_MATERIAL_CLIP.set(self.0);}}
-    let _restore=Restore(TEST_DISABLE_MATERIAL_CLIP.replace(true));
-    draw()
-}
-/// Only the synchronous, non-recording material paint on its own DC can
-/// supply this clip. Prepared/replayed content, settled and flat paints use
-/// their original rasterization path. This is geometry, not a pixel cache.
-pub(super) fn material_clip(dc:Raw)->Option<Rect>{
-    #[cfg(all(test,feature="gsmtc-media"))]
-    if TEST_DISABLE_MATERIAL_CLIP.get(){return None;}
-    STATE.with_borrow(|slot| {
-        let s=slot.as_ref().filter(|s|s.dc==dc&&s.backing.is_none())?;
-        s.gate.material_clip()
-    })
-}
 pub(super) fn active(dc:Raw)->bool {STATE.with_borrow(|s|s.as_ref().is_some_and(|s|s.dc==dc && !s.group))}
+/// A full, allocated text box admits every contained measured ink rectangle:
+/// the rounded rectangle's signed distance is maximal at one of its corners,
+/// and the reveal ramp is monotone. Alignment only moves a run within its box.
+/// Never skip a recording/snapshot or a group reveal; those own their pixels
+/// even at full opacity. No text, width, font or raster is retained here.
+pub(super) fn whole_label_admitted(dc:Raw,r:Rect)->bool {
+    STATE.with_borrow(|s|s.as_ref().is_some_and(|s|
+        s.dc==dc && !s.group && s.backing.is_none() && s.gate.opacity(r)==256))
+}
 /// Treat the face, glow, icon and caption of an action as one reveal unit.
 /// The guards live only for the synchronous paint call (including early continue).
 pub(super) struct Group { dc:Raw, owned:bool, before:Option<Before>, pub visible:bool }
@@ -115,18 +99,25 @@ pub(super) fn group(dc:Raw,r:Rect)->Group {
 // The capture area belongs to this member. Visibility belongs to its full
 // semantic row. Do not make six copies of the entire nav bar for six buttons.
 pub(super) fn group_in(dc:Raw,r:Rect,whole:Rect)->Group {
+    group_in_with_home_mode(dc,r,whole,false)
+}
+// Only an already-complete public Home nav/bottom control can request this
+// replay mode. If its padded capture is not inside the same whole reveal
+// box, retain the original fading policy. No other group or text is changed.
+pub(super) fn group_in_with_home_mode(dc:Raw,r:Rect,whole:Rect,home_control:bool)->Group {
     let owned=active(dc);
-    let (alpha,old)=if owned{before_in(dc,r,whole)}else{(256,None)};
+    let fits=whole.l<=r.l&&whole.t<=r.t&&whole.r>=r.r&&whole.b>=r.b;
+    let (alpha,old)=if owned{before_in(dc,r,whole,home_control&&fits)}else{(256,None)};
     if owned{STATE.with_borrow_mut(|s|s.as_mut().unwrap().group=true);}
     Group{dc,owned,before:old,visible:alpha>0}
 }
-pub(super) struct Before {bounds:Rect, captured:Rect,pixels:Vec<u32>}
+pub(super) struct Before {bounds:Rect, captured:Rect,pixels:Vec<u32>,admitted_home_control:bool}
 #[link(name="gdi32")]
 unsafe extern "system" {fn GdiFlush()->i32;}
 pub(super) fn before(dc:Raw,bounds:Rect)->(u32,Option<Before>){
-    before_in(dc,bounds,bounds)
+    before_in(dc,bounds,bounds,false)
 }
-fn before_in(dc:Raw,area:Rect,bounds:Rect)->(u32,Option<Before>){
+fn before_in(dc:Raw,area:Rect,bounds:Rect,admitted_home_control:bool)->(u32,Option<Before>){
     STATE.with_borrow_mut(|s|{
         let Some(s)=s.as_mut().filter(|s|s.dc==dc) else{return (256,None)};
         let Some(b)=&s.backing else{return (s.gate.opacity(bounds),None)};
@@ -143,7 +134,7 @@ fn before_in(dc:Raw,area:Rect,bounds:Rect)->(u32,Option<Before>){
             pixels.extend_from_slice(unsafe{std::slice::from_raw_parts(b.ptr.add(at),(r.r-r.l)as usize)});
         }
         s.count+=n;
-        (256,Some(Before{bounds,captured:r,pixels}))
+        (256,Some(Before{bounds,captured:r,pixels,admitted_home_control}))
     })
 }
 pub(super) fn after(dc:Raw,before:Before){
@@ -158,49 +149,33 @@ pub(super) fn after(dc:Raw,before:Before){
             let next=unsafe{*b.ptr.add(at)};
             if prev!=next {changes.push((at as u32,prev,next));}
         }}
-        if !changes.is_empty(){s.patches.push(Patch{bounds:before.bounds,changes});}
+        if !changes.is_empty(){s.patches.push(Patch{bounds:before.bounds,changes,admitted_home_control:before.admitted_home_control});}
     });
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature="gsmtc-media")]
-    #[test] fn hosted_material_clip_bypass_is_scoped_and_restores(){
+    #[test] fn whole_box_reveal_is_monotone_for_measured_subrectangles(){
         let rect=super::super::scene::rect;
-        let gate=Gate{shape:Shape{area:rect(4,0,45,33),radius:12.},offset:5,ramp:12};
-        let dc=std::ptr::null_mut(); // Pure geometry scope; no DC operations here.
-        unsafe{paint(dc,gate,None,||{
-            assert!(material_clip(dc).is_some());
-            without_material_clip(||{
-                assert!(material_clip(dc).is_none());
-                without_material_clip(||assert!(material_clip(dc).is_none()));
-                assert!(material_clip(dc).is_none());
-            });
-            assert!(material_clip(dc).is_some());
-        });}
-        assert!(material_clip(dc).is_none());
-    }
-    #[test] fn material_clip_contains_every_retained_source_pixel(){
-        let rect=super::super::scene::rect;
-        for dpi in [96,120,144,168,192]{
-            let dp=|x:i32|(x*dpi+48)/96;
-            for (l,r,b,offset) in [(0,120,64,0),(42,240,116,18),(55,320,286,90),(0,640,410,0),(93,640,440,280)]{
-                let gate=Gate{shape:Shape{area:rect(dp(l),0,dp(r),dp(b)),radius:dp(22)as f32},offset:dp(offset),ramp:dp(12)};
-                let clip=gate.material_clip().unwrap();
-                for y in gate.shape.area.t..gate.shape.area.b{
-                    for x in gate.shape.area.l..gate.shape.area.r{
-                        if gate.shape.cover(x,y)>0{
-                            let src=x-gate.offset;
-                            assert!(src>=clip.l+2&&src<clip.r-2&&y>=clip.t+2&&y<clip.b-2);
-                        }
+        let mut count=0;let mut admitted=0;
+        for offset in [-43,0,37]{for radius in [0.,12.,31.,62.]{for ramp in [1,6,12,24]{
+            let gate=Gate{shape:Shape{area:rect(14,3,226,149),radius},offset,ramp};
+            for l in (-30..240).step_by(13){for t in (-10..150).step_by(9){
+                for (width,height) in [(1,1),(24,17),(80,38),(183,56)]{
+                    let whole=rect(l,t,l+width,t+height);let alpha=gate.opacity(whole);
+                    for (left,top,right,bottom) in [(0,0,width,height),(0,0,1,1),
+                        (width-1,height-1,width,height),(0,height/2,width,height),
+                        (width/3,height/3,width-width/3,height-height/3)] {
+                        let sub=rect(l+left,t+top,l+right,t+bottom);
+                        let actual=gate.opacity(sub);
+                        assert!(actual>=alpha,"rounded gate not monotone; offset={offset} radius={radius} ramp={ramp}");
+                        if alpha==256{assert_eq!(actual,256);admitted+=1;}
+                        count+=1;
                     }
                 }
-            }
-        }
-        let invalid=Gate{shape:Shape{area:rect(0,0,20,20),radius:0.},offset:-1,ramp:12};
-        assert!(invalid.material_clip().is_none());
-        let invalid=Gate{shape:Shape{area:rect(i32::MIN,0,20,20),radius:0.},offset:1,ramp:12};
-        assert!(invalid.material_clip().is_none());
+            }}
+        }}}
+        assert!(admitted>0);println!("NX_PUBLIC_STATIC_GATE nested={count} admitted={admitted}");
     }
     #[test] fn coarse_public_cull_never_skips_an_admitted_ink_rect(){
         let rect=super::super::scene::rect;
@@ -266,7 +241,7 @@ mod tests {
     #[test] fn reveal_does_not_overwrite_later_paint_or_another_rows_pixels(){
         let rect=super::super::scene::rect;
         let gate=Gate{shape:Shape{area:rect(0,0,10,10),radius:0.},offset:0,ramp:6};
-        let patch=Patch{bounds:rect(-4,2,8,6),changes:vec![(0,0x112233,0xffffff),(1,0x111111,0xffffff),(10,0,0xffffff)]};
+        let patch=Patch{bounds:rect(-4,2,8,6),admitted_home_control:false,changes:vec![(0,0x112233,0xffffff),(1,0x111111,0xffffff),(10,0,0xffffff)]};
         let mut pixels=[0xffffff,0x888888,0x123456];
         patch.reveal(&mut pixels,gate);assert_eq!(pixels,[0x112233,0x888888,0x123456]);
     }
