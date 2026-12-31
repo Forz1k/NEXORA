@@ -734,6 +734,7 @@ fn music_info_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
         !rects_near(translated(bounds,gate.offset),art,d.dip(6)))
 }
 struct PcMeters{
+    is_live:bool,
     cpu:Option<u32>, // hundredths of one percent, same as PcNumbers
     memory:Option<(u64,u64)>,
 }
@@ -744,13 +745,14 @@ fn pc_meters(d:&Data,n:crate::island_model::PcNumbers)->PcMeters{
     let live=if d.reference_clock.get().is_some(){None}else{Some(d.home_load())};
     #[cfg(not(test))]
     let live=Some(d.home_load());
+    let is_live=live.is_some();
     let cpu=match live{Some(sample)=>sample.cpu.map(|v|v*10),None=>n.cpu}.filter(|v|*v<=10_000);
     let memory=match live{
         Some(sample)=>sample.memory,
         None=>n.memory.and_then(|m|m.physical_total_bytes.checked_sub(m.physical_available_bytes)
             .map(|used|(used,m.physical_total_bytes)))
     }.filter(|(used,total)|*total!=0&&used<=total);
-    PcMeters{cpu,memory}
+    PcMeters{is_live,cpu,memory}
 }
 fn meter_summary(cpu:Option<String>,memory:Option<(u64,u64)>)->String{
     let ram=memory.and_then(|(used,total)|(total>0&&used<=total)
@@ -1413,7 +1415,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 None
             };
             let n = reading.map(|r| r.numbers).unwrap_or_default();
-            let PcMeters{cpu:cpu_value,memory:memory_value}=pc_meters(d,n);
+            let PcMeters{is_live,cpu:cpu_value,memory:memory_value}=pc_meters(d,n);
             let cpu = cpu_value
                 .map(|v| format!("{:.1}%", v as f64 / 100.).replace('.', ","))
                 .unwrap_or_else(|| "—".into());
@@ -1510,7 +1512,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     low,
                 );
             }
-            let status = if live.is_some(){
+            let status = if is_live{
                 if narrow{"CPU/RAM в реальном времени"}else{"CPU/RAM обновляются · остальное: снимок по запросу"}
             }else{match &*view {
                 super::pc::View::Idle => "Снимок по запросу",
