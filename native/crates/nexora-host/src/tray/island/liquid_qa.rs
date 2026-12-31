@@ -161,7 +161,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -309,9 +309,10 @@ fn local_motion(){
 fn living_glass_matrix(){
     for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
-        ("GITHUB_REF","refs/heads/design/island-3-1-2-living-glass"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");

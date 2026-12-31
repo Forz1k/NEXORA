@@ -49,6 +49,7 @@ fn render_ref() -> &'static str {
         Ok(TOAST) => TOAST,
         Ok("refs/heads/design/island-3-liquid-motion-v3-0") => "refs/heads/design/island-3-liquid-motion-v3-0",
         Ok("refs/heads/design/island-3-1-2-living-glass") => "refs/heads/design/island-3-1-2-living-glass",
+        Ok("refs/heads/design/island-3-1-3-art-qa") => "refs/heads/design/island-3-1-3-art-qa",
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -1242,7 +1243,7 @@ fn native_system_status_owned_home(){
 #[test]
 #[ignore="owned Island V3 synthetic visual QA only"]
 fn native_liquid_motion_v3_owned_visual_frames(){
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-liquid-motion-v3-0" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-liquid-motion-v3-0" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa")));
     for (name,value) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("RUNNER_ENVIRONMENT","github-hosted"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(name).as_deref(),Ok(value));
