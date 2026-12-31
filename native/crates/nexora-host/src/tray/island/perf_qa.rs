@@ -163,6 +163,23 @@ pub(super) fn presented(w: Raw, progress: Option<f32>, cached: bool) -> bool {
     })
 }
 
+/// Serialize after timing and teardown. A fixed six-decimal rounding loses
+/// real moving presents infinitesimally close to either endpoint, making
+/// the raw trace's classification differ from the actual f32 counter.
+fn trace_progress_text(progress:Option<f32>)->String{
+    progress.map_or_else(String::new,|p|p.to_string())
+}
+#[test]
+fn v318_trace_progress_preserves_actual_moving_classification(){
+    assert!(trace_progress_text(None).is_empty());
+    for p in [0.,f32::from_bits(1),0.000_000_01,0.000_000_4,0.5,
+        0.999_999_6,f32::from_bits(1f32.to_bits()-1),1.]{
+        let text=trace_progress_text(Some(p));
+        assert_eq!(text.parse::<f32>().unwrap().to_bits(),p.to_bits());
+        let published=text.parse::<f64>().unwrap();
+        assert_eq!(0.<published&&published<1.,0.<p&&p<1.);
+    }
+}
 fn moving_presents() -> usize {
     TRACE.with_borrow(|slot| slot.as_ref().unwrap().moving)
 }
@@ -622,7 +639,7 @@ fn hosted_owned_performance() {
     let mut file = writer("presents.csv");
     writeln!(file, "phase,at_us,progress,cache").unwrap();
     for f in &trace.frames {
-        let progress = f.progress.map_or_else(String::new, |p| format!("{p:.6}"));
+        let progress = trace_progress_text(f.progress);
         writeln!(
             file,
             "{},{},{},{}",
