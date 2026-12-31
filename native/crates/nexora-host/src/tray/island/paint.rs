@@ -2579,12 +2579,10 @@ fn travelling_timer_caption(d:&Data,g:super::liquid::FrameGeometry,clock:Rect)->
     let privacy=moving_privacy_marker(d,g).map(|(r,_)|r);
     let chevron=scene::rect(dp(g.panel.r-29),dp(14),dp(g.panel.r-13),dp(27));
     let band=dp(60);
-    for r in [scene::rect(clock.r+dp(6),mid-dp(10),clock.r+dp(6)+band,mid+dp(10)),
-        scene::rect(clock.l-dp(6)-band,mid-dp(10),clock.l-dp(6),mid+dp(10))] {
-        if gate.opacity(r)>0 && privacy.is_none_or(|p|!rects_near(r,p,dp(8)))
-            && (g.progress<=0.72 || !rects_near(r,chevron,dp(6))){return Some(r);}
-    }
-    None
+    [scene::rect(clock.r+dp(6),mid-dp(10),clock.r+dp(6)+band,mid+dp(10)),
+        scene::rect(clock.l-dp(6)-band,mid-dp(10),clock.l-dp(6),mid+dp(10))]
+        .into_iter().find(|&r| gate.opacity(r)>0 && privacy.is_none_or(|p|!rects_near(r,p,dp(8)))
+            && (g.progress<=0.72 || !rects_near(r,chevron,dp(6))))
 }
 fn moving_home_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
     if !home_preview(d,g){return;}
