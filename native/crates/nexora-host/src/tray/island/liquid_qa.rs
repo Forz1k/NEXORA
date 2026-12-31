@@ -771,6 +771,7 @@ fn motion_composition_grid(){
                 let actual_os=unsafe{GetDpiForWindow(w)};
                 risk.push(format!("{name},{id},{},{},{},{actual_os},{}",g.progress,d.qa_width.get().unwrap_or(0),d.look.get().scale,d.dpi()));
             };
+            record(&mut risk,"natural-end-compact");
             let at=|p:f32|{
                 d.pinned.set(true);d.curve.set(Transition{start:Instant::now(),from:0.,velocity:0.,to:1.});
                 d.qa_morph_progress.set(Some(p));render();
@@ -801,19 +802,85 @@ fn motion_composition_grid(){
                 }
                 "tools"|"widgets"|"aurora"|"home"=>{
                     let old=d.look.get();
+                    // Preserve the exact old A/B sequence as a distinct regression.
+                    // It intentionally retargets the geometry during a fixed-phase
+                    // morph, exposing the former stale-panel/offset artifact.
+                    let observed_rebase=||{
+                        let g=d.frame.get().unwrap();
+                        let expected=liquid::FrameGeometry::new(g.row,g.source,g.target,g.progress,g.morph);
+                        assert_eq!(g.panel,expected.panel,"target width/scale changed but panel kept stale basis");
+                    };
                     for (width,scale,p,label) in [(340,100,0.75,"narrow-340-early"),(408,125,0.90,"narrow-408-scaled"),
                         (640,100,0.98,"regular-640-late")]{
-                        d.qa_width.set(Some(width));
-                        // Render-math fixture only: never write a user preference or change OS DPI.
-                        d.look.set(look::Look{scale,..old});at(p);record(&mut risk,label);
+                        let prev=d.frame.get().unwrap();
+                        d.qa_width.set(Some(width));d.look.set(look::Look{scale,..old});at(p);
+                        let now=d.frame.get().unwrap();
+                        if prev.morph && (prev.target.r-prev.target.l,prev.target.b-prev.target.t)!=(now.target.r-now.target.l,now.target.b-now.target.t){observed_rebase();}
+                        record(&mut risk,&format!("sequential-{label}"));
                     }
                     if name=="home"{
                         for scale in [100,125,150,175,200]{
+                            let prev=d.frame.get().unwrap();
                             d.qa_width.set(Some(340));d.look.set(look::Look{scale,..old});at(0.98);
-                            record(&mut risk,&format!("controlled-render-scale-{scale}"));
+                            let now=d.frame.get().unwrap();
+                            if prev.morph && (prev.target.r-prev.target.l,prev.target.b-prev.target.t)!=(now.target.r-now.target.l,now.target.b-now.target.t){observed_rebase();}
+                            record(&mut risk,&format!("sequential-render-scale-{scale}"));
                         }
                     }
-                    d.look.set(old);d.qa_width.set(None);
+                    // Isolated controls: finish the preceding curve and clear the moving
+                    // preparation via the normal compact path before changing geometry.
+                    // This is NOT a substitute for the live resize test below.
+                    let fresh=|width:u32,scale:u32|{
+                        d.qa_morph_progress.set(None);d.no_motion.set(true);d.dismiss_expansion();
+                        d.qa_width.set(Some(width as i32));d.look.set(look::Look{scale,..old});
+                        d.paint_layout(true);render();assert!(d.frame.get().unwrap().compact());
+                        d.no_motion.set(false);
+                    };
+                    for (width,scale,p,label) in [(340,100,0.75,"narrow-340-early"),(408,125,0.90,"narrow-408-scaled"),
+                        (640,100,0.98,"regular-640-late")]{
+                        fresh(width,scale);at(p);record(&mut risk,label);
+                    }
+                    if name=="home"{
+                        for scale in [100,125,150,175,200]{
+                            // Controlled render DPI only: never write a user preference or
+                            // change OS DPI. Each case starts from the same compact route.
+                            fresh(340,scale);at(0.98);
+                            record(&mut risk,&format!("controlled-render-scale-{scale}"));
+                        }
+                        // Genuine monotonic in-flight reflow. The QA width is a bounded
+                        // constraint, not an OS display mode change. Do not clear the old
+                        // frame or use qa_morph_progress across this resize; use the actual
+                        // existing paint_layout(true) path while the transition is active.
+                        fresh(640,100);assert!(d.qa_morph_progress.get().is_none());
+                        d.pinned.set(true);d.target();timed(72,16);
+                        let before=d.frame.get().unwrap();
+                        assert!(before.morph&&before.progress>0.&&before.progress<1.);
+                        record(&mut risk,"resize-live-before-640");
+                        let current=d.frame.get().unwrap();
+                        assert!(current.morph,"resize must be issued in flight");
+                        d.qa_width.set(Some(340));d.paint_layout(true);observed_rebase();
+                        record(&mut risk,"resize-live-after-340");
+                        timed(480,23);let settled=d.frame.get().unwrap();
+                        assert_eq!(settled.progress,1.);assert!(!settled.morph);
+                        assert_eq!(settled.panel.r-settled.panel.l,340);
+                        record(&mut risk,"resize-live-settled-340");
+                        d.dismiss_expansion();timed(460,22);
+                        assert!(d.frame.get().unwrap().compact());
+                        record(&mut risk,"resize-live-compact-340");
+                        // Converse width constraint change while closing, again preserving
+                        // the real monotonic curve and the preceding rendered frame.
+                        d.pinned.set(true);d.target();timed(480,23);
+                        assert_eq!(d.frame.get().unwrap().progress,1.);
+                        d.dismiss_expansion();timed(72,16);
+                        let before=d.frame.get().unwrap();assert!(before.morph&&before.progress>0.&&before.progress<1.);
+                        record(&mut risk,"resize-close-before-340");
+                        assert!(d.frame.get().unwrap().morph,"close resize must be in flight");
+                        d.qa_width.set(Some(640));d.paint_layout(true);observed_rebase();
+                        record(&mut risk,"resize-close-after-640");
+                        timed(460,22);assert!(d.frame.get().unwrap().compact());
+                        record(&mut risk,"resize-close-compact-640");
+                    }
+                    fresh(640,100);d.look.set(old);d.qa_width.set(None);
                 }
                 _=>{}
             }

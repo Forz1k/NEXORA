@@ -412,6 +412,7 @@ struct Data {
     singleton: RefCell<Option<Instance>>,
     pinned: Cell<bool>,
     frame:Cell<Option<liquid::FrameGeometry>>,
+    frame_dpi:Cell<u32>,
     prepared:RefCell<Option<layer::Prepared>>,
     magnet:Cell<liquid::Magnet>,
     press_arm:Cell<PressArm>,
@@ -1650,6 +1651,8 @@ impl Data {
             return;
         };
         let area = info.work;
+        let dpi=self.dpi();
+        let dpi_changed=self.frame_dpi.replace(dpi)!=dpi;
         let (ew, nominal) = self.page.get().size();
         #[cfg(any(test,nexora_clipboard_hosted_qa))]
         let ew = self.qa_width.get().map_or(ew, |limit| limit.clamp(340,850));
@@ -1662,7 +1665,7 @@ impl Data {
         #[cfg(all(test, feature="gsmtc-media"))]
         let moving=self.qa_morph_progress.get().map_or(moving,|p|
             p>0.&&p<1.&&!self.flat.get()&&!self.region_failed.get());
-        if !moving || force {self.prepared.borrow_mut().take();}
+        if !moving || force || dpi_changed {self.prepared.borrow_mut().take();}
         let allowed=self.field_allowed();
         if !allowed || moving || t>0. { self.sync_field(0); }
         if !allowed { self.magnet.set(Default::default()); }
@@ -1686,15 +1689,21 @@ impl Data {
         let goal_x=(logical-goal_w)/2;
         let target=scene::rect(goal_x,0,goal_x+goal_w,eh);
         let mut frame=liquid::FrameGeometry::new(row,self.origin.get(),target,t,moving);
-        if moving && let Some(old)=self.frame.get().filter(|f|f.morph){
+        if moving && !dpi_changed && let Some(old)=self.frame.get().filter(|f|f.morph){
+            let fresh=frame;
             frame.carry(old,self.curve.get().to==1.);
+            // A compact/source change may also narrow or re-center the native
+            // client without changing the target dimensions. Never present a
+            // carried panel beyond that client. The normal curve and gates
+            // still own the phase and the next endpoint.
+            if frame.panel.l<0 || frame.panel.r>logical {frame=fresh;}
         }
         let bottom=if frame.compact()||frame.siblings()>0.{
             frame.row.rects().map(|r|r.b).max().unwrap_or(36).max(frame.panel.b)
         }else{frame.panel.b};
         let height=self.dip(bottom).min((area.b-area.t).max(1));
         let old=self.frame.replace(Some(frame));
-        let frame_changed=old.is_none_or(|g|g.panel!=frame.panel || g.morph!=moving || g.progress!=t);
+        let frame_changed=dpi_changed || old.is_none_or(|g|g.panel!=frame.panel || g.target!=frame.target || g.morph!=moving || g.progress!=t);
         let pad = self.dip(12);
         let compact=self.dip(cw).min((area.r-area.l).max(1));
         let anchor=match self.position.get(){
@@ -2255,7 +2264,7 @@ impl Island {
             mon: Cell::new(mon),
             hook: Cell::new(null_mut()),
             pinned: Cell::new(false),
-            frame:Cell::new(None),prepared:RefCell::new(None),magnet:Cell::new(Default::default()),press_arm:Cell::new(PressArm::Idle),origin:Cell::new(1),sides:Cell::new(Default::default()),dwell:Cell::new(None),
+            frame:Cell::new(None),frame_dpi:Cell::new(0),prepared:RefCell::new(None),magnet:Cell::new(Default::default()),press_arm:Cell::new(PressArm::Idle),origin:Cell::new(1),sides:Cell::new(Default::default()),dwell:Cell::new(None),
             hover: Cell::new(false),
             hover_blocked: Cell::new(false),
             auto_leave_since: Cell::new(None),

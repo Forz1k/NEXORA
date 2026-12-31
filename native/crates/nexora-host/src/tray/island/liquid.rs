@@ -112,6 +112,13 @@ impl FrameGeometry{
         Self{row,source,panel,target,progress:p,morph,basis:None}
     }
     pub fn carry(&mut self,old:Self,opening:bool){
+        // A resized destination is a different layout, not a moving source in
+        // the same layout. Re-evaluate the ordinary interpolation at the same
+        // phase. Carrying the old panel at an unchanged phase would leave its
+        // old size until another animation tick (or even the exact endpoint),
+        // while the page buffer has already adopted the new size.
+        if self.target.r-self.target.l!=old.target.r-old.target.l
+            || self.target.b-self.target.t!=old.target.b-old.target.t{return;}
         // Keep geometry only if a playing source vanishes mid-flight. The painter
         // always consults current metadata and never resurrects a previous title.
         let lost=opening && old.source==0 && self.row.media.is_none();
@@ -319,6 +326,33 @@ mod tests {
             last.carry(next,true);
             assert_eq!(last.panel,end);
         }
+    }
+
+    #[test]
+    fn destination_resize_rebases_without_retaining_a_wrong_size_panel(){
+        // The real renderer selects the maximum of the compact window and
+        // destination widths. At an unchanged late phase a 640 -> 340 resize
+        // must never preserve the old 630-DIP panel with a 340-DIP page.
+        let compact=604;
+        let cases=[(640,552,0.98),(340,552,0.98),(340,468,0.98),
+            (340,388,0.98),(340,348,0.98),(408,552,0.9),(640,552,0.98)];
+        for source in 0..3{for opening in [true,false]{
+            let mut previous:Option<FrameGeometry>=None;
+            for (width,height,progress) in cases{
+                let viewport=compact.max(width);
+                let row=scene::compact_layout(viewport,true,true);
+                let left=(viewport-width)/2;
+                let fresh=FrameGeometry::new(row,source,scene::rect(left,0,left+width,height),progress,true);
+                let mut next=fresh;
+                if let Some(old)=previous{
+                    next.carry(old,opening);
+                    assert_eq!(next.panel,fresh.panel,"old destination carried across resize");
+                    assert!(next.basis.is_none());
+                }
+                assert!(next.panel.l>=0&&next.panel.r<=viewport&&next.panel.b<=height);
+                previous=Some(next);
+            }
+        }}
     }
 
     #[test]

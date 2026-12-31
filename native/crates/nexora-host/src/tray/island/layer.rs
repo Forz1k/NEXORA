@@ -220,8 +220,14 @@ impl BorderCache {
         }
     }
 }
+/// A backing may have the same physical capacity after a target or scale
+/// change. Its recorded text positions are still from the former layout.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct PreparedLayout {
+    size:(i32,i32), target:Rect, dpi:u32, look:super::look::Look,
+}
 pub(super) struct Prepared {
-    size:(i32,i32), raw:Vec<u32>, text:Vec<super::morph_text::Patch>,
+    layout:PreparedLayout, raw:Vec<u32>, text:Vec<super::morph_text::Patch>,
 }
 impl Data {
     fn can_prepare_home(&self)->bool{
@@ -345,8 +351,9 @@ impl Data {
                             let page=scene::rect(0,0,target.r-target.l,target.b);
                             let offset=(shape.area.r-page.r).max(0).min(r.r-page.r.min(r.r)) as usize;
                             let gate=super::morph_text::Gate{shape,offset:offset as i32,ramp:self.dip(12)};
+                            let layout=prepare.map(|h|PreparedLayout{size:(r.r,h),target:g.target,dpi:self.dpi(),look:self.look.get()});
                             let base=self.prepared.borrow_mut().take();
-                            if let Some(base)=base.filter(|b|Some(b.size.1)==prepare && b.size.0==r.r){
+                            if let Some(base)=base.filter(|b|Some(b.layout)==layout){
                                 let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
                                 pixels.copy_from_slice(&base.raw[..len]);
                                 for run in &base.text {run.reveal(pixels,gate);}
@@ -356,12 +363,12 @@ impl Data {
                                 // The painter's recording scope ends before selecting another bitmap.
                                 let (text,complete)=unsafe{super::morph_text::paint(dc,gate,backing,||paint::draw_scene_base(dc,page,self))};
                                 unsafe{GdiFlush()};
-                                let saved=prepare.filter(|_|complete && self.can_prepare_home() && epoch==self.border_cache_epoch.get())
-                                    .and_then(|h|copy_pixels(unsafe{std::slice::from_raw_parts(ptr,(h*r.r)as usize)}).map(|raw|(h,raw)));
+                                let saved=layout.filter(|_|complete && self.can_prepare_home() && epoch==self.border_cache_epoch.get())
+                                    .and_then(|layout|copy_pixels(unsafe{std::slice::from_raw_parts(ptr,(layout.size.1*r.r)as usize)}).map(|raw|(layout,raw)));
                                 let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
                                 for run in &text {run.reveal(pixels,gate);}
-                                if let Some((h,raw))=saved{
-                                    self.prepared.replace(Some(Prepared{size:(r.r,h),raw,text}));
+                                if let Some((layout,raw))=saved{
+                                    self.prepared.replace(Some(Prepared{layout,raw,text}));
                                 }
                             }
                             let band=self.dip(44).min(r.b) as usize;
@@ -493,6 +500,16 @@ impl Data {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prepared_home_pixels_are_not_reused_for_another_layout_of_equal_capacity(){
+        let layout=PreparedLayout{size:(640,552),target:scene::rect(0,0,640,552),dpi:96,look:Default::default()};
+        assert_ne!(layout,PreparedLayout{target:scene::rect(132,0,472,552),..layout});
+        assert_ne!(layout,PreparedLayout{target:scene::rect(0,0,640,410),..layout});
+        assert_ne!(layout,PreparedLayout{dpi:120,..layout});
+        assert_ne!(layout,PreparedLayout{size:(640,551),..layout});
+        let look=super::super::look::Look{theme:1,..layout.look};
+        assert_ne!(layout,PreparedLayout{look,..layout});
+    }
     #[test]
     fn morph_material_row_matches_original_exactly() {
         // Include nonzero unused DIB bytes, bounded source spans, out-of-viewport panels,
