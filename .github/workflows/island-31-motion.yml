@@ -672,3 +672,30 @@ jobs:
           path: ${{ runner.temp }}/nx316-perf-data/
           retention-days: 1
           if-no-files-found: warn
+  profile316:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-6-final-readiness' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify Windows toolchain and locked dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Pinned toolchain not available'}
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Locked Windows dependencies are not available'}
+      - name: Independent exact D numeric profile (not a timing arm)
+        run: ./tests/benchmark/island316/profile.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island316-exact-D-profile
+          path: ${{ runner.temp }}/nx316-probe-results/
+          retention-days: 1
+          if-no-files-found: warn

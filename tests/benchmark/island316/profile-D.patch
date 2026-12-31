@@ -1,0 +1,458 @@
+diff --git a/native/crates/nexora-host/src/tray/island/glass.rs b/native/crates/nexora-host/src/tray/island/glass.rs
+index b7a4bd9..208722e 100644
+--- a/native/crates/nexora-host/src/tray/island/glass.rs
++++ b/native/crates/nexora-host/src/tray/island/glass.rs
+@@ -95,7 +95,7 @@ impl Drop for Graphics {
+     }
+ }
+ impl Graphics {
+-    fn new(dc: Raw) -> Option<Self> {
++    fn new(dc: Raw) -> Option<Self> {#[cfg(all(test,feature="gsmtc-media"))] let _probe_gdiplus_graphics=crate::tray::island::probe316::span(crate::tray::island::probe316::GDIPLUS_GRAPHICS);
+         static READY: OnceLock<bool> = OnceLock::new();
+         // The process keeps GDI+ until exit, so no window can outlive its token.
+         let ready = *READY.get_or_init(|| {
+diff --git a/native/crates/nexora-host/src/tray/island/layer.rs b/native/crates/nexora-host/src/tray/island/layer.rs
+index 535ecea..e3ffc21 100644
+--- a/native/crates/nexora-host/src/tray/island/layer.rs
++++ b/native/crates/nexora-host/src/tray/island/layer.rs
+@@ -76,7 +76,7 @@ fn premultiply_pixel(p: &mut u32, a: u32) {
+ }
+ /// Straight BGR from GDI becomes premultiplied BGRA inside the shapes and nothing outside them.
+ /// Only the corners need arithmetic; everything between them is a plain fill.
+-pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
++pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {#[cfg(all(test,feature="gsmtc-media"))] let _probe_alpha_cut=crate::tray::island::probe316::span(crate::tray::island::probe316::ALPHA_CUT);
+     for (y, row) in pixels.chunks_exact_mut(width as usize).enumerate() {
+         let y = y as i32;
+         let mut here = shapes.iter().filter(|s| y >= s.area.t && y < s.area.b);
+@@ -210,7 +210,7 @@ impl Data {
+     pub(super) fn present_cached_border(&self, w: Raw) -> bool {
+         self.present_frame(w, None, true)
+     }
+-    fn present_frame(&self, w: Raw, place: Option<(super::Point, i32, i32)>, border_only:bool) -> bool {
++    fn present_frame(&self, w: Raw, place: Option<(super::Point, i32, i32)>, border_only:bool) -> bool {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::LAYER_SUBMIT);
+         let mut r = Rect::default();
+         if let Some((_, width, height)) = place {
+             (r.r, r.b) = (width, height);
+@@ -231,7 +231,7 @@ impl Data {
+             return false;
+         }
+         if !border_only { cache=None; }
+-        let dc = unsafe { CreateCompatibleDC(null_mut()) };
++        let dc = {#[cfg(all(test,feature="gsmtc-media"))] let _p=crate::tray::island::probe316::span(crate::tray::island::probe316::CREATE_DC); unsafe { CreateCompatibleDC(null_mut()) }};
+         if dc.is_null() {
+             return false;
+         }
+@@ -241,7 +241,7 @@ impl Data {
+         let info: [i32; 11] = [40, r.r, -prepare.unwrap_or(r.b), 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
+         let mut bits: Raw = null_mut();
+         let bitmap =
+-            unsafe { CreateDIBSection(dc, info.as_ptr().cast(), 0, &mut bits, null_mut(), 0) };
++            {#[cfg(all(test,feature="gsmtc-media"))] let _p=crate::tray::island::probe316::span(crate::tray::island::probe316::CREATE_DIB); unsafe { CreateDIBSection(dc, info.as_ptr().cast(), 0, &mut bits, null_mut(), 0) }};
+         let mut ok = false;
+         if !bitmap.is_null() && !bits.is_null() {
+             let old = unsafe { SelectObject(dc, bitmap) };
+@@ -256,7 +256,7 @@ impl Data {
+                 // Do not hold a Rust slice while GDI paints that same section.
+                 let ptr=bits.cast::<u32>();
+                 let len=r.r as usize*r.b as usize;
+-                if let Some(base)=cache.as_ref() {
++                if let Some(base)=cache.as_ref() {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::BORDER_CACHE);
+                     unsafe { std::slice::from_raw_parts_mut(ptr,len) }.copy_from_slice(&base.raw);
+                     paint::draw_border(dc,r,self,now);
+                     unsafe { GdiFlush() };
+@@ -304,7 +304,7 @@ impl Data {
+                             let offset=(shape.area.r-page.r).max(0).min(r.r-page.r.min(r.r)) as usize;
+                             let gate=super::morph_text::Gate{shape,offset:offset as i32,ramp:self.dip(12)};
+                             let base=self.prepared.borrow_mut().take();
+-                            if let Some(base)=base.filter(|b|Some(b.size.1)==prepare && b.size.0==r.r){
++                            if let Some(base)=base.filter(|b|Some(b.size.1)==prepare && b.size.0==r.r){#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::PREPARED_COPY);
+                                 let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
+                                 pixels.copy_from_slice(&base.raw[..len]);
+                                 for run in &base.text {run.reveal(pixels,gate);}
+@@ -326,11 +326,11 @@ impl Data {
+                             let stride=r.r as usize;
+                             let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
+                             let span=(page.r as usize).min(stride.saturating_sub(offset));
+-                            if offset>0 && span>0 {
++                            if offset>0 && span>0 {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::SHIFT_COPY);
+                                 for row in pixels.chunks_exact_mut(stride){row.copy_within(..span,offset);}
+                             }
+                             // Only the top strip overlaps compact neighbours. No private frame cache.
+-                            let strip=if g.siblings()>0. {
++                            let strip=if g.siblings()>0. {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::STRIP_COPY);
+                                 let strip=pixels[..band*stride].to_vec();
+                                 paint::draw_scene_base(dc,scene::rect(0,0,r.r,self.dip(36)),self);
+                                 paint::draw_neighbour_borders(dc,self,g,now);
+@@ -342,6 +342,7 @@ impl Data {
+                             let alpha=(256.*shown*(2.-shown)) as u32;
+                             let body=if self.look.get().theme==4{paint::panel_color(self)}else{0x09090e};
+                             let a=shape.area;
++                            {#[cfg(all(test,feature="gsmtc-media"))] let _p=crate::tray::island::probe316::span(crate::tray::island::probe316::MATERIAL_BLEND);
+                             // Material only: do not vignette glyphs inside the five-DIP reveal inset.
+                             let fade=(self.dip(5)as f32*(1.-g.progress).min(0.65))as i32;
+                             for (y,row) in pixels.chunks_exact_mut(stride).enumerate().take(a.b.max(0) as usize).skip(a.t.max(0) as usize){
+@@ -353,6 +354,7 @@ impl Data {
+                                     *p=blend_pixel(src,body,opacity);
+                                 }
+                             }
++                            }
+                             paint::moving_header(dc,self,g);
+                             paint::draw_border(dc,r,self,now);
+                         } else {paint::draw_scene(dc,r,self);}
+@@ -413,7 +415,7 @@ impl Data {
+                 private_surface|=self.private_pixel_surface();
+                 if !private_surface || epoch==self.border_cache_epoch.get(){
+                 ok = unsafe {
+-                    UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)
++                    #[cfg(all(test,feature="gsmtc-media"))] let _p=crate::tray::island::probe316::span(crate::tray::island::probe316::ULW); UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)
+                 } != 0;
+                 }
+                 #[cfg(all(test, feature = "gsmtc-media"))]
+diff --git a/native/crates/nexora-host/src/tray/island/mod.rs b/native/crates/nexora-host/src/tray/island/mod.rs
+index d21c9eb..157a81e 100644
+--- a/native/crates/nexora-host/src/tray/island/mod.rs
++++ b/native/crates/nexora-host/src/tray/island/mod.rs
+@@ -148,7 +148,7 @@ struct HighContrast {
+     flags: u32,
+     scheme: *mut u16,
+ }
+-fn high_contrast() -> bool {
++fn high_contrast() -> bool {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::HC_QUERY);
+     let mut hc = HighContrast {
+         size: size_of::<HighContrast>() as _,
+         flags: 0,
+@@ -1561,7 +1561,7 @@ impl Data {
+             });
+         }
+     }
+-    fn dpi(&self) -> u32 {
++    fn dpi(&self) -> u32 {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::DPI_QUERY);
+         let d = unsafe { GetDpiForWindow(self.window.get()) };
+         let d = if d == 0 { 96 } else { d.clamp(48, 768) };
+         // The owner's size preference scales geometry, text and hit areas together.
+@@ -1592,7 +1592,7 @@ impl Data {
+         self.border_cache_epoch.set(self.border_cache_epoch.get().wrapping_add(1));
+         self.border_cache.borrow_mut().take();
+     }
+-    fn redraw(&self) {
++    fn redraw(&self) {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::INVALIDATE);
+         self.clipboard_toast_painted.set(None);
+         self.invalidate_clipboard_actions();
+         self.invalidate_border_cache();
+@@ -1628,7 +1628,7 @@ impl Data {
+         #[cfg(feature = "gsmtc-media")]
+         self.close_media();
+     }
+-    fn paint_layout(&self, force: bool) {
++    fn paint_layout(&self, force: bool) {#[cfg(all(test,feature="gsmtc-media"))] let _probe_geometry=crate::tray::island::probe316::span(crate::tray::island::probe316::GEOMETRY);
+         if self.suppressed.get() {
+             return;
+         }
+@@ -2596,7 +2596,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
+                 }
+                 Some(0)
+             }
+-            0x113 if a == BORDER_TICK => {
++            0x113 if a == BORDER_TICK => {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::BORDER_TICK);
+                 d.expire_home_system_before_border();
+                 let now=Instant::now();
+                 let rgb=d.border_motion();let ambient=d.ambient_motion();
+@@ -2658,7 +2658,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
+                 popup(w, d);
+                 Some(0)
+             }
+-            0x113 if a == MOTION_TICK => {
++            0x113 if a == MOTION_TICK => {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::MOTION_TICK);
+                 if d.region_failed.get() || d.suppressed.get() {
+                     d.light_since.set(None);d.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+                     unsafe { KillTimer(w, MOTION_TICK) };
+@@ -4561,3 +4561,6 @@ mod liquid_qa;
+ 
+ #[cfg(all(test, feature = "gsmtc-media"))]
+ mod perf_qa;
++
++#[cfg(all(test,feature="gsmtc-media"))]
++mod probe316;
+diff --git a/native/crates/nexora-host/src/tray/island/morph_text.rs b/native/crates/nexora-host/src/tray/island/morph_text.rs
+index 38b069c..91ab2d9 100644
+--- a/native/crates/nexora-host/src/tray/island/morph_text.rs
++++ b/native/crates/nexora-host/src/tray/island/morph_text.rs
+@@ -11,7 +11,7 @@ pub(super) struct Gate {
+     pub ramp: i32,
+ }
+ impl Gate {
+-    pub(super) fn opacity(self, r: Rect) -> u32 {
++    pub(super) fn opacity(self, r: Rect) -> u32 {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::GATE);
+         if r.r <= r.l || r.b <= r.t { return 0; }
+         let a=self.shape.area;
+         let radius=self.shape.radius;
+diff --git a/native/crates/nexora-host/src/tray/island/paint.rs b/native/crates/nexora-host/src/tray/island/paint.rs
+index bd92d99..2b5d5bb 100644
+--- a/native/crates/nexora-host/src/tray/island/paint.rs
++++ b/native/crates/nexora-host/src/tray/island/paint.rs
+@@ -135,7 +135,7 @@ fn numeric_run(dc:Raw,s:&str)->Option<NumericRun>{
+     }
+     Some(result)
+ }
+-fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {
++fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {#[cfg(all(test,feature="gsmtc-media"))] let _probe_label_draw=crate::tray::island::probe316::span(crate::tray::island::probe316::LABEL_DRAW);
+     let font = super::typography::make_font(size, weight);
+     let old = if font.is_null() {
+         null_mut()
+@@ -195,7 +195,7 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
+         };
+     }
+ }
+-pub(super) fn paint_window(w: Raw, d: &Data) {
++pub(super) fn paint_window(w: Raw, d: &Data) {#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::WM_PAINT);
+     let mut p: Paint = unsafe { zeroed() };
+     let dc = unsafe { BeginPaint(w, &mut p) };
+     if !dc.is_null() {
+@@ -791,7 +791,7 @@ const TOAST_TITLE:&str="Скопировано в буфер обмена:";
+ pub(super) fn home_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
+     d.page.get()==Page::Home && page_preview(d,g)
+ }
+-fn page_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
++fn page_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::PAGE_PREVIEW);
+     if !g.morph{return false;}
+     let bottom=match d.page.get(){
+         Page::Home=>306,
+@@ -883,7 +883,7 @@ fn pc_meters(d:&Data,n:crate::island_model::PcNumbers)->PcMeters{
+     }.filter(|(used,total)|*total!=0&&used<=total);
+     PcMeters{is_live,cpu,memory}
+ }
+-fn meter_summary(cpu:Option<String>,memory:Option<(u64,u64)>)->String{
++fn meter_summary(cpu:Option<String>,memory:Option<(u64,u64)>)->String{#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::FORMAT_METRIC);
+     let ram=memory.and_then(|(used,total)|(total>0&&used<=total)
+         .then(||format!("RAM {}%",(used as u128*100/total as u128)as u32)));
+     match (cpu,ram){
+@@ -897,7 +897,7 @@ fn pc_anchor_summary(d:&Data)->String{
+     let values=pc_meters(d,n);
+     meter_summary(values.cpu.map(|v|format!("CPU {:.1}%",v as f64/100.).replace('.',",")),values.memory)
+ }
+-fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
++fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {#[cfg(all(test,feature="gsmtc-media"))] let _probe_scene=crate::tray::island::probe316::span(crate::tray::island::probe316::SCENE);
+     d.wave_shown.set(false); // set again below when this frame draws the wave
+     let dpi = d.dpi() as i32;
+     let dp = |v: i32| (v * dpi + 48) / 96;
+@@ -3111,13 +3111,13 @@ struct RouteTextMetrics{dpi:u32,inter:bool,sizes:[(i32,i32);3]}
+ thread_local!{
+     static ROUTE_TEXT_METRICS:std::cell::Cell<Option<RouteTextMetrics>>=const{std::cell::Cell::new(None)};
+ }
+-fn measure_route_text(d:&Data)->RouteTextMetrics{
++fn measure_route_text(d:&Data)->RouteTextMetrics{#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::ROUTE_MEASURE);
+     let dpi=d.dpi();
+     let inter=super::typography::using_inter();
+     ROUTE_TEXT_METRICS.with(|cache|{
+         if let Some(m)=cache.get().filter(|m|m.dpi==dpi&&m.inter==inter){return m;}
+         // Failure means no complete projected route group, not clipped text.
+-        let mut sizes=[(i32::MAX,i32::MAX);3];
++        let mut sizes=[(i32::MAX,i32::MAX);3];#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::ROUTE_MISS);
+         let dc=unsafe{CreateCompatibleDC(null_mut())};
+         if !dc.is_null(){
+             for (i,slot) in sizes.iter_mut().enumerate(){
+@@ -3174,7 +3174,7 @@ struct HomeProjection {
+     metrics:Option<[Rect;2]>, media:Option<Rect>,
+     routes:Option<ProjectedRoutes>, footer:Option<Rect>,actions:Option<Rect>,
+ }
+-fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjection>{
++fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjection>{#[cfg(all(test,feature="gsmtc-media"))] let _probe_home_layout=crate::tray::island::probe316::span(crate::tray::island::probe316::HOME_LAYOUT);
+     if !home_preview(d,g){return None;}
+     let gate=shell_gate(d,g);let a=gate.shape.area;
+     let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
+@@ -3253,7 +3253,7 @@ fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjectio
+     });
+     Some(HomeProjection{title,nav,weather,summary,metrics,media,routes,footer,actions})
+ }
+-fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
++fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){#[cfg(all(test,feature="gsmtc-media"))] let _probe_home_draw=crate::tray::island::probe316::span(crate::tray::island::probe316::HOME_DRAW);
+     let Some(layout)=home_projection(d,g)else{return;};
+     let hc=high_contrast();
+     let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
+@@ -3442,7 +3442,7 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
+ // A growing *read-only* lyric summary. The real lyric sheet and file/action
+ // controls still share their original all-or-nothing admission gate.
+ #[cfg(feature="gsmtc-media")]
+-fn music_lyric_preview(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
++fn music_lyric_preview(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::LYRIC_LAYOUT);
+     if !g.morph||lyrics_panel_ready(d,g){return None;}
+     let width=g.target.r-g.target.l;
+     let r=scene::media_lyrics(width,d.media_layout.get())?;
+@@ -3609,7 +3609,7 @@ fn music_passive_nav(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,
+         &&music_lyric_preview(d,g).is_none_or(|a|!rects_near(r,a,dp(5)))).then_some(r)
+ }
+ #[cfg(feature="gsmtc-media")]
+-fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>)->Option<Rect>{
++fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>)->Option<Rect>{#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::MODE_LAYOUT);
+     let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|x|d.dip(x);
+     let width=g.target.r-g.target.l;let page=page_gate(d,g);
+     let mapped=|l,t,r,b|translated(scene::rect(dp(l),dp(d.fit_y(t)),dp(r),dp(d.fit_y(b))),page.offset);
+@@ -3647,7 +3647,7 @@ fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect
+         })
+ }
+ #[cfg(feature="gsmtc-media")]
+-fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>,ink:u32,secondary:u32){
++fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>,ink:u32,secondary:u32){#[cfg(all(test,feature="gsmtc-media"))] let _probe_music_draw=crate::tray::island::probe316::span(crate::tray::island::probe316::MUSIC_DRAW);
+     use crate::island_media_center::MediaLayout;
+     let gate=shell_gate(d,g);let dpi=d.dpi() as i32;let dp=|v| (v*dpi+48)/96;
+     let hc=high_contrast();
+@@ -3698,12 +3698,12 @@ fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Opt
+         }
+     }
+ }
+-fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{
++fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::TINT);
+     // COLORREF blending rounds 255/256 to a full 100 percent ink. No
+     // GetPixel (or unnecessary GDI flush) is needed at that exact value.
+-    if opacity==256||(opacity==255&&ink<=0xffffff){return ink;}
++    if opacity==256||(opacity==255&&ink<=0xffffff){return ink;}#[cfg(all(test,feature="gsmtc-media"))] crate::tray::island::probe316::hit(crate::tray::island::probe316::TINT_READ_PIXEL);
+     #[link(name="gdi32")] unsafe extern "system"{fn GetPixel(dc:Raw,x:i32,y:i32)->u32;}
+-    let bg=unsafe{GetPixel(dc,r.l,r.t)};
++    let bg={#[cfg(all(test,feature="gsmtc-media"))] let _p=crate::tray::island::probe316::span(crate::tray::island::probe316::TINT_GET); unsafe{GetPixel(dc,r.l,r.t)}};
+     if bg==0xffffffff{ink}else{blend(bg,ink,(opacity*100+128)/256)}
+ }
+ /// Shared elements stay at normal text metrics while the content clip grows.
+diff --git a/native/crates/nexora-host/src/tray/island/perf_qa.rs b/native/crates/nexora-host/src/tray/island/perf_qa.rs
+index 693bd79..dbb7190 100644
+--- a/native/crates/nexora-host/src/tray/island/perf_qa.rs
++++ b/native/crates/nexora-host/src/tray/island/perf_qa.rs
+@@ -150,6 +150,7 @@ pub(super) fn presented(w: Raw, progress: Option<f32>, cached: bool) -> bool {
+             if t.frames.len() == FRAME_CAP {
+                 t.overflow = true;
+             } else {
++                super::probe316::frame();
+                 t.moving += usize::from(progress.is_some_and(|p| p > 0. && p < 1.));
+                 t.frames.push(Frame {
+                     phase: t.phase,
+@@ -188,6 +189,7 @@ impl Meter {
+     fn begin(&mut self, phase: &'static str) {
+         assert!(self.start.elapsed() < RUN_CAP, "bounded workload");
+         self.phase = phase;
++        super::probe316::begin(phase);
+         TRACE.with_borrow_mut(|slot| {
+             if let Some(t) = slot {
+                 t.phase = phase;
+@@ -198,6 +200,7 @@ impl Meter {
+ 
+     fn end(&mut self) {
+         self.sample("end");
++        super::probe316::end();
+         TRACE.with_borrow_mut(|slot| {
+             if let Some(t) = slot {
+                 t.phase = "";
+@@ -248,6 +251,9 @@ fn git(root: &Path, args: &[&str]) -> String {
+ }
+ 
+ fn verified_output() -> PathBuf {
++    if std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-6-final-readiness") {
++        return super::probe316::verified_output();
++    }
+     for (key, expected) in [
+         ("GITHUB_ACTIONS", "true"),
+         ("GITHUB_EVENT_NAME", "push"),
+@@ -534,6 +540,7 @@ fn hosted_owned_performance() {
+             .count()
+             > 30
+     );
++    super::probe316::flush(&out);
+     let writer = |name| {
+         BufWriter::new(
+             OpenOptions::new()
+diff --git a/native/crates/nexora-host/src/tray/island/probe316.rs b/native/crates/nexora-host/src/tray/island/probe316.rs
+new file mode 100644
+index 0000000..6ea6b82
+--- /dev/null
++++ b/native/crates/nexora-host/src/tray/island/probe316.rs
+@@ -0,0 +1,79 @@
++// Numerical probe ONLY on disposable exact D. PREPARED_COPY is reused Home raster; SHIFT_COPY is moving page translation.
++pub(super) const ALPHA_CUT:usize=0;
++pub(super) const BORDER_CACHE:usize=1;
++pub(super) const BORDER_TICK:usize=2;
++pub(super) const CREATE_DC:usize=3;
++pub(super) const CREATE_DIB:usize=4;
++pub(super) const DPI_QUERY:usize=5;
++pub(super) const FONT:usize=6;
++pub(super) const FORMAT_METRIC:usize=7;
++pub(super) const GATE:usize=8;
++pub(super) const GDIPLUS_GRAPHICS:usize=9;
++pub(super) const GEOMETRY:usize=10;
++pub(super) const HC_QUERY:usize=11;
++pub(super) const HOME_DRAW:usize=12;
++pub(super) const HOME_LAYOUT:usize=13;
++pub(super) const INVALIDATE:usize=14;
++pub(super) const LABEL_DRAW:usize=15;
++pub(super) const LAYER_SUBMIT:usize=16;
++pub(super) const LYRIC_LAYOUT:usize=17;
++pub(super) const MATERIAL_BLEND:usize=18;
++pub(super) const MODE_LAYOUT:usize=19;
++pub(super) const MOTION_TICK:usize=20;
++pub(super) const MUSIC_DRAW:usize=21;
++pub(super) const PAGE_PREVIEW:usize=22;
++pub(super) const PREPARED_COPY:usize=23;
++pub(super) const ROUTE_MEASURE:usize=24;
++pub(super) const ROUTE_MISS:usize=25;
++pub(super) const SCENE:usize=26;
++pub(super) const SHIFT_COPY:usize=27;
++pub(super) const STRIP_COPY:usize=28;
++pub(super) const TINT:usize=29;
++pub(super) const TINT_GET:usize=30;
++pub(super) const TINT_READ_PIXEL:usize=31;
++pub(super) const ULW:usize=32;
++pub(super) const WM_PAINT:usize=33;
++const N:usize=34;
++const LABELS:[&str;N]=["ALPHA_CUT","BORDER_CACHE","BORDER_TICK","CREATE_DC","CREATE_DIB","DPI_QUERY","FONT","FORMAT_METRIC","GATE","GDIPLUS_GRAPHICS","GEOMETRY","HC_QUERY","HOME_DRAW","HOME_LAYOUT","INVALIDATE","LABEL_DRAW","LAYER_SUBMIT","LYRIC_LAYOUT","MATERIAL_BLEND","MODE_LAYOUT","MOTION_TICK","MUSIC_DRAW","PAGE_PREVIEW","PREPARED_COPY","ROUTE_MEASURE","ROUTE_MISS","SCENE","SHIFT_COPY","STRIP_COPY","TINT","TINT_GET","TINT_READ_PIXEL","ULW","WM_PAINT"];
++use std::{cell::RefCell,fs,path::{Path,PathBuf},io::{Write,BufWriter},time::Instant,process::Command};
++type Counters=[u64;N];
++struct Meter {phase:&'static str,c: Counters,n: Counters,last:Counters,
++    summary:Vec<(&'static str,Counters,Counters)>,frames:Vec<(&'static str,Counters)>}
++thread_local!{static M:RefCell<Meter>=const{RefCell::new(Meter{phase:"",c:[0;N],n:[0;N],last:[0;N],summary:Vec::new(),frames:Vec::new()})};}
++pub(super) fn hit(k:usize){M.with_borrow_mut(|m|if !m.phase.is_empty(){m.c[k]+=1});}
++pub(super) struct Span(usize,Instant);
++pub(super) fn span(k:usize)->Span{hit(k);Span(k,Instant::now())}
++impl Drop for Span {fn drop(&mut self){let ns=self.1.elapsed().as_nanos() as u64;M.with_borrow_mut(|m|if !m.phase.is_empty(){m.n[self.0]+=ns;});}}
++pub(super) fn begin(p:&'static str){M.with_borrow_mut(|m|{assert!(m.phase.is_empty());m.phase=p;m.c=[0;N];m.n=[0;N];m.last=[0;N];});}
++pub(super) fn end(){M.with_borrow_mut(|m|{m.summary.push((m.phase,m.c,m.n));m.phase="";});}
++pub(super) fn frame(){M.with_borrow_mut(|m|{if !m.phase.is_empty(){assert!(m.frames.len()<12000);let counts=std::array::from_fn(|i|m.c[i]-m.last[i]);m.frames.push((m.phase,counts));m.last=m.c;}});}
++pub(super) fn flush(out:&Path){
++    M.with_borrow(|m|{
++        let mut f=BufWriter::new(fs::File::create_new(out.join("probe.csv")).unwrap());
++        writeln!(f,"phase,metric,calls,inclusive_wall_ns").unwrap();
++        for (p,c,n) in &m.summary {for i in 0..N {writeln!(f,"{p},{},{},{}",LABELS[i],c[i],n[i]).unwrap();}}f.flush().unwrap();
++        let mut f=BufWriter::new(fs::File::create_new(out.join("probe-frames.csv")).unwrap());
++        writeln!(f,"phase,serial,{}",LABELS.join(",")).unwrap();
++        for (seq,(p,c)) in m.frames.iter().enumerate(){write!(f,"{p},{seq}").unwrap();for n in c{write!(f,",{n}").unwrap();}writeln!(f).unwrap();}f.flush().unwrap();
++    });
++}
++pub(super) fn verified_output()->PathBuf {
++    for (k,v) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
++        ("GITHUB_REF","refs/heads/design/island-3-1-6-final-readiness"),("RUNNER_ENVIRONMENT","github-hosted"),
++        ("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),("NEXORA_ISLAND_HOSTED_HWND","1"),
++        ("NEXORA_ISLAND_PERF_VARIANT","d"),("NEXORA_ISLAND_PERF_SLOT","profile")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
++    let root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
++    let tmp=PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap());
++    assert_eq!(root.canonicalize().unwrap(),tmp.join("nx316-profile-D-src").canonicalize().unwrap());
++    let git=|path:&Path,args:&[&str]|{let p=Command::new("git").current_dir(path).args(args).output().unwrap();assert!(p.status.success());String::from_utf8(p.stdout).unwrap().trim_end().to_owned()};
++    let ws=PathBuf::from(std::env::var_os("GITHUB_WORKSPACE").unwrap());
++    assert_eq!(git(&ws,&["rev-parse","HEAD"]),std::env::var("GITHUB_SHA").unwrap());
++    assert_eq!(git(root,&["rev-parse","HEAD"]),"ae9a36605872882a7965ae38da058c3ee2cb6fa0");
++    assert_eq!(git(root,&["rev-parse","HEAD^{tree}"]),"f7e861852fe1d38efe64cf43f717377d38c99c1c");
++    let profile=PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
++    assert_eq!(profile,tmp.join("nx316-profile-D-child"));assert!(fs::read_dir(profile).unwrap().next().is_none());
++    let index=std::env::var("NX316_PROBE_TREE").unwrap();
++    assert_eq!(git(root,&["write-tree"]),index);git(root,&["diff","--quiet"]);
++    let out=tmp.join("nx316-probe-results").join("probe");fs::create_dir(&out).unwrap();
++    println!("NX316_PROBE_SCOPE exact=D staged_tree={index} capture=OFF");out
++}
+diff --git a/native/crates/nexora-host/src/tray/island/typography.rs b/native/crates/nexora-host/src/tray/island/typography.rs
+index 7e9eb7d..6127a2c 100644
+--- a/native/crates/nexora-host/src/tray/island/typography.rs
++++ b/native/crates/nexora-host/src/tray/island/typography.rs
+@@ -104,7 +104,7 @@ fn register()->bool {
+ }
+ pub(super) fn prepare()->bool{*READY.get_or_init(register)}
+ pub(super) fn using_inter()->bool{!high_contrast() && prepare()}
+-pub(super) fn make_font(size:i32,weight:i32)->Raw {
++pub(super) fn make_font(size:i32,weight:i32)->Raw {#[cfg(all(test,feature="gsmtc-media"))] let _probe_font=crate::tray::island::probe316::span(crate::tray::island::probe316::FONT);
+     if using_inter(){
+         let f=&FACES[role(weight)];
+         let font=create(size,f.weight,f.family,4); // grayscale on the alpha surface
