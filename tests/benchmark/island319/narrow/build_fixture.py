@@ -25,5 +25,9 @@ if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--check',action='store_true');q=p.parse_args()
  d=Path(__file__).resolve().parent
  x=at(d).encode('utf-8')
- if q.check:assert (d/'perf_qa.rs').read_bytes()==x
+ if q.check:
+  # Windows checkout may use CRLF. The driver installs exact committed
+  # blob bytes into both detached worktrees; verify that same object.
+  expected=subprocess.check_output(['git','-C',str(d),'cat-file','blob','HEAD:tests/benchmark/island319/narrow/perf_qa.rs'])
+  if expected!=x:raise ValueError('Committed fixture blob differs from K-derived recipe')
  else:(d/'perf_qa.rs').write_bytes(x)
