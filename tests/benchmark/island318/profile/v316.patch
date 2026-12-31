@@ -1,0 +1,447 @@
+diff --git a/native/crates/nexora-host/src/tray/island/behavior.rs b/native/crates/nexora-host/src/tray/island/behavior.rs
+index 9333b59..6e056ef 100644
+--- a/native/crates/nexora-host/src/tray/island/behavior.rs
++++ b/native/crates/nexora-host/src/tray/island/behavior.rs
+@@ -155,0 +156,2 @@ impl Behavior {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ContourColor);
+diff --git a/native/crates/nexora-host/src/tray/island/glass.rs b/native/crates/nexora-host/src/tray/island/glass.rs
+index b7a4bd9..2bc2417 100644
+--- a/native/crates/nexora-host/src/tray/island/glass.rs
++++ b/native/crates/nexora-host/src/tray/island/glass.rs
+@@ -93,0 +94,2 @@ impl Drop for Graphics {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::GraphicsRelease);
+@@ -98,0 +101,2 @@ impl Graphics {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::GraphicsCreate);
+@@ -330,0 +335,2 @@ pub(super) fn ambient(dc: Raw, r: Rect, color: u32, alpha: u32) {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Ambient);
+@@ -477,0 +484,3 @@ pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size:
++            {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ImageCreate);
+@@ -485 +494 @@ pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size:
+-            )
++            )}
+@@ -492 +501,4 @@ pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size:
+-        let ok = GdipDrawImageRectI(g.0, bitmap, x, y, size, size) == 0;
++        let ok = {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ImageDraw);
++        GdipDrawImageRectI(g.0, bitmap, x, y, size, size) == 0};
+@@ -498,0 +511,2 @@ pub(super) fn portrait(dc:Raw,x:i32,y:i32,width:i32,height:i32)->bool {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::AuroraAsset);
+@@ -503,2 +517,8 @@ pub(super) fn portrait(dc:Raw,x:i32,y:i32,width:i32,height:i32)->bool {
+-    if pixels.len()!=256*336 || unsafe{GdipCreateBitmapFromScan0(256,336,256*4,0x0026_200a,pixels.as_ptr().cast(),&mut bitmap)}!=0{return false;}
+-    unsafe{GdipSetInterpolationMode(g.0,7);let ok=GdipDrawImageRectI(g.0,bitmap,x,y,width,height)==0;GdipDisposeImage(bitmap);ok}
++    if pixels.len()!=256*336 || unsafe{{
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ImageCreate);
++        GdipCreateBitmapFromScan0(256,336,256*4,0x0026_200a,pixels.as_ptr().cast(),&mut bitmap)}}!=0{return false;}
++    unsafe{GdipSetInterpolationMode(g.0,7);let ok={
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ImageDraw);
++        GdipDrawImageRectI(g.0,bitmap,x,y,width,height)==0};GdipDisposeImage(bitmap);ok}
+@@ -523,0 +544,2 @@ pub(super) fn avatar(dc: Raw, x: i32, y: i32, size: i32) -> bool {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::AuroraAsset);
+@@ -532,0 +555,2 @@ fn contour_points(r: Rect, radius: f32, inset: f32) -> Vec<(PointF, f32)> {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ContourPoints);
+@@ -571,0 +596,2 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Contour);
+@@ -594,0 +621,2 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ContourLayer);
+@@ -596 +624,4 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
+-        if unsafe{GdipCreatePen1(0xff00_0000,stroke,2,&mut pen)}!=0||pen.is_null(){continue;}
++        if {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::ContourPen);
++        unsafe{GdipCreatePen1(0xff00_0000,stroke,2,&mut pen)}}!=0||pen.is_null(){continue;}
+@@ -617 +648,4 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
+-            unsafe {
++            {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::SegmentDraw);
++unsafe {
+@@ -619 +653 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
+-            }
++            }}
+diff --git a/native/crates/nexora-host/src/tray/island/layer.rs b/native/crates/nexora-host/src/tray/island/layer.rs
+index 27759d7..35f230b 100644
+--- a/native/crates/nexora-host/src/tray/island/layer.rs
++++ b/native/crates/nexora-host/src/tray/island/layer.rs
+@@ -79,0 +80,2 @@ pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Mask);
+@@ -166,0 +169,2 @@ fn smoke_panel(pixels: &mut [u32], width: i32, panel: Rect) {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Smoke);
+@@ -203,0 +208,2 @@ impl BorderCache {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::BorderBand);
+@@ -255,0 +262,2 @@ impl Data {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Frame);
+@@ -276 +284,4 @@ impl Data {
+-        let dc = unsafe { CreateCompatibleDC(null_mut()) };
++        let dc = {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Dc);
++        unsafe { CreateCompatibleDC(null_mut()) }};
+@@ -286 +297,4 @@ impl Data {
+-            unsafe { CreateDIBSection(dc, info.as_ptr().cast(), 0, &mut bits, null_mut(), 0) };
++            {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Dib);
++        unsafe { CreateDIBSection(dc, info.as_ptr().cast(), 0, &mut bits, null_mut(), 0) }};
+@@ -389,0 +404,3 @@ impl Data {
++                            {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Material);
+@@ -399,0 +417 @@ impl Data {
++                            }
+@@ -442,0 +461,3 @@ impl Data {
++
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Smoke);
+@@ -459 +480,4 @@ impl Data {
+-                ok = unsafe {
++                ok = {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Present);
++        unsafe {
+@@ -461 +485 @@ impl Data {
+-                } != 0;
++                }} != 0;
+@@ -462,0 +487 @@ impl Data {
++                #[cfg(all(test,feature="gsmtc-media"))] if ok { super::profile_qa::count(super::profile_qa::Tag::PresentOk); }
+@@ -476,0 +502,3 @@ impl Data {
++        {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::SurfaceRelease);
+@@ -482,0 +511 @@ impl Data {
++        }
+diff --git a/native/crates/nexora-host/src/tray/island/liquid.rs b/native/crates/nexora-host/src/tray/island/liquid.rs
+index fa2f2ec..42ee3b4 100644
+--- a/native/crates/nexora-host/src/tray/island/liquid.rs
++++ b/native/crates/nexora-host/src/tray/island/liquid.rs
+@@ -106,0 +107,2 @@ impl FrameGeometry{
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::RouteGeometry);
+diff --git a/native/crates/nexora-host/src/tray/island/mod.rs b/native/crates/nexora-host/src/tray/island/mod.rs
+index 0922f1e..7821795 100644
+--- a/native/crates/nexora-host/src/tray/island/mod.rs
++++ b/native/crates/nexora-host/src/tray/island/mod.rs
+@@ -1637,0 +1638,2 @@ impl Data {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=self::profile_qa::span(self::profile_qa::Tag::Layout);
+@@ -1640,0 +1643,3 @@ impl Data {
++
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let layout_math=self::profile_qa::span(self::profile_qa::Tag::LayoutMath);
+@@ -1711,0 +1717 @@ impl Data {
++        #[cfg(all(test,feature="gsmtc-media"))] drop(layout_math);
+@@ -4576,0 +4583,2 @@ mod perf_qa;
++#[cfg(all(test,feature="gsmtc-media"))]
++mod profile_qa;
+diff --git a/native/crates/nexora-host/src/tray/island/morph_text.rs b/native/crates/nexora-host/src/tray/island/morph_text.rs
+index 38b069c..84486f7 100644
+--- a/native/crates/nexora-host/src/tray/island/morph_text.rs
++++ b/native/crates/nexora-host/src/tray/island/morph_text.rs
+@@ -14,0 +15,2 @@ impl Gate {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Gate);
+diff --git a/native/crates/nexora-host/src/tray/island/paint.rs b/native/crates/nexora-host/src/tray/island/paint.rs
+index f422343..7eded1f 100644
+--- a/native/crates/nexora-host/src/tray/island/paint.rs
++++ b/native/crates/nexora-host/src/tray/island/paint.rs
+@@ -123,0 +124,2 @@ fn numeric_run(dc:Raw,s:&str)->Option<NumericRun>{
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Numeric);
+@@ -138,0 +141,2 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Label);
+@@ -145 +149,4 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
+-    let words=wide(s);
++    let words={
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Utf16);
++        wide(s)};
+@@ -154 +161,4 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
+-        if unsafe {DrawTextW(dc,words.as_ptr(),-1,&mut measure,0x400|0x20|0x800)}!=0 {
++        if {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::TextMeasure);
++        unsafe {DrawTextW(dc,words.as_ptr(),-1,&mut measure,0x400|0x20|0x800)}}!=0 {
+@@ -172 +182,4 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
+-    if visible {unsafe {
++    if visible {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::TextDraw);
++    unsafe {
+@@ -903,0 +917,2 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Scene);
+@@ -1297,0 +1313,2 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::Aurora);
+diff --git a/native/crates/nexora-host/src/tray/island/perf_316_scope.rs b/native/crates/nexora-host/src/tray/island/perf_316_scope.rs
+index 849e2cc..055e906 100644
+--- a/native/crates/nexora-host/src/tray/island/perf_316_scope.rs
++++ b/native/crates/nexora-host/src/tray/island/perf_316_scope.rs
+@@ -77,0 +78 @@ fn hosted_owned_soak() {
++    let (branch,anchor)=if super::scope317::active(){(super::scope317::BRANCH,super::scope317::BASE)}else{(BRANCH,D)};
+@@ -79 +80 @@ fn hosted_owned_soak() {
+-        ("GITHUB_REF",BRANCH),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),
++        ("GITHUB_REF",branch),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),
+@@ -90 +91 @@ fn hosted_owned_soak() {
+-    git(root,&["merge-base","--is-ancestor",D,"HEAD"]);
++    git(root,&["merge-base","--is-ancestor",anchor,"HEAD"]);
+diff --git a/native/crates/nexora-host/src/tray/island/perf_317_scope.rs b/native/crates/nexora-host/src/tray/island/perf_317_scope.rs
+new file mode 100644
+index 0000000..4e18908
+--- /dev/null
++++ b/native/crates/nexora-host/src/tray/island/perf_317_scope.rs
+@@ -0,0 +1,55 @@
++//! Test-only ownership and provenance gate for the V316/V317 balanced comparison.
++use super::{fs, git, Path, PathBuf};
++
++pub(super) const BRANCH: &str = "refs/heads/design/island-3-1-7-visual-perfection";
++pub(super) const BASE: &str = "fa8a72726ecb59a65a612118d5a50139c355ebe4";
++const TREE: &str = "dcee321372c09c169b44b8daf6d744ed903fd12b";
++
++pub(super) fn active() -> bool {
++    std::env::var("GITHUB_REF").as_deref() == Ok(BRANCH)
++}
++
++pub(super) fn output() -> PathBuf {
++    for (key,value) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),
++        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF",BRANCH),
++        ("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),
++        ("NEXORA_ISLAND_HOSTED_HWND","1")] {
++        assert_eq!(std::env::var(key).as_deref(),Ok(value),"{key}");
++    }
++    let var=|s|std::env::var(s).unwrap();
++    let root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
++    let tmp=PathBuf::from(var("RUNNER_TEMP"));
++    let workspace=PathBuf::from(var("GITHUB_WORKSPACE"));
++    let run=var("GITHUB_SHA");
++    assert!(run.len()==40 && run.bytes().all(|c|c.is_ascii_hexdigit()));
++    assert_eq!(git(&workspace,&["rev-parse","HEAD"]),run);
++    git(&workspace,&["merge-base","--is-ancestor",BASE,"HEAD"]);
++    let head=git(root,&["rev-parse","HEAD"]);let tree=git(root,&["rev-parse","HEAD^{tree}"]);
++    let arm=var("NEXORA_ISLAND_PERF_VARIANT");let slot=var("NEXORA_ISLAND_PERF_SLOT");
++    assert!(matches!(slot.as_str(),"final-ab1"|"final-ba1"|"final-ba2"|"final-ab2"));
++    let status=git(root,&["status","--porcelain=v1","--untracked-files=all"]);
++    match arm.as_str(){
++        "v316"=>{
++            assert_eq!(head,BASE);assert_eq!(tree,TREE);
++            assert_eq!(root.canonicalize().unwrap(),tmp.join("nx317-source-v316").canonicalize().unwrap());
++            let prefix="native/crates/nexora-host/src/tray/island/";
++            let entries=[("M","perf_316_scope.rs"),("A","perf_317_scope.rs"),("M","perf_qa.rs")];
++            let allowed=entries.map(|(kind,name)|format!("{kind}  {prefix}{name}"));
++            assert_eq!(status,allowed.join("\n"));
++            for (_,name) in entries{
++                assert_eq!(git(root,&["rev-parse",&format!(":{prefix}{name}")]),
++                    git(&workspace,&["rev-parse",&format!("HEAD:{prefix}{name}")]));
++            }
++        }
++        "cand"=>{assert_eq!(head,run);assert!(status.is_empty());
++            assert_eq!(root.canonicalize().unwrap(),workspace.canonicalize().unwrap());}
++        _=>panic!("only exact V316 and candidate timing arms allowed"),
++    }
++    let profile=tmp.join(format!("nx317-profile-{slot}-{arm}"));
++    assert_eq!(profile,PathBuf::from(var("LOCALAPPDATA")));
++    assert!(profile.is_dir()&&fs::read_dir(profile).unwrap().next().is_none());
++    let out=tmp.join("nx317-perf-data").join(format!("{slot}-{arm}"));
++    fs::create_dir(&out).expect("fresh synthetic timing output");
++    println!("NX317_PERF_SOURCE slot={slot} variant={arm} commit={head} tree={tree} run_sha={run}");
++    out
++}
+diff --git a/native/crates/nexora-host/src/tray/island/perf_qa.rs b/native/crates/nexora-host/src/tray/island/perf_qa.rs
+index c5d15d6..62a2267 100644
+--- a/native/crates/nexora-host/src/tray/island/perf_qa.rs
++++ b/native/crates/nexora-host/src/tray/island/perf_qa.rs
+@@ -173,0 +174 @@ struct Meter {
++    bounded_intervals: bool,
+@@ -196,0 +198 @@ impl Meter {
++        super::profile_qa::begin(phase);
+@@ -199,0 +202 @@ impl Meter {
++        super::profile_qa::end();
+@@ -200,0 +204,3 @@ impl Meter {
++        if self.bounded_intervals {
++            self.phase = "";
++        }
+@@ -207,0 +214,13 @@ impl Meter {
++    fn periodic(&mut self, now: Instant) {
++        if now >= self.next {
++            // V317 measures explicit intervals only. There may be an unmeasured
++            // warmup/retarget between them; stay on the same bounded timer cadence
++            // but never stamp a post-end sample as the previous measured phase.
++            if self.bounded_intervals && self.phase.is_empty() {
++                self.next = now + SAMPLE_EVERY;
++            } else {
++                self.sample("periodic");
++            }
++        }
++    }
++
+@@ -221,3 +240 @@ impl Meter {
+-            if now >= self.next {
+-                self.sample("periodic");
+-            }
++            self.periodic(now);
+@@ -239,0 +257,18 @@ impl Meter {
++// Numeric sampling only; no HWND, real provider, sleep, or fixture environment needed.
++#[test]
++fn v317_meter_never_records_a_post_end_periodic_as_the_previous_phase() {
++    let now = Instant::now();
++    let mut meter = Meter { start: now, phase: "", next: now, bounded_intervals: true, rows: vec![] };
++    meter.begin("first");
++    meter.periodic(meter.next);
++    meter.end();
++    let due = meter.next;
++    meter.periodic(due);
++    assert_eq!(meter.next, due + SAMPLE_EVERY);
++    assert_eq!(meter.rows.len(), 3);
++    meter.begin("second");
++    meter.end();
++    assert_eq!(meter.rows.iter().map(|(phase, tag, _, _)| (*phase,*tag)).collect::<Vec<_>>(),
++        [("first","begin"),("first","periodic"),("first","end"),("second","begin"),("second","end")]);
++}
++
+@@ -251,0 +287,2 @@ mod scope316;
++#[path = "perf_317_scope.rs"]
++mod scope317;
+@@ -252,0 +290,2 @@ fn verified_output() -> PathBuf {
++    if super::profile_qa::active(){return super::profile_qa::output();}
++    if scope317::active(){return scope317::output();}
+@@ -337,0 +377 @@ fn hosted_owned_performance() {
++        bounded_intervals: scope317::active()||super::profile_qa::active(),
+@@ -423 +463 @@ fn hosted_owned_performance() {
+-    for _ in 0..100 {
++    for _ in 0..if super::profile_qa::active(){12}else{100} {
+@@ -460 +500 @@ fn hosted_owned_performance() {
+-    .take(50)
++    .take(if super::profile_qa::active(){10}else{50})
+@@ -476 +516 @@ fn hosted_owned_performance() {
+-    for _ in 0..6 {
++    for _ in 0..if super::profile_qa::active(){3}else{6} {
+@@ -514 +554 @@ fn hosted_owned_performance() {
+-    meter.dwell(w, 5500);
++    meter.dwell(w, if super::profile_qa::active(){2200}else{5500});
+@@ -527,0 +568,32 @@ fn hosted_owned_performance() {
++    if scope317::active()||super::profile_qa::active() {
++        // Original 100/50/12, RGB08 and all idle phases above are unchanged.
++        // Add deterministic public-route transitions without calling explicit_pc_open,
++        // starting a tools refresh or changing a system value. Same source on both arms.
++        for (phase,page) in [("route_pc_ready",Page::Pc),("route_pc_unavailable",Page::Pc),
++            ("route_tools",Page::Tools),("route_widgets",Page::Widgets),("route_aurora",Page::Aurora)]{
++            d.page.set(page);d.origin.set(1);
++            meter.begin(phase);
++            for _ in 0..if super::profile_qa::active(){3}else{5}{
++                if page==Page::Pc {
++                    *d.pc_view.borrow_mut()=if phase=="route_pc_ready"{
++                        super::pc::View::Ready(super::pc::Reading::fixture(crate::island_model::PcNumbers{
++                            cpu:Some(2700),memory:Some(nexora_telemetry::Memory{physical_total_bytes:32*1_073_741_824,
++                            physical_available_bytes:18*1_073_741_824}),logical:Some(24),uptime_ms:Some(9_000_000)},
++                            super::PowerView{source:"Тестовый источник",battery:"Нет данных",percent:None,summary:"Синтетические данные QA".into()}))
++                    }else{super::pc::View::Unavailable};
++                }
++                let n=moving_presents(); d.pinned.set(true);d.target();wait_endpoint(&mut meter,true);
++                d.dismiss_expansion();wait_endpoint(&mut meter,false);assert!(moving_presents()>n);
++                assert!(d.pc_job.borrow().is_none());assert_eq!(super::pc::acquisition_count(),pc_starts);
++            }
++            meter.end();
++        }
++        d.page.set(Page::Home);d.pinned.set(true);d.target();wait_endpoint(&mut meter,true);
++        d.set_behavior(behavior::Behavior{border:9,..off});meter.dwell(w,350);assert!(d.border_timer.get());
++        meter.begin("expanded_rgb09");let before=d.flow_clock.get().diagnostic().1;meter.dwell(w,if super::profile_qa::active(){2200}else{5500});
++        assert_ne!(before,d.flow_clock.get().diagnostic().1);meter.end();d.set_behavior(off);
++        d.dismiss_expansion();wait_endpoint(&mut meter,false);safe();
++        if super::profile_qa::active(){println!("NX318_PROFILE_WORK routes=5 cycles_each=3 rgb08_ms=2200 rgb09_ms=2200 capture=OFF providers=OFF");}
++        else{println!("NX317_ADDITIONAL_WORK routes=5 cycles_each=5 rgb08_ms=5500 rgb09_ms=5500 capture=OFF providers=OFF");}
++    }
++
+@@ -540 +612 @@ fn hosted_owned_performance() {
+-            > 30
++            > if super::profile_qa::active(){15}else{30}
+@@ -576,0 +649,2 @@ fn hosted_owned_performance() {
++    super::profile_qa::write(&out);
++    if super::profile_qa::active(){println!("NX318_PROFILE_COMPLETE cycles=12 tabs=10 reversals=6 presents={} desktop=NOT_CAPTURED providers=OFF capture=OFF",trace.frames.len());return;}
+diff --git a/native/crates/nexora-host/src/tray/island/profile_qa.rs b/native/crates/nexora-host/src/tray/island/profile_qa.rs
+new file mode 100644
+index 0000000..0a81d5b
+--- /dev/null
++++ b/native/crates/nexora-host/src/tray/island/profile_qa.rs
+@@ -0,0 +1,57 @@
++//! Explicit hosted-only profile overlay. Not part of ordinary timing or production.
++//! Single owned renderer thread, numeric spans only. Inclusive/exclusive WALL time
++//! is not CPU. GetProcessTimes remains the independent Resources instrument.
++use std::{cell::RefCell,fs,io::Write,path::{Path,PathBuf},process::Command,time::Instant};
++#[allow(dead_code)] // Some counters do not exist on V316.
++#[repr(usize)]
++#[derive(Clone,Copy)]
++pub(super) enum Tag{Layout,LayoutMath,Frame,Dc,Dib,SurfaceRelease,Scene,Label,FontCreate,FontHit,FontMiss,Utf16,Numeric,TextMeasure,TextDraw,RouteGeometry,Gate,GraphicsCreate,GraphicsRelease,Aurora,AuroraAsset,ImageCreate,ImageDraw,ArtHit,ArtMiss,Ambient,Contour,ContourPoints,ContourColor,ContourLayer,SoftStraight,SoftBrush,SoftDraw,SegmentDraw,ContourPen,Mask,Material,Smoke,BorderBand,Present,PresentOk,Empty,Count}
++const N:usize=Tag::Count as usize;
++const NAMES:[&str;N]=["layout","layout_math","frame","dc_create","dib_create","surface_release","scene","label","font_create","font_hit","font_miss","utf16","numeric","text_measure","text_draw","route_geometry","gate","graphics_create","graphics_release","aurora","aurora_asset","image_create","image_draw","art_hit","art_miss","ambient","contour","contour_points","contour_color","contour_layer","soft_straight","soft_brush","soft_draw","segment_draw","contour_pen","mask","material","smoke","border_band","update_layered_window","present_success","empty_probe"];
++#[derive(Clone,Copy,Default)]
++struct Stat{calls:u64,inclusive:u128,exclusive:u128,max:u128}
++struct Collector{phase:&'static str,start:Instant,children:Vec<u128>,stats:[Stat;N]}
++struct Record{phase:&'static str,wall:u128,stats:[Stat;N]}
++thread_local!{static ACTIVE:RefCell<Option<Collector>>=const{RefCell::new(None)};static RECORDS:RefCell<Vec<Record>>=const{RefCell::new(Vec::new())};}
++pub(super) struct Span{tag:Tag,depth:usize,start:Option<Instant>}
++pub(super) fn span(tag:Tag)->Span{
++    let depth=ACTIVE.with_borrow_mut(|s|s.as_mut().map(|c|{assert!(c.children.len()<64,"bounded profile recursion");let depth=c.children.len();c.children.push(0);depth}));
++    Span{tag,depth:depth.unwrap_or(0),start:depth.map(|_|Instant::now())}
++}
++impl Drop for Span{fn drop(&mut self){if let Some(start)=self.start{
++    let ns=start.elapsed().as_nanos();
++    ACTIVE.with_borrow_mut(|s|{let c=s.as_mut().expect("profile span outlived phase");assert_eq!(c.children.len(),self.depth+1);
++        let nested=c.children.pop().unwrap();if let Some(parent)=c.children.last_mut(){*parent+=ns;}
++        let st=&mut c.stats[self.tag as usize];st.calls+=1;st.inclusive+=ns;st.exclusive+=ns.saturating_sub(nested);st.max=st.max.max(ns);});
++}}}
++pub(super) fn count(tag:Tag){ACTIVE.with_borrow_mut(|s|{if let Some(c)=s.as_mut(){c.stats[tag as usize].calls+=1;}});}
++pub(super) fn active()->bool{std::env::var("NEXORA_ISLAND_PROFILE_318").as_deref()==Ok("1")}
++pub(super) fn begin(phase:&'static str){if active(){assert!(ACTIVE.replace(Some(Collector{phase,start:Instant::now(),children:Vec::with_capacity(64),stats:[Stat::default();N]})).is_none());}}
++pub(super) fn end(){if active(){let c=ACTIVE.take().expect("profile phase");assert!(c.children.is_empty());RECORDS.with_borrow_mut(|r|r.push(Record{phase:c.phase,wall:c.start.elapsed().as_nanos(),stats:c.stats}));}}
++pub(super) fn write(out:&Path){if !active(){return;}
++    // Empty spans expose profiler overhead, not a global subtraction/correction.
++    begin("empty_probe");for _ in 0..10_000{drop(span(Tag::Empty));}end();
++    let records=RECORDS.take();assert!(records.len()<32);
++    let mut f=fs::File::create_new(out.join("profile-spans.csv")).unwrap();
++    writeln!(f,"phase,section,kind,calls,inclusive_wall_ns,exclusive_wall_ns,max_inclusive_wall_ns,phase_wall_ns").unwrap();
++    for r in records{writeln!(f,"{},phase_wall,phase,1,{},0,{},{}",r.phase,r.wall,r.wall,r.wall).unwrap();for (i,s) in r.stats.iter().enumerate(){if s.calls!=0{
++        let kind=if matches!(NAMES[i],"font_hit"|"font_miss"|"art_hit"|"art_miss"|"present_success"){"count"}else{"span"};
++        writeln!(f,"{},{},{kind},{},{},{},{},{}",r.phase,NAMES[i],s.calls,s.inclusive,s.exclusive,s.max,r.wall).unwrap();
++    }}}
++}
++fn git(root:&Path,args:&[&str])->String{let o=Command::new("git").current_dir(root).args(args).output().unwrap();assert!(o.status.success(),"git {args:?}");String::from_utf8(o.stdout).unwrap().trim_end().to_owned()}
++pub(super) fn output()->PathBuf{
++    for(k,v)in [("NEXORA_ISLAND_PROFILE_318","1"),("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/design/island-3-1-8-visual-performance"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),("NEXORA_ISLAND_HOSTED_HWND","1")]{assert_eq!(std::env::var(k).as_deref(),Ok(v),"{k}");}
++    let var=|k|std::env::var(k).unwrap();let tmp=PathBuf::from(var("RUNNER_TEMP"));let work=PathBuf::from(var("GITHUB_WORKSPACE"));let root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
++    let run=var("GITHUB_SHA");assert!(run.len()==40&&run.bytes().all(|c|c.is_ascii_hexdigit()));assert_eq!(git(&work,&["rev-parse","HEAD"]),run);assert!(git(&work,&["status","--porcelain=v1","--untracked-files=all"]).is_empty());
++    let v=var("NEXORA_ISLAND_PERF_VARIANT");let slot=var("NEXORA_ISLAND_PERF_SLOT");assert!(matches!(slot.as_str(),"profile-ab"|"profile-ba"));
++    let (head,tree)=match v.as_str(){"f"=>("209b5d015b7a6e231658c9d0a91253891e5d94cf","29840dc00f0619136f404a124f953dd90235c77c"),"v316"=>("fa8a72726ecb59a65a612118d5a50139c355ebe4","dcee321372c09c169b44b8daf6d744ed903fd12b"),_=>panic!("pinned profile base only")};
++    assert_eq!(git(root,&["rev-parse","HEAD"]),head);assert_eq!(git(root,&["rev-parse","HEAD^{tree}"]),tree);assert_eq!(root.canonicalize().unwrap(),tmp.join(format!("nx318-profile-source-{v}")).canonicalize().unwrap());
++    let prefix="native/crates/nexora-host/src/tray/island/";
++    let mut expected=vec!["M  behavior.rs","M  glass.rs","M  layer.rs","M  liquid.rs","M  mod.rs","M  morph_text.rs","M  paint.rs","M  perf_qa.rs","A  profile_qa.rs","M  typography.rs"];
++    if v=="v316"{expected.extend(["M  perf_316_scope.rs","A  perf_317_scope.rs"]);}
++    let mut expected:Vec<_>=expected.into_iter().map(|s|format!("{}{prefix}{}",&s[..3],&s[3..])).collect();expected.sort_by(|a,b|a[3..].cmp(&b[3..]));
++    assert_eq!(git(root,&["status","--porcelain=v1","--untracked-files=all"]),expected.join("\n"),"only exact staged instrument overlay");
++    let app=tmp.join(format!("nx318-profile-local-{slot}-{v}"));assert_eq!(PathBuf::from(var("LOCALAPPDATA")),app);assert!(app.is_dir()&&fs::read_dir(&app).unwrap().next().is_none());
++    let out=tmp.join("nx318-profile-data").join(format!("{slot}-{v}"));fs::create_dir(&out).unwrap();println!("NX318_PROFILE_SOURCE variant={v} slot={slot} commit={head} tree={tree} run={run}");out
++}
+diff --git a/native/crates/nexora-host/src/tray/island/typography.rs b/native/crates/nexora-host/src/tray/island/typography.rs
+index 7e9eb7d..7372dfa 100644
+--- a/native/crates/nexora-host/src/tray/island/typography.rs
++++ b/native/crates/nexora-host/src/tray/island/typography.rs
+@@ -107,0 +108,2 @@ pub(super) fn make_font(size:i32,weight:i32)->Raw {
++    #[cfg(all(test,feature="gsmtc-media"))]
++    let _nx318=super::profile_qa::span(super::profile_qa::Tag::FontCreate);
