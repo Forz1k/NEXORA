@@ -1095,7 +1095,10 @@ impl Data {
         104 + (y - 104) * (nominal - 104) / (fit - 104).max(1)
     }
     fn can_paint_controls(&self, w: Raw, r: Rect) -> bool {
-        self.focus_pointer_available(w)
+        // A clock reaching its target does not make the last partially
+        // presented frame interactive until a settled presentation arrives.
+        self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)
+            && self.focus_pointer_available(w)
             && self.curve.get().to == 1.
             && !self.curve.get().animating(Instant::now())
             && r.r >= self.dip(340)
@@ -1875,7 +1878,12 @@ impl Data {
             let length=|s:layer::Shape| 2.*((s.area.r-s.area.l+s.area.b-s.area.t)as f32-4.*s.radius)+std::f32::consts::TAU*s.radius;
             (length(self.shape(start,0.))/length(self.shape(g.panel,g.progress)).max(1.)).clamp(0.12,1.)
         });
-        let phase=clock.advance(now,b.speed,b.reverse,ratio,self.border_motion());
+        let allowed=self.border_motion();
+        #[cfg(all(test,feature="gsmtc-media"))]
+        let before=clock.diagnostic();
+        let phase=clock.advance(now,b.speed,b.reverse,ratio,allowed);
+        #[cfg(all(test,feature="gsmtc-media"))]
+        liquid_qa::flow_sample(self,now,b,ratio,allowed,before,phase);
         self.flow_clock.set(clock);phase
     }
     fn ambient_phase(&self,now:Instant)->f32 {

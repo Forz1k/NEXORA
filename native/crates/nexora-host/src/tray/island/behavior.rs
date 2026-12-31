@@ -7,6 +7,8 @@ use std::time::{Duration,Instant};
 pub(super) struct FlowClock{at:Instant,phase:f32}
 impl FlowClock{
     pub fn new(now:Instant)->Self{Self{at:now,phase:0.}}
+    #[cfg(all(test,feature="gsmtc-media"))]
+    pub fn diagnostic(self)->(Instant,f32){(self.at,self.phase)}
     pub fn advance(&mut self,now:Instant,speed:u32,reverse:bool,ratio:f32,allowed:bool)->f32{
         let dt=now.saturating_duration_since(self.at).as_secs_f32().min(0.2);
         if now>=self.at{self.at=now;}
@@ -231,6 +233,28 @@ mod tests {
         assert_eq!(b.visual(1.,l).glow,l.outer);
         let both=Behavior{expanded:true,..b};
         assert_eq!(both.visual(0.4,l).brightness,both.brightness);
+    }
+    #[test]
+    fn monotonic_flow_does_not_reset_across_morph_resize_reverse_or_wrap(){
+        let now=Instant::now();
+        let mut clock=FlowClock::new(now);
+        let mut prev=0.;
+        let mut time=now;
+        for i in 0..720{
+            let p=(i%200) as f32/100.;
+            let progress=if p<=1.{p}else{2.-p};
+            let ratio=(1./(1.+3.*progress)).max(0.12);
+            let reverse=(i/107)%2!=0;
+            let allowed=i%61>=5;
+            time+=Duration::from_millis(17);
+            let value=clock.advance(time,100,reverse,ratio,allowed);
+            let expected=(prev+if allowed{0.017/4.*ratio.sqrt()*if reverse{-1.}else{1.}}else{0.}).rem_euclid(1.);
+            assert!((value-expected).abs()<0.0001);
+            assert!((0.0..1.0).contains(&value));
+            prev=value;
+        }
+        let paused=clock.advance(time+Duration::from_secs(30),100,false,1.,false);
+        assert_eq!(paused,prev);
     }
     #[test]
     fn every_existing_contour_uses_a_bounded_cyclic_palette() {

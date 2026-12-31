@@ -1,7 +1,7 @@
 name: Island 3.1 motion gate
 on:
   push:
-    branches: [design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa]
+    branches: [design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-4-premium-motion-living-glass]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   motion:
-    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa'))) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass')))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -26,8 +26,9 @@ jobs:
           git merge-base --is-ancestor 9b319bcc18e80e18e1e48db2317ec9a3959c9602 HEAD
           if($LASTEXITCODE){throw 'Wrong base'}
           if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish'){git merge-base --is-ancestor c9e56d4431b387352b170265f6dafd91a5841831 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1 L base'}}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa'){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass')){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'){git merge-base --is-ancestor d771b61d88c26f511c530b58c98482053218d7a2 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.3 F base'}}
           Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
           Set-Location native
           rustup toolchain install 1.100.1 --profile minimal --component clippy
@@ -86,13 +87,13 @@ jobs:
           $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::privacy_ui::tests::owned_metadata_ui -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log | Out-Host
           if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')) -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')) -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')) -and ($log -join "`n") -notmatch 'NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED'){throw 'Expanded privacy marker proof missing'}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa') -and ($log -join "`n") -notmatch 'NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only'){throw 'Private contour live without cache evidence missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) -and ($log -join "`n") -notmatch 'NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED'){throw 'Expanded privacy marker proof missing'}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass')) -and ($log -join "`n") -notmatch 'NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only'){throw 'Private contour live without cache evidence missing'}
           Add-Type -AssemblyName System.Drawing
           $names=@('off','unavailable','observed','active','more','revoked','compact-unavailable','compact-split','mixed-active','mixed-unknown','mixed-off')
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){$names+=@('timer-active','timer-unknown','timer-off')}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))){$names+=@('timer-active','timer-unknown','timer-off')}
           foreach($name in $names){
             $f=Get-Item -LiteralPath (Join-Path $raw ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Invalid synthetic output'}
@@ -106,7 +107,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: V3.1.2 exact owned Living Glass matrix and flow recordings
-        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')
+        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))
         run: |
           $env:NEXORA_ISLAND_HOSTED_HWND='1'
           $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx312-living-profile'
@@ -146,14 +147,67 @@ jobs:
           }
           @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual own native layered HWND; synthetic metadata only; no desktop';matrix=118;flows=5;physical='NOT_RUN'}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')
+        if: (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))
         with:
           name: island312-owned-living-matrix
           path: ${{ runner.temp }}/nx312-living-reviewed/
           retention-days: 1
           if-no-files-found: error
+      - name: V3.1.4 exact owned phase continuity and 15 native motion flows
+        if: github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:NEXORA_ISLAND_HOSTED_HWND='1'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx314-premium-profile'
+          [void](New-Item -ItemType Directory -Path $env:LOCALAPPDATA)
+          Set-Location native
+          $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::premium_motion_phase_matrix -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE;$log|Out-Host
+          if($code -or ($log -join "`n") -notmatch 'NX314_PREMIUM_PHASE modes=15 raw_flows=15 phase=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Exact V3.1.4 phase evidence missing'}
+          if(($log -join "`n") -notmatch 'NX314_PREMIUM_PAGES pages=8 raw_flows=8 reversals=YES desktop=NOT_CAPTURED providers=OFF clipboard=EXCLUDED_PRIVATE_SURFACE'){throw 'Exact page morph evidence missing'}
+          $from=Join-Path $env:RUNNER_TEMP 'nx314-premium-motion';$out=Join-Path $env:RUNNER_TEMP 'nx314-premium-reviewed'
+          [void](New-Item -ItemType Directory -Path $out)
+          $modes=@(0..14|ForEach-Object{'mode-{0:00}' -f $_})
+          $pages=@('music','pc','tools','widgets','aurora','volume','power','privacy-demo')
+          $expectedTop=@($modes + 'pages')
+          $top=@(Get-ChildItem -LiteralPath $from -Force)
+          if($top.Count -ne $expectedTop.Count -or @(Compare-Object ($expectedTop|Sort-Object) ($top.Name|Sort-Object)).Count){throw 'Unexpected V3.1.4 root inventory'}
+          $pageRoot=Get-Item -LiteralPath (Join-Path $from 'pages')
+          if(!$pageRoot.PSIsContainer -or ($pageRoot.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe page trace folder'}
+          $actualPages=@(Get-ChildItem -LiteralPath $pageRoot.FullName -Force)
+          if($actualPages.Count -ne $pages.Count -or @(Compare-Object ($pages|Sort-Object) ($actualPages.Name|Sort-Object)).Count){throw 'Unexpected page trace inventory'}
+          [void](New-Item -ItemType Directory -Path (Join-Path $out 'pages'))
+          $flows=@($modes + @($pages|ForEach-Object{"pages/$_"}))
+          $names=@('frames.csv','motion.nxframes','phase-calls.csv','rims.csv')
+          $total=0L
+          $meta=@()
+          foreach($mode in $flows){
+            $sub=Get-Item -LiteralPath (Join-Path $from $mode)
+            if(!$sub.PSIsContainer -or ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected mode folder'}
+            $files=@(Get-ChildItem -LiteralPath $sub.FullName -Force)
+            if($files.Count -ne $names.Count -or @(Compare-Object ($names|Sort-Object) ($files.Name|Sort-Object)).Count){throw "Incomplete mode $mode"}
+            $dest=Join-Path $out $mode
+            [void](New-Item -ItemType Directory -Path $dest)
+            foreach($name in $names){
+              $f=Get-Item -LiteralPath (Join-Path $sub.FullName $name)
+              $cap=if($name -ceq 'motion.nxframes'){64MB+12}else{8MB}
+              if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt $cap -or $f.Length -lt 12){throw "Invalid owned recording $mode/$name"}
+              $total+=$f.Length
+              if($total -gt 768MB){throw 'Bounded artifact total exceeded'}
+              Copy-Item -LiteralPath $f.FullName -Destination $dest
+              $meta+=@{name="$mode/$name";bytes=$f.Length;sha256=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+            }
+          }
+          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual owned native HWND plus QA-only phase/rim trace; providers OFF; desktop not captured';modes=15;pages=8;physical='NOT_RUN';files=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'
+        with:
+          name: island314-owned-premium-phase
+          path: ${{ runner.temp }}/nx314-premium-reviewed/
+          retention-days: 1
+          if-no-files-found: error
       - name: Build exact private-candidate product executable (no upload)
-        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')
+        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))
         run: |
           if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Wrong source'}
           foreach($key in 'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER'){if([Environment]::GetEnvironmentVariable($key)){throw "Unexpected compiler override: $key"}}
@@ -168,7 +222,7 @@ jobs:
           Write-Host "NX311_PRODUCT commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim()) sha256=$hash bytes=$($exe.Length) uploaded=NO signature=$((Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status)"
           # Public repository: do not upload or publish executable.
   studio:
-    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa'))) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass')))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 18
     steps:

@@ -1,7 +1,7 @@
 name: Island 3 Visual Foundation focused Windows QA
 on:
   push:
-    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-2-studio-typography]
+    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-3-art-qa, design/island-3-1-4-premium-motion-living-glass, design/island-3-1-2-studio-typography]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   visual:
-    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && (github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa'))) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && (github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass')))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -29,8 +29,9 @@ jobs:
           git merge-base --is-ancestor 967bbff8bd3f9a3e367cf0eeb9ac0b1fa5fc7ab6 HEAD
           if($LASTEXITCODE){throw 'Incorrect base'}
           if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish'){git merge-base --is-ancestor c9e56d4431b387352b170265f6dafd91a5841831 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1 L base'}}
-          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa')){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa'){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass' -or ($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass')){git merge-base --is-ancestor efd3dcfb96cd87656f968bb456247ea01f7b5874 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.2 B base'}}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass'){git merge-base --is-ancestor d771b61d88c26f511c530b58c98482053218d7a2 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.3 F base'}}
           Write-Host "ISLAND3_SOURCE commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim())"
           Set-Location native
           rustup toolchain install 1.100.1 --profile minimal --component clippy
@@ -73,7 +74,7 @@ jobs:
           }
           @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned native WM_PRINTCLIENT, compact alpha rendered over explicit synthetic light/dark backdrop only';physical=$false;microphone='SYNTHETIC, no queries, no capture';frames=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
           $meta|ForEach-Object{Write-Host "ISLAND3_FRAME $($_.name) $($_.width)x$($_.height) SHA256=$($_.sha256)"}
-          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa'){
+          if(($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-3-art-qa' -or $env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-4-premium-motion-living-glass')){
             if($text -notmatch 'NX313_ART_GATE=PASS;frames=6;synthetic_only;desktop=NOT_CAPTURED'){throw 'V3.1.3 artistic regression evidence missing'}
             if($text -notmatch 'NX313_INTERMEDIATE_ANCHORS=PASS;synthetic_geometry;no_provider_read'){throw 'V3.1.3 anchor regression evidence missing'}
             $artIn=Join-Path $bin 'v313-art'
@@ -98,7 +99,7 @@ jobs:
           }
       - name: Small synthetic visual evidence (not installer)
         id: visual
-        continue-on-error: ${{ github.ref != 'refs/heads/design/island-3-1-1-physical-polish' && github.ref != 'refs/heads/design/island-3-1-2-living-glass' && github.ref != 'refs/heads/design/island-3-1-3-art-qa' }}
+        continue-on-error: ${{ github.ref != 'refs/heads/design/island-3-1-1-physical-polish' && github.ref != 'refs/heads/design/island-3-1-2-living-glass' && github.ref != 'refs/heads/design/island-3-1-3-art-qa' && github.ref != 'refs/heads/design/island-3-1-4-premium-motion-living-glass' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: island3-owned-visual
@@ -111,7 +112,7 @@ jobs:
           Write-Host 'ISLAND3_OWNER_ARTISTIC_APPROVAL=NOT_RUN PHYSICAL=NOT_RUN MICROPHONE_ACTUAL=NOT_RUN INSTALLER=NOT_RUN'
 
   studio:
-    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && (github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' || github.ref == 'refs/heads/design/island-3-1-2-studio-typography' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || github.ref == 'refs/heads/design/island-3-1-3-art-qa')) && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && (github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' || github.ref == 'refs/heads/design/island-3-1-2-studio-typography' || (github.ref == 'refs/heads/design/island-3-1-2-living-glass' || (github.ref == 'refs/heads/design/island-3-1-3-art-qa' || github.ref == 'refs/heads/design/island-3-1-4-premium-motion-living-glass'))) && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:

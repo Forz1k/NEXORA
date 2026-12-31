@@ -678,13 +678,48 @@ const TOAST_TITLE:&str="Скопировано в буфер обмена:";
 /// never a cached screenshot. Switch to the existing full scene only when its
 /// principal first row and nav genuinely fit; the tests share this geometry.
 pub(super) fn home_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
-    if d.page.get()!=Page::Home || !g.morph{return false;}
+    d.page.get()==Page::Home && page_preview(d,g)
+}
+fn page_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
+    if !g.morph{return false;}
+    let bottom=match d.page.get(){
+        Page::Home=>306,
+        Page::Pc=>278,
+        Page::Tools=>190,
+        Page::Widgets=>215,
+        Page::Aurora=>260,
+        Page::Volume=>166,
+        Page::Power=>192,
+        Page::Clipboard=>225,
+        #[cfg(feature="gsmtc-media")] Page::Privacy=>209,
+        #[cfg(test)] Page::PrivacyFixture=>208,
+        Page::Timer=>return false,
+        #[cfg(feature="gsmtc-media")] Page::Music=>return false,
+    };
     let target=d.shape(g.target,1.).area;
     let w=target.r-target.l;
-    let shape=d.shape(g.panel,g.progress);
-    let bounds=scene::rect(d.dip(18),d.dip(59),w-d.dip(18),d.dip(d.fit_y(306)));
-    let gate=super::morph_text::Gate{shape,offset:(shape.area.r-w).max(0),ramp:d.dip(12)};
-    gate.opacity(bounds)<224
+    let gate=page_gate(d,g);
+    gate.opacity(scene::rect(d.dip(18),d.dip(59),w-d.dip(18),d.dip(d.fit_y(bottom))))<224
+}
+fn page_gate(d:&Data,g:super::liquid::FrameGeometry)->super::morph_text::Gate{
+    let target=d.shape(g.target,1.).area;let shape=d.shape(g.panel,g.progress);
+    let w=target.r-target.l;
+    super::morph_text::Gate{shape,offset:(shape.area.r-w).max(0),ramp:d.dip(12)}
+}
+#[cfg(feature="gsmtc-media")]
+fn music_info_bounds(d:&Data,g:super::liquid::FrameGeometry)->Rect{
+    let width=g.target.r-g.target.l;
+    let info=scene::media_info(width,d.media_layout.get());
+    scene::rect(d.dip(info.l-2),d.dip(d.fit_y(info.t-2)),d.dip(info.r+2),d.dip(d.fit_y(info.b+2)))
+}
+#[cfg(feature="gsmtc-media")]
+fn music_info_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
+    use crate::island_media_center::MediaLayout;
+    if d.media_layout.get()==MediaLayout::LyricsOnly{return false;}
+    let gate=page_gate(d,g);
+    let bounds=music_info_bounds(d,g);
+    gate.opacity(bounds)>0 && travelling_cover(d,g).is_none_or(|art|
+        !rects_near(translated(bounds,gate.offset),art,d.dip(6)))
 }
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
@@ -951,7 +986,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     if draw_contour { draw_border(dc, area, d, now); }
     // The large page's rails and labels must never creep out from underneath
     // the small Home scene. The presented overlay has its own measured rows.
-    if !draw_contour && d.frame.get().is_some_and(|g|home_preview(d,g)){return;}
+    if !draw_contour && d.frame.get().is_some_and(|g|page_preview(d,g)){return;}
     let primary_crown=|r:Rect,radius:i32,color:u32|{
         let living=d.living.get();
         if hc||look.theme==4||living.energy||living.inner==0{return;}
@@ -1906,21 +1941,26 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     }
                 }
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
-                // During the liquid reveal, shorten the *text box* to the
-                // current visible right edge. DrawText preserves font size and
-                // ellipsis; the rounded-shape glyph gate still protects all ink.
-                let title_right=d.frame.get().filter(|g|g.morph)
-                    .map_or(info.r,|g|info.r.min(g.panel.r-g.page_origin()-14));
                 let (title_bottom,artist_top,artist_bottom,album_top,album_bottom,source_top,source_bottom)=
                     if solo{(193,195,218,220,240,242,260)}else{(top+28,top+30,top+52,top+53,top+75,top+76,top+99)};
-                if title_right-info.l>=72{txt(title,info.l,info.t,title_right,title_bottom,if solo{24}else{20},650,ink);}
-                txt(if !d.media_enabled.get()||v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info.l,artist_top,info.r,artist_bottom,if solo{16}else{14},500,low);
-                txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info.l,album_top,info.r,album_bottom,if solo{15}else{13},400,low);
-                txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info.l,source_top,info.r,source_bottom,if solo{14}else{13},400,low);
+                // The settled metadata is one reveal unit. Until it fits the
+                // current rim, the travelling title on the actual window owns it.
+                let info_box=rect(info.l-2,info.t-2,info.r+2,source_bottom+2);
+                let group=super::morph_text::group(dc,info_box);
+                if group.visible && d.frame.get().filter(|g|g.morph).is_none_or(|g|music_info_ready(d,g)){
+                    txt(title,info.l,info.t,info.r,title_bottom,if solo{24}else{20},650,ink);
+                    txt(if !d.media_enabled.get()||v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info.l,artist_top,info.r,artist_bottom,if solo{16}else{14},500,low);
+                    txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info.l,album_top,info.r,album_bottom,if solo{15}else{13},400,low);
+                    txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info.l,source_top,info.r,source_bottom,if solo{14}else{13},400,low);
+                }
+                drop(group);
                 if d.media_enabled.get(){
                     let track=scene::media_seek(w,layout);
                     let mid=(track.t+track.b)/2;
-                    if travelling_control_clear(d,rect(track.l-6,track.t-5,track.r+6,307)){
+                    let seek_box=rect(track.l-6,track.t-5,track.r+6,309);
+                    {
+                    let group=super::morph_text::group(dc,seek_box);
+                    if group.visible&&travelling_control_clear(d,seek_box){
                     if let Some(t)=v.timeline {
                         let format=|ms:i64|format!("{}:{:02}",ms/60_000,(ms/1000)%60);
                         let base=rect(track.l,mid-2,track.r,mid+2);
@@ -1935,7 +1975,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         txt(&format!("-{} / {}",format(t.remaining_ms()),format(t.duration_ms())),track.r-110,time_top,track.r,307,11,400,low);
                         txt("По данным источника",track.l+70,time_top,track.r-112,307,10,400,low);
                     }else{txt("Позиция и длительность недоступны",track.l,if solo{271}else{274},track.r,if solo{293}else{299},12,400,low);}
-                    }
+                    }}
                     for act in [Action::Previous,if d.playing(){Action::Pause}else{Action::Play},Action::Next]{
                         let logical=scene::transport(w,layout,act);
                         let bounds=rect(logical.l-3,logical.t-3,logical.r+3,logical.b+3);
@@ -2353,6 +2393,31 @@ fn assert_intermediate_geometry(d:&Data){
         assert!(visible>0,"timer intermediate caption width {width}");
         d.page.set(Page::Home);d.content_height.set(Page::Home.size().1);
     }
+    // Every intermediate page retains its own meaningful anchor rather than
+    // leaking a previous page. The snapshot does not poll any provider.
+    for page in [Page::Pc,Page::Tools,Page::Widgets,Page::Aurora,Page::Volume,Page::Power,Page::Clipboard,Page::PrivacyFixture]{
+        d.page.set(page);let h=page.size().1;d.content_height.set(h);
+        let row=scene::compact_layout_sized(640,145,190);
+        let target=scene::rect(0,0,640,h);
+        assert!(page_preview(d,FrameGeometry::new(row,1,target,0.1,true)));
+        assert!(!page_preview(d,FrameGeometry::new(row,1,target,1.,true)));
+    }
+    d.page.set(Page::Music);d.content_height.set(Page::Music.size().1);
+    let target=scene::rect(0,0,640,Page::Music.size().1);
+    let row=scene::compact_layout_sized(640,145,190);
+    let mut seen=0;
+    for i in 0..=200 {
+        let g=FrameGeometry::new(row,0,target,i as f32/200.,true);
+        if let Some((r,detail))=music_anchor(d,g){
+            seen+=1;
+            let gate=super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)};
+            assert!(gate.opacity(r)>0);
+            assert!(!music_info_ready(d,g));
+            if let Some(art)=travelling_cover(d,g){assert!(!rects_near(r,art,d.dip(6)));}
+            if let Some(b)=detail{assert!(gate.opacity(b)>0&&!rects_near(r,b,0));}
+        }
+    }
+    assert!(seen>0,"music anchor must survive at least one intermediate interval");
     d.reference_privacy.set(old_fixture);d.page.set(old_page);d.content_height.set(old_height);
     println!("NX313_INTERMEDIATE_ANCHORS=PASS;synthetic_geometry;no_provider_read");
 }
@@ -2584,33 +2649,102 @@ fn travelling_timer_caption(d:&Data,g:super::liquid::FrameGeometry,clock:Rect)->
         .into_iter().find(|&r| gate.opacity(r)>0 && privacy.is_none_or(|p|!rects_near(r,p,dp(8)))
             && (g.progress<=0.72 || !rects_near(r,chevron,dp(6))))
 }
-fn moving_home_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
-    if !home_preview(d,g){return;}
+fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
+    if !page_preview(d,g){return;}
     let dp=|x|d.dip(x);
     let shape=d.shape(g.panel,g.progress);
     let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
     let left=shape.area.l+dp(20);let right=shape.area.r-dp(20);
-    let y=dp(56);
+    let y=dp(if privacy_traveller(d,g).is_some(){53}else{56});
     let title=scene::rect(left,y,right,y+dp(26));
     let visible=gate.opacity(title);
-    if visible==0 || right-left<dp(126){return;}
-    let h=d.clock()[4];
-    let greeting=match h{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
-    // Width deliberately bounded; below 210 DIP compact uses one short title.
-    let text=if right-left>=dp(210){greeting}else{"Главная"};
-    label_center(dc,text,title,dp(if right-left>=dp(210){20}else{16}),650,
-        anchor_color(dc,title,ink,visible));
-    let load=d.home_load(); // moving scene returns existing sample, never starts a new poll
-    let cpu=load.cpu.map(|v|format!("CPU {}%",(v+5)/10));
-    let ram=load.memory.and_then(|(used,total)|(total>0&&used<=total)
-        .then(||format!("RAM {}%",(used as u128*100/total as u128)as u32)));
-    let short=match (cpu,ram){(Some(a),Some(b))=>format!("{a}  ·  {b}"),(Some(a),None)|(None,Some(a))=>a,
-        (None,None)=>"Нет свежих данных".to_owned()};
-    let detail=scene::rect(left,y+dp(31),right,y+dp(52));
-    let visible=gate.opacity(detail);
-    if visible>0 && right-left>=dp(162){
-        label_center(dc,&short,detail,dp(12),500,anchor_color(dc,detail,secondary,visible));
+    if visible==0 || right-left<dp(126) || privacy_traveller(d,g).is_some_and(|r|rects_near(r,title,dp(4))){return;}
+    let (main,detail)=match d.page.get(){
+        Page::Home|Page::Pc=>{
+            let home=d.page.get()==Page::Home;
+            let h=d.clock()[4];
+            let greeting=match h{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
+            let text=if !home{"ПК"}else if right-left>=dp(210){greeting}else{"Главная"};
+            let load=d.home_load(); // moving scene reads existing sample, not a new poll
+            let cpu=load.cpu.map(|v|format!("CPU {}%",(v+5)/10));
+            let ram=load.memory.and_then(|(used,total)|(total>0&&used<=total)
+                .then(||format!("RAM {}%",(used as u128*100/total as u128)as u32)));
+            let status=match (cpu,ram){(Some(a),Some(b))=>format!("{a}  ·  {b}"),(Some(a),None)|(None,Some(a))=>a,
+                (None,None)=>"Нет свежих данных".to_owned()};
+            (text,status)
+        }
+        Page::Tools=>("Инструменты",match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"}.into()),
+        Page::Widgets=>("Виджеты","Каталог · 12 видов".into()),
+        Page::Aurora=>("Аврора",if d.studio_route.as_ref().is_some_and(|r|r.strong_count()!=0){"Открытие через Studio"}else{"Локальный переход недоступен"}.into()),
+        Page::Volume=>("Громкость",d.volume_read.get().map_or_else(||"Нет данных".into(),|v|if v.muted(){format!("{}% · Без звука",v.display_percent())}else{format!("{}%",v.display_percent())})),
+        Page::Power=>("Питание",d.power.borrow().source.to_owned()),
+        Page::Clipboard=>("Буфер обмена","История по согласию".into()),
+        #[cfg(feature="gsmtc-media")] Page::Privacy=>("Микрофон",match d.privacy.view(){super::privacy::View::Active(..)=>"Наблюдение активно",super::privacy::View::Unavailable=>"Источник недоступен",_=>"Наблюдение выключено"}.into()),
+        #[cfg(test)] Page::PrivacyFixture=>("Микрофон · демо","Синтетический сценарий".into()),
+        _=>return,
+    };
+    label_center(dc,main,title,dp(if right-left>=dp(210){20}else{15}),650,anchor_color(dc,title,ink,visible));
+    let band=scene::rect(left,y+dp(31),right,y+dp(52));
+    let visible=gate.opacity(band);
+    if visible>0 && right-left>=dp(162) && privacy_traveller(d,g).is_none_or(|r|!rects_near(r,band,dp(4))){
+        label_center(dc,&detail,band,dp(12),500,anchor_color(dc,band,secondary,visible));
     }
+}
+#[cfg(feature="gsmtc-media")]
+fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rect>)>{
+    if d.page.get()!=Page::Music || music_info_ready(d,g){return None;}
+    let dp=|x|d.dip(x);
+    let shape=d.shape(g.panel,g.progress);
+    let gate=super::morph_text::Gate{shape,offset:0,ramp:dp(12)};
+    let page_gate=page_gate(d,g);
+    let width=g.target.r-g.target.l;
+    let actual=|l,t,r,b|translated(scene::rect(dp(l),dp(d.fit_y(t)),dp(r),dp(d.fit_y(b))),page_gate.offset);
+    let privacy=moving_privacy_marker(d,g).map(|(r,_)|r);
+    let arrow=scene::rect(dp(g.panel.r-29),dp(14),dp(g.panel.r-13),dp(27));
+    let nav=actual(12,59,width-12,105);
+    let modes=actual(10,100,width-10,140);
+    let track=scene::media_seek(width,d.media_layout.get());
+    let timeline=actual(track.l-6,track.t-5,track.r+6,309);
+    let previous=scene::transport(width,d.media_layout.get(),Action::Previous);
+    let next=scene::transport(width,d.media_layout.get(),Action::Next);
+    let center=scene::transport(width,d.media_layout.get(),Action::Play);
+    let controls=actual(previous.l-6,center.t-6,next.r+6,center.b+6);
+    let art=travelling_cover(d,g);
+    let visible=|r:Rect|gate.opacity(r)>0;
+    let clear=|r:Rect|{
+        visible(r)&&r.r-r.l>=dp(86)&&art.is_none_or(|a|!rects_near(r,a,dp(6)))
+            && privacy.is_none_or(|a|!rects_near(r,a,dp(8)))
+            && (g.progress<=0.72||!rects_near(r,arrow,dp(6)))
+            && [nav,modes,timeline,controls].into_iter().all(|b|!visible(b)||!rects_near(r,b,dp(4)))
+    };
+    let a=shape.area;
+    let title_h=dp(23);
+    let candidates=if let Some(c)=art{
+        let y=(c.t+c.b-title_h)/2;
+        [scene::rect(c.r+dp(10),y,a.r-dp(20),y+title_h),
+         scene::rect(a.l+dp(20),y,c.l-dp(10),y+title_h),
+         scene::rect(a.l+dp(20),c.b+dp(8),a.r-dp(20),c.b+dp(8)+title_h),
+         scene::rect(a.l+dp(20),a.t+dp(40),a.r-dp(20),a.t+dp(40)+title_h)]
+    }else{
+        let y=a.t+dp(44);
+        [scene::rect(a.l+dp(20),y,a.r-dp(20),y+title_h),
+         scene::rect(a.l+dp(20),dp(144),a.r-dp(20),dp(144)+title_h),
+         scene::rect(a.l+dp(20),dp(110),a.r-dp(20),dp(110)+title_h),
+         scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(65)+title_h)]
+    };
+    candidates.into_iter().find(|r|clear(*r)).map(|r|{
+        let detail=scene::rect(r.l,r.b+dp(2),r.r,r.b+dp(20));
+        (r,clear(detail).then_some(detail))
+    })
+}
+#[cfg(feature="gsmtc-media")]
+fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,secondary:u32){
+    let v=d.media_view.borrow();let enabled=d.media_enabled.get();
+    let title=if !enabled{"Музыка отключена"}else if v.title.is_empty(){"Нет активного трека"}else{v.title.as_str()};
+    let state=if !enabled{"Подключение вручную"}else{v.state};
+    let (r,detail)=bounds;
+    label_center(dc,title,r,d.dip(if r.r-r.l>=d.dip(180){16}else{12}),650,ink);
+    if let Some(b)=detail{label_center(dc,state,b,d.dip(11),500,secondary);}
 }
 fn anchor_color(dc:Raw,r:Rect,ink:u32,opacity:u32)->u32{
     if opacity==256{return ink;}
@@ -2642,8 +2776,12 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let mut blocked=timer.is_some_and(|art|rects_near(art,title_ink,dp(8)))
         || timer_caption.is_some_and(|r|rects_near(r,title_ink,dp(8)));
     if let Some(art)=privacy_traveller(d,g){blocked|=rects_near(art,title_ink,dp(8));}
+    #[cfg(feature="gsmtc-media")]
+    let music=music_anchor(d,g);
+    #[cfg(feature="gsmtc-media")]
+    if let Some((r,detail))=music{blocked|=rects_near(r,title_ink,dp(6))||detail.is_some_and(|r|rects_near(r,title_ink,dp(6)));}
     let header_clear=!cover_blocks && !blocked;
-    if g.source==1 || (header_clear && alpha>0 && r.r-r.l>=196) {
+    if header_clear && (g.source==1 || (alpha>0 && r.r-r.l>=196)) {
         let hx=if g.source==1 {mix(start.l+12,end-88)}else{head-88};
         let size=if g.source==1{mix(20,24)}else{24};
         let _=glass::mark(dc,dp(hx),dp(y-size/2),dp(size));
@@ -2685,7 +2823,9 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let sec=f.remaining(Instant::now()).unwrap_or(if f==Focus::Idle{300}else{0});
         label_center(dc,&format!("{:02}:{:02}",sec/60,sec%60),r,dp(13),600,rgb(d.look.get().tint(0xfcfbff)));
     }
-    if g.source==1{moving_home_anchor(dc,d,g,ink,rgb(d.look.get().tint(0xc4c9e0)));}
+    moving_page_anchor(dc,d,g,rgb(d.look.get().tint(0xfcfbff)),rgb(d.look.get().tint(0xc4c9e0)));
+    #[cfg(feature="gsmtc-media")]
+    if let Some(bounds)=music{moving_music_anchor(dc,d,bounds,rgb(d.look.get().tint(0xfcfbff)),rgb(d.look.get().tint(0xc4c9e0)));}
     // Until the neighboring privacy lane retires, it already shows the dot.
     // Afterwards carry one marker inside the growing rim, away from clock ink.
     if let Some((r,c))=moving_privacy_marker(d,g){rounded(dc,r,dp(8),c);}

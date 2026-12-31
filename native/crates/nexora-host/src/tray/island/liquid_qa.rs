@@ -118,7 +118,69 @@ pub(super) fn sample_owned_hero(d:&Data,region:Rect)->Vec<u32>{
     }
     pixels
 }
+// QA-only trace of actual clock evaluations and raster paths, without
+// provider reads, desktop pixels, or retained real metadata.
+thread_local! {static PHASE_TRACE:RefCell<Option<PhaseTrace>>=const{RefCell::new(None)};}
+struct PhaseTrace{
+    start:Instant, frame:usize, calls:Vec<String>, rims:Vec<String>, active:usize, drawn:usize,
+}
+impl PhaseTrace{
+    fn new()->Self{Self{start:Instant::now(),frame:0,calls:vec![],rims:vec![],active:0,drawn:0}}
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn flow_sample(d:&Data,now:Instant,b:behavior::Behavior,ratio:f32,allowed:bool,before:(Instant,f32),phase:f32){
+    PHASE_TRACE.with_borrow_mut(|slot|if let Some(t)=slot{
+        let dt=now.saturating_duration_since(before.0).as_secs_f32().min(0.2);
+        let signed_rate=b.speed as f32/400.*ratio.clamp(0.12,1.).sqrt()*if b.reverse{-1.}else{1.};
+        let expected=if allowed{(before.1+dt*signed_rate).rem_euclid(1.)}else{before.1};
+        assert!((phase-expected).abs()<0.0001,"actual renderer phase failed integrated rate");
+        if allowed&&dt>0.{t.active+=1;}
+        assert!(t.calls.len()<20_000);
+        let g=d.frame.get().unwrap();
+        t.calls.push(format!("{},{},call,{},{},{},{:.8},{:.8},{:.9},{:.6},{:.7},{},{:.7},{},{},{},{},{}",t.frame,
+            now.saturating_duration_since(t.start).as_micros(),b.border,b.speed,b.reverse,before.1,phase,dt,ratio,signed_rate,allowed,
+            g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b));
+    });
+}
+pub(super) fn rim_sample(r:Rect,radius:f32,inset:f32,b:behavior::Behavior,phase:f32,progress:f32,album:Option<u32>){
+    PHASE_TRACE.with_borrow_mut(|slot|if let Some(t)=slot{
+        let w=(r.r-r.l)as f32-2.*inset;let h=(r.b-r.t)as f32-2.*inset;
+        let a=(radius-inset).max(0.5).min(w/2.).min(h/2.);
+        let length=2.*(w+h-4.*a)+std::f32::consts::TAU*a;
+        assert!(length>0. && (0.0..=1.0).contains(&phase));
+        let landmark=match b.border{
+            8|9=>format!("{:.6}",phase.rem_euclid(1.)),
+            10=>format!("{:.6}",(phase/2.+0.125).rem_euclid(1.)),
+            _=>String::new(),
+        };
+        let signature=[0.,0.25,0.5,0.75].map(|at|{let(rgb,alpha)=b.color_context(at,phase,album);format!("{rgb:06x}/{alpha}")}).join(",");
+        assert!(t.rims.len()<20_000);
+        t.rims.push(format!("{},{},drawn,{},{phase:.7},{progress:.7},{},{},{},{},{radius:.3},{inset:.3},{length:.5},0,{landmark},{signature},{}",
+            t.frame,t.start.elapsed().as_micros(),b.border,r.l,r.t,r.r,r.b,album.is_some()));
+        t.drawn+=1;
+    });
+}
+fn presented_phase(d:&Data){
+    PHASE_TRACE.with_borrow_mut(|slot|if let Some(t)=slot{
+        let g=d.frame.get().unwrap();let b=d.behavior.get();
+        let (_,phase)=d.flow_clock.get().diagnostic();
+        t.calls.push(format!("{},{},present,{},{},{},{phase:.8},{phase:.8},0,0,0,false,{:.7},{},{},{},{},{}",t.frame,
+            t.start.elapsed().as_micros(),b.border,b.speed,b.reverse,g.progress,g.source,g.panel.l,g.panel.t,g.panel.r,g.panel.b));
+        if b.border==0||b.brightness==0{
+            // Observe no rendered pattern. No invented peak or color sample.
+            let a=d.shape(g.panel,g.progress).area;
+            t.rims.push(format!("{},{},off,{},{phase:.7},{:.7},{},{},{},{},,,,,,,,,,",t.frame,
+                t.start.elapsed().as_micros(),b.border,g.progress,a.l,a.t,a.r,a.b));
+        }
+        if g.morph{
+            let mut r=Rect::default();
+            if unsafe{GetClientRect(d.window.get(),&mut r)}!=0{assert!(!d.can_paint_controls(d.window.get(),r));}
+        }
+        t.frame+=1;
+    });
+}
 pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
+    presented_phase(d);
     ART_FRAME.with_borrow_mut(|f|{if let Some(entry)=f && entry.is_none(){*entry=Some(Selected{name:String::new(),w:r.r,h:r.b,bits:bits.to_vec()});}});
     TAPE.with_borrow_mut(|slot|{
         let Some(t)=slot else{return};
@@ -161,7 +223,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -312,7 +374,7 @@ fn living_glass_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -436,4 +498,85 @@ fn living_glass_matrix(){
     d.set_behavior(behavior::Behavior{reduced:true,border:1,..Default::default()});
     assert!(!d.border_timer.get()&&!d.ambient_motion());
     println!("NX312_LIVING_MATRIX modes=15 snapshots=118 flow_videos=5 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF");
+}
+
+/// Complete bounded V3.1.4 renderer evidence. No live providers, screen DC,
+/// real capture metadata, or private Clipboard page.
+#[test]
+#[ignore="explicit exact hosted V3.1.4 synthetic contour and page replay"]
+fn premium_motion_phase_matrix(){
+    for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
+        ("GITHUB_REF","refs/heads/design/island-3-1-4-premium-motion-living-glass"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        assert_eq!(std::env::var(k).as_deref(),Ok(v));
+    }
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx314-premium-motion");
+    std::fs::create_dir(&dir).expect("fresh owned output");
+    let island=Island::open(false).expect("own HWND");
+    let d=&island.data;let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
+    d.look.set(look::Look{click:true,..Default::default()});d.system_reduced.set(false);
+    d.set_living(behavior::Living{ambient:0,cursor:0,..Default::default()});
+    let render=||{d.paint_layout(false);assert!(d.present(w,None));assert!(!d.flat.get()&&!d.region_failed.get());};
+    let run=|ms:u64,step:u64|{let now=Instant::now();while now.elapsed()<Duration::from_millis(ms){
+        render();std::thread::sleep(Duration::from_millis(step));
+    }};
+    let start=||{
+        PHASE_TRACE.set(Some(PhaseTrace::new()));
+        TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,
+            selected:vec![],selected_bytes:0,stream:Stream::default()}));
+    };
+    let finish=|path:&std::path::Path,mode:u8|{
+        let t=TAPE.take().unwrap();let p=PHASE_TRACE.take().unwrap();
+        assert!(t.rows.len()>=10&&t.rows.len()==p.frame&&t.stream.count as usize==p.frame);
+        if mode==0{assert_eq!(p.drawn,0);assert_eq!(p.active,0);}
+        else if mode==13{assert!(p.drawn>0);assert_eq!(p.active,0);}
+        else{assert!(p.drawn>0&&p.active>0,"animated mode did not advance");}
+        std::fs::create_dir(path).unwrap();
+        let mut out=std::fs::File::create(path.join("frames.csv")).unwrap();
+        writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
+        for r in &t.rows{writeln!(out,"{r}").unwrap();}
+        t.stream.write(path);
+        let mut out=std::fs::File::create(path.join("phase-calls.csv")).unwrap();
+        writeln!(out,"frame_id,us,kind,mode,speed,reverse,phase_before,phase_after,dt_used,perimeter_ratio,signed_rate,allowed,progress,source,left,top,right,bottom").unwrap();
+        for r in &p.calls{writeln!(out,"{r}").unwrap();}
+        let mut out=std::fs::File::create(path.join("rims.csv")).unwrap();
+        writeln!(out,"frame_id,us,kind,mode,phase,progress,left,top,right,bottom,radius,inset,perimeter,origin_s,peak_s,sample_0,sample_25,sample_50,sample_75,album_available").unwrap();
+        for r in &p.rims{writeln!(out,"{r}").unwrap();}
+        println!("NX314_PHASE_TRACE mode={mode:02} frames={} calls={} rims={} active={}",p.frame,p.calls.len(),p.rims.len(),p.active);
+    };
+    let begin=|page:Page,mode:u8,source:usize|{
+        d.no_motion.set(true);d.dismiss_expansion();
+        d.page.set(page);d.origin.set(source);d.set_behavior(behavior::Behavior{border:mode,brightness:78,glow:66,..Default::default()});
+        d.magnet.set(Default::default());d.no_motion.set(false);d.light_since.set(None);
+        d.sync_border();render();
+    };
+    for mode in 0..=14{
+        d.reference_privacy.set(1);
+        begin(Page::Home,mode,1);
+        start();
+        run(250,65);d.pinned.set(true);d.target();run(430,25);
+        run(4900,120);
+        d.dismiss_expansion();run(90,18);d.pinned.set(true);d.target();run(420,25);
+        d.dismiss_expansion();run(400,25);run(200,70);
+        finish(&dir.join(format!("mode-{mode:02}")),mode);
+    }
+    println!("NX314_PREMIUM_PHASE modes=15 raw_flows=15 phase=PASS desktop=NOT_CAPTURED providers=OFF");
+    let pages=dir.join("pages");std::fs::create_dir(&pages).unwrap();
+    for (name,page,source) in [("music",Page::Music,0),("pc",Page::Pc,1),("tools",Page::Tools,1),
+        ("widgets",Page::Widgets,1),("aurora",Page::Aurora,1),("volume",Page::Volume,1),("power",Page::Power,1),("privacy-demo",Page::PrivacyFixture,2)]{
+        d.media_enabled.set(page==Page::Music);
+        *d.media_view.borrow_mut()=if page==Page::Music{
+            Snapshot{generation:1,track_revision:1,title:"Тихий космос — синтетический длинный заголовок".into(),
+                artist:"NEXORA QA".into(),source:"Тестовый плеер".into(),state:"Воспроизводится",
+                actions:Action::Pause.bit(),..Snapshot::default()}
+        }else{Snapshot::default()};
+        begin(page,1,source);
+        start();run(140,35);d.pinned.set(true);d.target();run(85,18);d.dismiss_expansion();run(45,15);
+        d.pinned.set(true);d.target();run(420,23);run(250,70);d.dismiss_expansion();run(440,22);
+        finish(&pages.join(name),1);
+    }
+    assert!(d.media_client.borrow().is_none());
+    assert!(!d.has_clipboard_toast_payload());
+    println!("NX314_PREMIUM_PAGES pages=8 raw_flows=8 reversals=YES desktop=NOT_CAPTURED providers=OFF clipboard=EXCLUDED_PRIVATE_SURFACE");
 }

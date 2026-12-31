@@ -562,14 +562,9 @@ fn contour_points(r: Rect, radius: f32, inset: f32) -> Vec<(PointF, f32)> {
     }
     points
 }
-/// Arclength fraction from the top-left tangent to the crown center.
-fn contour_anchor(r:Rect,radius:f32,inset:f32)->f32 {
-    let w=(r.r-r.l)as f32-2.*inset;let h=(r.b-r.t)as f32-2.*inset;
-    if w<=0.||h<=0.{return 0.;}
-    let a=(radius-inset).max(0.5).min(w/2.).min(h/2.);
-    let x=(w-2.*a).max(0.);let y=(h-2.*a).max(0.);
-    x/2./(2.*(x+y)+std::f32::consts::TAU*a).max(0.01)
-}
+// Stable path origin is the upper-left horizontal tangent in both shapes.
+// Its physical position moves with geometry but its cyclic coordinate is 0.
+// Never rotate the normalized color field separately during the morph.
 /// A bounded segmented path uses exactly the same geometry and phase in each optical layer.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::behavior::Behavior, phase: f32, progress:f32, inner:u32, album:Option<u32>) {
@@ -582,6 +577,8 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
     // Widen the soft spill within the existing rounded mask; do not create a
     // second window or make the transparent click-through gap visible.
     let inner_points=if p>0. && inner!=0 {contour_points(r,radius,inset+3.*p*px)}else{Vec::new()};
+    #[cfg(all(test,feature="gsmtc-media"))]
+    super::liquid_qa::rim_sample(r,radius,inset,behavior,phase,p,album);
     let layers=[(&points,inset,width+8.*p*px,p*behavior.glow as f32/100.*0.13),
         (&inner_points,inset+3.*p*px,width+5.*p*px,p*inner as f32/100.*0.14),
         (&points,inset,width+(3.+p)*px,behavior.glow as f32/100.*(0.24+0.10*p)),
@@ -602,11 +599,10 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
             unsafe{GdipDeletePen(pen);}
             continue;
         }
-        // Preserve compact mapping, and continuously approach the crown-centred
-        // origin as the shell expands; all layers share the same flow clock.
-        let anchor=p*contour_anchor(r,radius,layer_inset);
+        // Every layer retains the same normalized start and direction,
+        // regardless of morph progress and absolute perimeter length.
         for edge in path.windows(2) {
-            let at=((edge[0].1+edge[1].1)/2.-anchor).rem_euclid(1.);
+            let at=((edge[0].1+edge[1].1)*0.5).rem_euclid(1.);
             let (rgb,opacity)=behavior.color_context(at,phase,album);
             let color = ((opacity as f32*strength).round() as u32)<<24 | rgb;
             let segment=[edge[0].0,edge[1].0];
@@ -627,6 +623,8 @@ fn contour_geometry_closes_without_corner_gaps() {
         assert!(p.windows(2).all(|p|p[0].1<=p[1].1));
         assert!(p.iter().all(|(p,_)|p.x>=1.99 && p.y>=1.99 && p.x<=w as f32-1.99 && p.y<=h as f32-1.99));
         assert_eq!(p.first().unwrap().1,0.);
+        let tangent=20f32.min(h as f32/2.);
+        assert!((p[0].0.x-tangent).abs()<0.01 && (p[0].0.y-2.).abs()<0.01);
         assert!((p.last().unwrap().1-1.).abs()<0.001);
     }
 }
