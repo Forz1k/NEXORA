@@ -522,66 +522,108 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
     unsafe { DeleteObject(pen) };
 }
 
-/// Type catalogue miniatures, never a live widget frame. The only numeric
-/// values are the same local time/date already available to the catalogue.
-/// A metric has empty axes (no fake curve), a note has no private text.
+/// Type catalogue miniatures, never a live widget frame. Clock/calendar use
+/// local time/date already displayed on this page. Other types use *empty*
+/// schematic layouts: no fabricated samples, device states, completed tasks,
+/// user photos, or note text. Small/compressed rows keep the strict glyph.
 fn widget_miniature(dc:Raw,glyph:Icon,r:Rect,time:[u16;8],ink:u32)->bool{
     let side=(r.r-r.l).min(r.b-r.t);
-    if side<20{return false;}
+    if side<28{return false;}
     let f=|x:f32,y:f32|glass::PointF{
         x:r.l as f32+x*side as f32/24.,y:r.t as f32+y*side as f32/24.
     };
-    let stroke=(side as f32/16.).clamp(1.,2.);
+    let stroke=(side as f32/24.).clamp(1.,1.75);
     let path=|pts:&[(f32,f32)]|pts.iter().map(|&(x,y)|f(x,y)).collect::<Vec<_>>();
+    let band=|l:i32,t:i32,r_:i32,b:i32|scene::rect(r.l+side*l/24,r.t+side*t/24,r.l+side*r_/24,r.t+side*b/24);
+    let empty_rail=|y:f32|path(&[(3.,y),(21.,y),(21.,y+3.),(3.,y+3.),(3.,y)]);
+    let dash=|x:f32,y:f32|path(&[(x,y),(x+3.,y)]);
     match glyph{
         Icon::Clock=>{
-            let circle=(0..=16).map(|i|{
-                let a=i as f32*std::f32::consts::TAU/16.;
-                f(12.+8.8*a.sin(),12.-8.8*a.cos())
-            }).collect::<Vec<_>>();
-            let hand=|fraction:f32,reach:f32|{
-                let a=fraction*std::f32::consts::TAU;
-                vec![f(12.,12.),f(12.+reach*a.sin(),12.-reach*a.cos())]
-            };
-            let hour=(time[4]%12)as f32/12.+time[5]as f32/720.;
-            glass::lines(dc,&[circle,hand(hour,4.6),hand(time[5]as f32/60.,6.6)],stroke,ink)
+            // Actual local digital clock; this is a catalogue form, not an
+            // assertion that a desktop clock is enabled or running.
+            if side>=36{
+                let value=format!("{:02}:{:02}",time[4],time[5]);
+                label_center(dc,&value,band(1,5,23,17),(side*7/24).max(10),650,ink);
+                glass::lines(dc,&[path(&[(7.,18.),(17.,18.)])],stroke,ink)
+            }else{
+                let circle=(0..=20).map(|i|{
+                    let a=i as f32*std::f32::consts::TAU/20.;
+                    f(12.+8.8*a.sin(),12.-8.8*a.cos())
+                }).collect::<Vec<_>>();
+                let hand=|part:f32,len:f32|{let a=part*std::f32::consts::TAU;vec![f(12.,12.),f(12.+len*a.sin(),12.-len*a.cos())]};
+                glass::lines(dc,&[circle,hand(time[4]as f32/12.+time[5]as f32/720.,4.6),
+                    hand(time[5]as f32/60.,6.6)],stroke,ink)
+            }
         }
         Icon::Calendar=>{
             let ok=glass::lines(dc,&[
                 path(&[(3.,5.),(21.,5.),(21.,21.),(3.,21.),(3.,5.)]),
                 path(&[(3.,9.),(21.,9.)]),path(&[(8.,3.),(8.,6.)]),path(&[(16.,3.),(16.,6.)])
             ],stroke,ink);
-            if ok{
-                let area=scene::rect(r.l+3,r.t+(side*9/24),r.r-3,r.b-1);
-                label_center(dc,&format!("{}",time[3]),area,(side*10/24).max(8),600,ink);
-            }
+            if ok{label_center(dc,&format!("{}",time[3]),band(5,9,19,21),(side*10/24).max(10),600,ink);}
             ok
         }
+        Icon::Pc=>{
+            // Empty summary rows (no fake CPU/RAM/temperature reading).
+            glass::lines(dc,&[
+                path(&[(3.,4.),(21.,4.),(21.,20.),(3.,20.),(3.,4.)]),
+                path(&[(5.,8.),(12.,8.)]),dash(16.,8.),
+                path(&[(5.,12.),(10.,12.)]),dash(16.,12.),
+                path(&[(5.,16.),(13.,16.)]),dash(16.,16.)
+            ],stroke,ink)
+        }
         Icon::Chip=>{
+            // Unfilled graph frame and ticks only, not a synthetic curve.
             glass::lines(dc,&[
                 path(&[(4.,4.),(4.,20.),(21.,20.)]),
                 path(&[(3.,8.),(5.,8.)]),path(&[(3.,14.),(5.,14.)]),
                 path(&[(10.,19.),(10.,21.)]),path(&[(16.,19.),(16.,21.)]),
-                path(&[(10.,12.),(15.,12.)])
+                dash(16.,5.)
             ],stroke,ink)
         }
         Icon::Gpu=>{
-            // Two unfilled capacity tracks: the catalogue illustrates form,
-            // not observed utilization or a fictitious load history.
-            glass::lines(dc,&[
-                path(&[(3.,6.),(21.,6.),(21.,11.),(3.,11.),(3.,6.)]),
-                path(&[(3.,14.),(21.,14.),(21.,19.),(3.,19.),(3.,14.)])
-            ],stroke,ink)
+            glass::lines(dc,&[empty_rail(6.),empty_rail(15.),dash(16.,3.)],stroke,ink)
         }
         Icon::Note|Icon::Check=>{
-            let note=path(&[(5.,3.),(19.,3.),(19.,21.),(5.,21.),(5.,3.)]);
+            let note=path(&[(4.,3.),(20.,3.),(20.,21.),(4.,21.),(4.,3.)]);
             if glyph==Icon::Check{
-                glass::lines(dc,&[note,path(&[(7.,8.),(8.5,9.5),(11.,6.5)]),
-                    path(&[(13.,8.),(17.,8.)]),path(&[(7.,14.),(10.,14.)]),path(&[(13.,14.),(17.,14.)])],stroke,ink)
+                // Empty task boxes; never suggest that anyone completed tasks.
+                glass::lines(dc,&[note,path(&[(6.,6.),(9.,6.),(9.,9.),(6.,9.),(6.,6.)]),
+                    path(&[(11.,7.5),(17.,7.5)]),path(&[(6.,13.),(9.,13.),(9.,16.),(6.,16.),(6.,13.)]),
+                    path(&[(11.,14.5),(17.,14.5)])],stroke,ink)
             }else{
-                glass::lines(dc,&[note,path(&[(8.,8.),(16.,8.)]),
-                    path(&[(8.,12.),(16.,12.)]),path(&[(8.,16.),(13.,16.)])],stroke,ink)
+                glass::lines(dc,&[note,path(&[(7.,7.),(17.,7.)]),path(&[(7.,11.),(17.,11.)]),
+                    path(&[(7.,15.),(14.,15.)])],stroke,ink)
             }
+        }
+        Icon::Network=>{
+            glass::lines(dc,&[
+                path(&[(7.,11.),(7.,4.),(4.,7.)]),path(&[(7.,4.),(10.,7.)]),dash(15.,7.),
+                path(&[(7.,13.),(7.,20.),(4.,17.)]),path(&[(7.,20.),(10.,17.)]),dash(15.,17.)
+            ],stroke,ink)
+        }
+        Icon::Power=>{
+            // A source-type plug plus an empty value slot; no battery assumed.
+            stroke_icon(dc,Icon::Power,band(3,3,14,14).l,band(3,3,14,14).t,side*11/24,ink);
+            glass::lines(dc,&[path(&[(3.,18.),(21.,18.)]),dash(16.,8.)],stroke,ink)
+        }
+        Icon::Uptime=>{
+            stroke_icon(dc,Icon::Clock,band(3,3,14,14).l,band(3,3,14,14).t,side*11/24,ink);
+            label_center(dc,"—",band(3,15,21,23),(side*6/24).max(9),600,ink);
+            true
+        }
+        Icon::Disk=>{
+            glass::lines(dc,&[
+                path(&[(3.,6.),(21.,6.),(21.,20.),(3.,20.),(3.,6.)]),empty_rail(10.),
+                path(&[(5.,16.),(9.,16.)]),dash(16.,16.)
+            ],stroke,ink)
+        }
+        Icon::Photo=>{
+            // Empty photo frame with crop corners; no user image is loaded.
+            glass::lines(dc,&[
+                path(&[(3.,4.),(21.,4.),(21.,20.),(3.,20.),(3.,4.)]),
+                path(&[(9.,9.),(6.,9.),(6.,12.)]),path(&[(15.,15.),(18.,15.),(18.,12.)])
+            ],stroke,ink)
         }
         _=>false,
     }
@@ -804,8 +846,18 @@ fn music_info_ready(d:&Data,g:super::liquid::FrameGeometry)->bool{
     if d.media_layout.get()==MediaLayout::LyricsOnly{return false;}
     let gate=page_gate(d,g);
     let bounds=music_info_bounds(d,g);
-    gate.opacity(bounds)>0 && travelling_cover(d,g).is_none_or(|art|
-        !rects_near(translated(bounds,gate.offset),art,d.dip(6)))
+    gate.opacity(bounds)>0 && travelling_cover(d,g).is_none_or(|art|{
+        let current=translated(bounds,gate.offset);
+        let dest=scene::media_cover(g.target.r-g.target.l,d.media_layout.get());
+        let nominal=d.dip(dest.r-dest.l-2).min(d.dip(d.fit_y(dest.b-1)-d.fit_y(dest.t+1)));
+        let title_y=current.t+d.dip(18);
+        // The p=.50 Split frame used to land text far below the travelling
+        // thumbnail just because the text fit. Retain the moving pair until
+        // their actual rows, cover size and spacing read as a single object.
+        !rects_near(current,art,d.dip(6)) && art.b-art.t>=nominal*2/3
+            && title_y>=art.t && title_y<=art.b
+            && (art.t-d.dip(d.fit_y(dest.t))).abs()<=d.dip(36)
+    })
 }
 struct PcMeters{
     is_live:bool,
@@ -1309,6 +1361,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt("Аврора",left,137,right,178,34,650,ink);
                 txt("Локальный диалог через Studio",left,185,right,213,17,500,ink);
                 txt(status,left,222,right,253,13,500,low);
+                if !active{
+                    // Honest guidance in the unused right column when there is
+                    // NO verified local route. No dead CTA, voice/listening,
+                    // simulated chat, or animated replacement of the portrait.
+                    rounded(dc,rect(left,264,right,265),dp(1),blend(edge,panel,35));
+                    txt("ОТКРЫТИЕ",left,275,right,295,11,600,low);
+                    txt("Открой Studio через трей NEXORA",left,297,right,322,14,600,ink);
+                    txt("Текст и голос здесь не отправляются",left,324,right,348,12,400,low);
+                }
             }
         }
         Page::Clipboard => {
@@ -1372,18 +1433,18 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     "Заметки: открыть редактор отдельно"
                 }
                 super::RouteResult::Ready if active => "Заметки откроются в редакторе Studio",
-                super::RouteResult::Ready => "Заметки: открой Studio через трей NEXORA",
+                super::RouteResult::Ready => "Открой Studio через трей NEXORA",
             };
-            txt(
-                status,
-                20,
-                206,
-                w - 18,
-                235,
-                if w < 550 { 11 } else { 13 },
-                400,
-                low,
-            );
+            if !active{
+                // Same read-only unavailable tool row, visually aligned with
+                // the actual Timer and Clipboard routes but with no arrow,
+                // hit surface, or request into an absent notes editor.
+                icon(Icon::Note,30,211,24,low);
+                txt("Заметки",66,197,w-18,218,14,600,ink);
+                txt(status,66,218,w-18,242,if w<550{11}else{12},400,low);
+            }else{
+                txt(status,20,206,w-18,235,if w<550{11}else{13},400,low);
+            }
         }
         Page::Widgets => {
             let small = scene::narrow(w);
@@ -1410,15 +1471,24 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let gate=super::morph_text::group(dc,band);
                     if !gate.visible{continue;}
                     let glyph_bounds=scene::rect(dp(r.l+2),dp(group.icon_top-2),dp(r.l+group.icon_size+6),dp(group.icon_top+group.icon_size+2));
-                    if !hc{wash(glyph_bounds,7,blend(card,ink,5),panel);}
+                    if !hc{
+                        let top=blend(card,ink,if group.icon_size>=28{9}else{5});
+                        wash(glyph_bounds,if group.icon_size>=28{9}else{7},top,panel);
+                        if group.icon_size>=28 && look.theme!=4{
+                            // Quiet material edge of a schematic miniature, not
+                            // a selected widget/checkbox or decorative neon tile.
+                            let crown=scene::rect(glyph_bounds.l+dp(7),glyph_bounds.t+dp(2),glyph_bounds.r-dp(7),glyph_bounds.t+dp(3));
+                            rounded(dc,crown,dp(1),blend(top,low,13));
+                        }
+                    }
                     let glyph_ink=blend(ink,low,28);
                     let x=dp(r.l+4);let y=dp(group.icon_top);let size=dp(group.icon_size);
                     let mini=scene::rect(x,y,x+size,y+size);
                     if hc||!widget_miniature(dc,glyph,mini,time,glyph_ink){
                         stroke_icon(dc,glyph,x,y,size,glyph_ink);
                     }
-                    label(dc,title,scene::rect(dp(r.l+34),dp(group.title_top),dp(r.r-4),dp(group.title_bottom)),dp(group.title_size),600,ink);
-                    label(dc,detail,scene::rect(dp(r.l+34),dp(group.title_bottom),dp(r.r-4),dp(group.detail_bottom)),dp(group.detail_size),400,low);
+                    label(dc,title,scene::rect(dp(r.l+group.label_left),dp(group.title_top),dp(r.r-4),dp(group.title_bottom)),dp(group.title_size),600,ink);
+                    label(dc,detail,scene::rect(dp(r.l+group.label_left),dp(group.title_bottom),dp(r.r-4),dp(group.detail_bottom)),dp(group.detail_size),400,low);
                 }
             }else{
             let entries = scene::widget_catalog(&clock, &date);
@@ -1518,6 +1588,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let ram=memory_value.map(|(used,total)|format!("{} / {} ГБ",gib(used),gib(total))).unwrap_or_else(||"—".into());
             let used=memory_value.and_then(|(used,total)|(total>0&&used<=total).then(||(used as u128*10_000/total as u128)as u32));
             if !scene::narrow(w){
+                txt("Ресурсы компьютера",30,105,w/2,121,12,600,ink);
+                let source=match (is_live,cpu_value.is_some(),used.is_some()){
+                    (true,true,true)=>"Свежие замеры",
+                    (true,false,false)=>"Нет свежих замеров",
+                    (true,_,_)=>"Часть данных недоступна",
+                    (false,false,false)=>"Нет измерений",
+                    (false,_,_)=>"Разовый снимок",
+                };
+                label_right(dc,source,rect(w/2,104,w-30,121),dp(11),500,low);
                 let surface=rect(16,122,w-16,278);
                 if hc{wash(surface,17,card,panel);}
                 page_entry_accent(surface,theme(0x25b5d6,8),cpu_value.is_some()||used.is_some());
@@ -1540,8 +1619,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             let _=glass::polygon(dc,&under,blend(panel,metric,8));
                             let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
                             txt(&format!("Замеров: {}",points.len()),l,220,right,238,11,400,low);
-                        }else{txt("Первое измерение",l,197,right,228,12,400,low);}
-                    }else{txt("Нет измерения",r.l,195,r.r,231,12,400,low);}
+                        }else{txt(if is_live{"Текущий замер · без истории"}else{"Разовое измерение"},l,197,right,228,12,400,low);}
+                    }else{txt(if is_live{"Нет свежего замера"}else{"Нет измерения"},r.l,195,r.r,231,12,400,low);}
                 }
                 rounded(dc,rect(30,239,w-30,240),dp(1),blend(edge,panel,45));
                 txt("GPU и VRAM · Нет измерений",30,244,w-30,270,12,400,low);
@@ -1608,7 +1687,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 );
             }
             let status = if is_live{
-                if narrow{"CPU/RAM в реальном времени"}else{"CPU/RAM обновляются · остальное: снимок по запросу"}
+                match (cpu_value.is_some(),used.is_some(),narrow){
+                    (true,true,true)=>"CPU/RAM · свежие данные",
+                    (true,true,false)=>"CPU/RAM · свежие замеры, остальное: снимок по запросу",
+                    (false,false,true)=>"Нет свежих CPU/RAM",
+                    (false,false,false)=>"Нет свежих замеров CPU/RAM · снимок системы по запросу",
+                    (_,_,true)=>"CPU/RAM · частично",
+                    (_,_,false)=>"CPU/RAM · часть данных недоступна, снимок по запросу",
+                }
             }else{match &*view {
                 super::pc::View::Idle => "Снимок по запросу",
                 super::pc::View::Reading => "Чтение · окно CPU около 1 с",
@@ -1653,7 +1739,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     label_right(dc,&weather.temperature(),rect(a.weather.l,105,a.weather.r,121),dp(13),500,ink);
                     label_right(dc,&format!("{} · {}",weather.city,weather.detail()),rect(a.weather.l,122,a.weather.r,139),dp(11),400,low);
                 }else{
-                    label_right(dc,"Нет свежих данных о погоде",rect(a.weather.l,105,a.weather.r,139),dp(11),400,low);
+                    label_right(dc,"Нет свежих данных о погоде",rect(a.weather.l,105,a.weather.r,139),
+                        dp(if look.theme==4{12}else{11}),if look.theme==4{500}else{400},low);
                 }
                 let context=rect(a.context.l,a.context.t,a.context.r,a.context.b);
                 if hc{wash(context,17,card,panel);}
@@ -1710,7 +1797,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     }
                 }
                 txt("Быстрые настройки",24,318,w/2,336,12,600,ink);
-                label_right(dc,"Открывают настройки",rect(w/2,318,w-24,336),dp(11),400,low);
+                label_right(dc,"Открывают настройки",rect(w/2,318,w-24,336),
+                    dp(if look.theme==4{12}else{11}),if look.theme==4{500}else{400},low);
             } else {
                 let [clock,cpu,ram,strip]=scene::home_cards(w);
                 let small=scene::narrow(w);
@@ -1908,7 +1996,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt("Недостаточно места для статуса",28,445,w-25,486,12,500,low);
             }else if missing==5 {
                 txt("Нет свежих системных данных",28,panel_top+22,w-28,panel_top+43,14,600,ink);
-                txt(if w>=620 {"Сеть, Bluetooth и аудио пока не измерены · VPN не проверяется"}else{"Сеть, Bluetooth, аудио · VPN не проверяется"},28,panel_top+44,w-28,492,11,400,low);
+                txt(if w>=620 {"Сеть, Bluetooth и аудио пока не измерены · VPN не проверяется"}else{"Сеть, Bluetooth, аудио · VPN не проверяется"},
+                    28,panel_top+44,w-28,492,if look.theme==4&&w>=620{12}else{11},if look.theme==4{500}else{400},low);
             }else{for (index,(r,(name,value))) in scene::home_status_cells(w).into_iter().zip(values).enumerate(){
                 // One status rail instead of six competing cards at the full width.
                 if w<620{wash(r,8,blend(card,tile,9),panel);}
@@ -2273,16 +2362,26 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             ink
         };
         let face = lift(face, hot);
+        let route_feedback=if quick&&!transforming{
+            d.press_phase(now).filter(|(x,y,_)|*x>=r.l&&*x<r.r&&*y>=r.t&&*y<r.b)
+        }else{None};
         if quick && !hc {
-            // These are navigation routes, not stateful toggles. At full width
-            // the shared glass group is the surface; only hover reveals a
-            // quiet neutral button. Narrow icon-only routes retain a hit cue.
+            // Actual routes, not On/Off toggles. A quiet recessed icon well
+            // indicates they are actions; only real pointer/press feedback
+            // lights the whole hit target and shows the directional cue.
             let area=rect(r.l,r.t,r.r,r.b);
-            if hot {
-                box_(area,12,blend(card,ink,8),blend(edge,ink,16));
-                if w>=620{icon(Icon::Forward,r.r-16,r.t+5,12,low);}
+            if hot||route_feedback.is_some() {
+                let gain=route_feedback.map_or(0,|(_,_,p)|((1.-p)*12.)as u32);
+                box_(area,12,blend(card,ink,10+gain),blend(edge,ink,24+gain));
+                if w>=620{icon(Icon::Forward,r.r-16,r.t+5,12,ink);}
             } else if w<620 {
                 wash(area,12,tile,panel);
+            }else{
+                let top=d.fit_y(r.t);let end=d.fit_y(r.t+41);
+                let side=36.min((end-top-3).max(1));
+                let cx=(r.l+r.r)/2;let y=(top+end-side)/2;
+                let well=scene::rect(dp(cx-side/2),dp(y),dp(cx-side/2+side),dp(y+side));
+                wash(well,11,blend(card,ink,6),panel);
             }
         } else if page==Page::Tools && !tab && !hc && !hot {
             rounded(dc,rect(r.l,r.b,r.r,r.b+1),dp(1),blend(edge,panel,45));
@@ -2428,13 +2527,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 &b.text,
                 data,
                 dp(if quick&&!scene::narrow(w){scene::home_quick_label_size(w)}else{12}),
-                500,
-                if quick { low } else { fore },
+                if quick&&(hot||route_feedback.is_some()){600}else{500},
+                if quick { if hot||route_feedback.is_some(){ink}else{low} } else { fore },
             );
         } else if wide > 24 && !b.text.is_empty() {
-            if page==Page::Tools && b.target==Target::Tab(Page::Clipboard) && w>=550{
-                txt(&b.text,l,r.t,r.r-30,r.b,13,500,fore);
-                icon(Icon::Forward,r.r-24,(r.t+r.b)/2-8,16,low);
+            if page==Page::Tools && b.target==Target::Tab(Page::Clipboard){
+                let right=if w>=550{r.r-30}else{r.r-6};
+                let mid=r.t+20;
+                txt(&b.text,l,r.t+1,right,mid,13,600,fore);
+                txt("История по согласию",l,mid,right,r.b-1,11,400,low);
+                if w>=550{icon(Icon::Forward,r.r-24,(r.t+r.b)/2-8,16,low);}
             }else if b.icon.is_none() {
                 label_center(dc, &b.text, rect(l, r.t, r.r - 7, r.b), dp(13), 600, fore);
             } else {
@@ -2545,17 +2647,26 @@ fn assert_intermediate_geometry(d:&Data){
         if width>=620 {
             let late=home_projection(d,frame(0.75)).expect("late Home projection");
             assert!(late.metrics.is_some()&&late.media.is_some()&&late.routes.is_some(),"Home middle composition missing");
+            assert!(late.nav.is_some(),"Home late passive nav missing");
+            let near=home_projection(d,frame(0.9)).expect("near Home projection");
+            assert!(near.nav.is_some()&&near.footer.is_some(),"Home near-rest composition missing");
+            if let Some((_,r,_,cols))=late.routes.filter(|(_,_,_,cols)|*cols==6){
+                let cell=(d.logical(r.r-r.l)-6*(cols as i32-1))/cols as i32;
+                let size=if cell>=91{12}else if cell>=84{11}else{10};
+                for (_,name,_) in scene::SettingsLink::ROW{assert!(text_fits_in(d,name,size,500,2,cell-2),"projected route label {name}");}
+            }
         }
         for source in 0..3{
             for step in 0..=200{
                 let g=FrameGeometry::new(row,source,scene::rect(left,0,left+width,Page::Home.size().1),step as f32/200.,true);
                 if let Some(plan)=home_projection(d,g){
                     let mut groups=vec![plan.title];
+                    groups.extend(plan.nav);groups.extend(plan.weather);
                     groups.extend(plan.summary);
                     if let Some(pair)=plan.metrics{groups.extend(pair);}
                     groups.extend(plan.media);
                     if let Some((heading,row,next,_))=plan.routes{groups.extend([heading,row]);groups.extend(next);}
-                    groups.extend(plan.footer);
+                    groups.extend(plan.footer);groups.extend(plan.actions);
                     let gate=shell_gate(d,g);
                     let marker=moving_privacy_marker(d,g).map(|(r,_)|r);
                     for (i,&r) in groups.iter().enumerate(){
@@ -2625,6 +2736,11 @@ fn assert_intermediate_geometry(d:&Data){
             let row=scene::compact_layout_sized(width.max(scene::COMPACT_ENVELOPE_W),145,190);
             let mut seen=0;
             let mut lyric_previews=0;
+            let mut supplementary=0;
+            if layout==MediaLayout::Split&&width>=620{
+                let mid=FrameGeometry::new(row,0,target,0.5,true);
+                assert!(!music_info_ready(d,mid)&&music_anchor(d,mid).is_some(),"Split must retain mid-flight title/cover pair");
+            }
             let box_=scene::media_player(width,layout);
             let plate=scene::rect(d.dip(box_.l),d.dip(d.fit_y(box_.t)),d.dip(box_.r),d.dip(d.fit_y(box_.b)));
             for source in 0..3{
@@ -2649,9 +2765,22 @@ fn assert_intermediate_geometry(d:&Data){
                         assert!(travelling_cover(d,g).is_none_or(|p|!rects_near(r,p,d.dip(6))));
                         assert!(anchor.is_none_or(|(title,detail)|!rects_near(r,title,d.dip(4))&&detail.is_none_or(|b|!rects_near(r,b,d.dip(4)))));
                     }
-                    if let Some(r)=music_mode_preview(d,g,anchor){
-                        assert!(gate.opacity(r)>0);
+                    let nav=music_passive_nav(d,g,anchor);
+                    if let Some(r)=nav{
+                        assert!(gate.opacity(r)>=160);
+                        assert!(travelling_cover(d,g).is_none_or(|a|!rects_near(r,a,d.dip(5))));
+                    }
+                    let meta=anchor.and_then(|a|music_anchor_meta(d,g,a));
+                    if let Some(r)=meta{
+                        supplementary+=1;
+                        assert!(gate.opacity(r)>=160&&!music_info_ready(d,g));
                         assert!(preview.is_none_or(|p|!rects_near(r,p,d.dip(5))));
+                    }
+                    if let Some(r)=music_mode_preview(d,g,anchor){
+                        assert!(gate.opacity(r)>=160);
+                        assert!(preview.is_none_or(|p|!rects_near(r,p,d.dip(5))));
+                        assert!(nav.is_none_or(|p|!rects_near(r,p,d.dip(4))));
+                        assert!(meta.is_none_or(|p|!rects_near(r,p,d.dip(4))));
                     }
                     if sheet&&layout==MediaLayout::LyricsOnly{assert!(anchor.is_none());}
                     if let Some((r,detail))=anchor{
@@ -2671,6 +2800,7 @@ fn assert_intermediate_geometry(d:&Data){
             }
             assert!(seen>0,"music anchor absent for {layout:?} {width} DIP");
             if scene::media_lyrics(width,layout).is_some(){assert!(lyric_previews>0,"adaptive lyric preview absent for {layout:?} {width} DIP");}
+            if width==640&&layout==MediaLayout::CoverOnly{assert!(supplementary>0,"no fitted travelling album/source group");}
         }
     }
     d.media_layout.set(previous);
@@ -2684,8 +2814,11 @@ pub(super) fn assert_widget_text_fit(d: &Data, w: i32) {
         for (r,(_,title,detail)) in scene::widget_cards(w).into_iter().zip(scene::widget_list("03:12","27.12")){
             let row=scene::widget_list_row(d.fit_y(r.t),d.fit_y(r.b));
             assert!(row.icon_size>=8 && row.title_top>=d.fit_y(r.t) && row.detail_bottom<=d.fit_y(r.b));
-            assert!(text_fits_in_band(d,title,row.title_size,600,r.l+34,r.r-4,Some(row.title_bottom-row.title_top)),"wide widget title {title}");
-            assert!(text_fits_in_band(d,detail,row.detail_size,400,r.l+34,r.r-4,Some(row.detail_bottom-row.title_bottom)),"wide widget detail {detail}");
+            assert!(row.icon_top-2>=d.fit_y(r.t)&&row.icon_top+row.icon_size+2<=d.fit_y(r.b));
+            assert!(row.label_left>=row.icon_size+10);
+            if d.fit_y(r.b)-d.fit_y(r.t)>=48{assert!(row.icon_size>=40);}
+            assert!(text_fits_in_band(d,title,row.title_size,600,r.l+row.label_left,r.r-4,Some(row.title_bottom-row.title_top)),"wide widget title {title}");
+            assert!(text_fits_in_band(d,detail,row.detail_size,400,r.l+row.label_left,r.r-4,Some(row.detail_bottom-row.title_bottom)),"wide widget detail {detail}");
         }
         return;
     }
@@ -2910,64 +3043,115 @@ fn travelling_timer_caption(d:&Data,g:super::liquid::FrameGeometry,clock:Rect)->
 fn shell_gate(d:&Data,g:super::liquid::FrameGeometry)->super::morph_text::Gate{
     super::morph_text::Gate{shape:d.shape(g.panel,g.progress),offset:0,ramp:d.dip(12)}
 }
+// Passive navigation borrows the real tab layout, no selected backplate,
+// control target, hover, or other interaction exists during morph.
+fn passive_nav_bounds(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
+    let r=scene::rect(a.l+dp(16),dp(65),a.r-dp(16),dp(99));
+    (d.logical(a.r-a.l)>=410&&gate.opacity(r)>=160).then_some(r)
+}
+fn paint_passive_nav(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,low:u32){
+    let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
+    let width=d.logical(a.r-a.l);let wide=width>=500;
+    let Some(band)=passive_nav_bounds(d,g)else{return;};
+    for (index,p) in Page::TABS.iter().copied().enumerate(){
+        let slot=scene::tab_rect_projected(width,index,wide);
+        let (mut name,glyph)=p.nav();
+        if width<520&&p==Page::Tools{name="Инстр.";}
+        let r=scene::rect(a.l+dp(slot.l),band.t,a.l+dp(slot.r),band.b);
+        if gate.opacity(r)==0{continue;}
+        let color=anchor_color(dc,r,if p==d.page.get(){ink}else{low},gate.opacity(band));
+        if wide{
+            let size=if width>=620{13}else if width>=580{12}else{11};
+            let block=dp((((tab_block(name)-22)*size+12)/13+20).min(slot.r-slot.l-2));
+            let x=(r.l+r.r-block)/2;let y=(r.t+r.b-dp(14))/2;
+            stroke_icon(dc,glyph,x,y,dp(14),color);
+            label(dc,name,scene::rect(x+dp(19),r.t,r.r-dp(1),r.b),dp(size),500,color);
+        }else{
+            stroke_icon(dc,glyph,(r.l+r.r-dp(14))/2,r.t+dp(1),dp(14),color);
+            label_center(dc,name,scene::rect(r.l,r.t+dp(17),r.r,r.b),dp(10),500,color);
+        }
+    }
+}
 #[derive(Clone,Copy)]
 struct HomeProjection {
-    title:Rect, split:bool, summary:Option<Rect>,
+    title:Rect, nav:Option<Rect>,weather:Option<Rect>,summary:Option<Rect>,
     metrics:Option<[Rect;2]>, media:Option<Rect>,
-    routes:Option<(Rect,Rect,Option<Rect>,usize)>, footer:Option<Rect>,
+    routes:Option<(Rect,Rect,Option<Rect>,usize)>, footer:Option<Rect>,actions:Option<Rect>,
 }
 fn home_projection(d:&Data,g:super::liquid::FrameGeometry)->Option<HomeProjection>{
     if !home_preview(d,g){return None;}
     let gate=shell_gate(d,g);let a=gate.shape.area;let dp=|v|d.dip(v);
     let h=d.logical(a.b-a.t);let width=d.logical(a.r-a.l);
-    let left=a.l+dp(20);let right=a.r-dp(20);
-    let top=44+((h-36).max(0)/5).min(61);
-    let mut title=scene::rect(left,a.t+dp(top),right,a.t+dp(top+31));
-    if gate.opacity(title)==0{
-        // A short capsule can fit a complete title before the large row fits.
-        title=scene::rect(left,a.t+dp(43),right,a.t+dp(65));
-    }
+    let left=a.l+dp(24);let right=a.r-dp(24);
+    // Anchor to the advancing left inset from the FIRST legible frame.
+    // The title descends as the actual shell makes room for the nav.
+    let top=44+((h-140).max(0)*61/144).min(61);
+    let mut title=scene::rect(left,a.t+dp(top),right,a.t+dp(top+34));
+    if gate.opacity(title)==0{title=scene::rect(left,a.t+dp(43),right,a.t+dp(65));}
     if gate.opacity(title)==0||right-left<dp(126){return None;}
-    let mid=left+(right-left)*55/100;
-    // Both metrics remain the same actual values on reverse. Land in the
-    // right column at virtually the final heights as the shell grows. Keep
-    // the earlier horizontal pair until the whole vertical pair fits.
+    let nav=passive_nav_bounds(d,g).filter(|r|r.b+dp(5)<=title.t);
+    let weather=if nav.is_some()&&width>=510{
+        let r=scene::rect(a.l+dp(width*62/100),title.t,right,title.b);
+        if gate.opacity(r)>0&&r.l-title.l>=dp(190){title.r=r.l-dp(8);Some(r)}else{None}
+    }else{None};
+    let wide_target=!scene::narrow(g.target.r-g.target.l);
+    let divider=a.l+dp(16+(width-32)*58/100);
+    let right_metric=a.r-dp(32);
     let metric_top=title.b+dp(17);
     let row_h=dp(47+((h-230).clamp(0,145)*15/145));
-    let vertical=[scene::rect(mid+dp(14),metric_top,right,metric_top+row_h),
-        scene::rect(mid+dp(14),metric_top+row_h+dp(6),right,metric_top+2*row_h+dp(6))];
+    let vertical=[scene::rect(divider+dp(16),metric_top,right_metric,metric_top+row_h),
+        scene::rect(divider+dp(16),metric_top+row_h+dp(6),right_metric,metric_top+2*row_h+dp(6))];
     let horizontal=[scene::rect(left,metric_top,(left+right)/2-dp(4),metric_top+row_h),
         scene::rect((left+right)/2+dp(4),metric_top,right,metric_top+row_h)];
-    let fits=|pair:[Rect;2]|pair.into_iter().all(|r|gate.opacity(r)>0);
-    let split=width>=350&&fits(vertical);
-    let [cpu,ram]=if split{vertical}else{horizontal};
+    let fits=|pair:[Rect;2]|pair.into_iter().all(|r|gate.opacity(r)>0)&&!rects_near(pair[0],pair[1],0);
+    // Move RAM down first, then move CPU to the right. Both groups are valid
+    // in their intermediate geometry; if a small shell cannot fit, retain the
+    // earlier pair. No animated state, so the same path reverses cleanly.
+    let u=if wide_target{((h-205)as f32/95.).clamp(0.,1.).min(((width-315)as f32/80.).clamp(0.,1.))}else{0.};
+    let ease=|x:f32|{let x=x.clamp(0.,1.);x*x*(3.-2.*x)};
+    let mix=|a:i32,b:i32,t:f32|a+((b-a)as f32*t).round()as i32;
+    let rect_mix=|a:Rect,b:Rect,t:f32|scene::rect(mix(a.l,b.l,t),mix(a.t,b.t,t),mix(a.r,b.r,t),mix(a.b,b.b,t));
+    let projected=[rect_mix(horizontal[0],vertical[0],ease(u*2.-1.)),
+        rect_mix(horizontal[1],vertical[1],ease(u*2.))];
+    let [cpu,ram]=if fits(projected){projected}else{horizontal};
     let metrics=(width>=255&&fits([cpu,ram])).then_some([cpu,ram]);
     let summary=if metrics.is_none(){
         let r=scene::rect(left,title.b+dp(4),right,title.b+dp(28));
         (gate.opacity(r)>0).then_some(r)
     }else{None};
-    let media=metrics.filter(|_|split).and_then(|_|{
-        let r=scene::rect(left,metric_top,mid-dp(7),ram.b);
-        (r.r-r.l>=dp(150)&&gate.opacity(r)>0).then_some(r)
+    let media=metrics.and_then(|pair|{
+        let r=scene::rect(a.l+dp(32),metric_top,divider-dp(16),ram.b);
+        (wide_target&&r.r-r.l>=dp(140)&&r.b-r.t>=dp(79)&&gate.opacity(r)>0
+            &&pair.into_iter().all(|v|!rects_near(v,r,dp(5)))).then_some(r)
     });
     let content_bottom=metrics.map_or(summary.map_or(title.b,|r|r.b),|[cpu,ram]|cpu.b.max(ram.b));
-    // The quick routes are a labelled, passive catalogue until the actual
-    // final buttons arrive. Reveal a complete first/second row, never a stub.
-    let cols=if width>=560 {6}else{3};
-    let start=content_bottom+dp(14);
-    let heading=scene::rect(left,start,right,start+dp(18));
-    let row=scene::rect(left,heading.b+dp(5),right,heading.b+dp(43));
-    let routes=if right-left>=dp(255)&&gate.opacity(heading)>0&&gate.opacity(row)>0{
-        let next=scene::rect(left,row.b+dp(4),right,row.b+dp(42));
+    // 10 DIP Inter-Medium requires ~70 DIP for the longest full route.
+    // At available cell >=78 DIP (with padding) use one row even before
+    // the target width arrives. Native GDI extents are checked in QA.
+    let route_left=a.l+dp(16);let route_right=a.r-dp(16);
+    let cols=if width>=520{6}else{3};
+    let desired=dp(d.fit_y(if wide_target{318}else{280}));
+    let start=(content_bottom+dp(14)).max(a.t+desired.min(a.b-a.t-dp(86)));
+    let heading=scene::rect(route_left,start,route_right,start+dp(18));
+    let row_h=dp(38+((h-345).clamp(0,78)*24/78));
+    let row=scene::rect(route_left,heading.b+dp(4),route_right,heading.b+dp(4)+row_h);
+    let routes=if route_right-route_left>=dp(255)&&gate.opacity(heading)>0&&gate.opacity(row)>0{
+        let next=scene::rect(route_left,row.b+dp(4),route_right,row.b+dp(4)+row_h);
         Some((heading,row,(cols==3&&gate.opacity(next)>0).then_some(next),cols))
     }else{None};
     let footer=routes.and_then(|(_,row,next,cols)|{
         if cols==3&&next.is_none(){return None;}
-        let y=next.unwrap_or(row).b+dp(9);
-        let r=scene::rect(left,y,right,y+dp(23));
-        (gate.opacity(r)>0).then_some(r)
+        let y=(next.unwrap_or(row).b+dp(10)).max(a.t+dp(d.fit_y(if wide_target{420}else{394})));
+        let r=scene::rect(left,y,right,(y+dp(68)).min(a.b-dp(12)));
+        (r.b-r.t>=dp(41)&&gate.opacity(r)>0).then_some(r)
     });
-    Some(HomeProjection{title,split,summary,metrics,media,routes,footer})
+    let actions=footer.and_then(|f|{
+        let y=(f.b+dp(7)).max(a.t+dp(d.fit_y(500)));
+        let r=scene::rect(route_left,y,route_right,y+dp(23));
+        (right-left>=dp(340)&&gate.opacity(r)>0).then_some(r)
+    });
+    Some(HomeProjection{title,nav,weather,summary,metrics,media,routes,footer,actions})
 }
 fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
     let Some(layout)=home_projection(d,g)else{return;};
@@ -2975,11 +3159,17 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
     let dp=|x|d.dip(x);let gate=shell_gate(d,g);
     let tint=|r,c|anchor_color(dc,r,c,gate.opacity(r));
     let greeting=match d.clock()[4]{5..=11=>"Доброе утро",12..=17=>"Добрый день",18..=22=>"Добрый вечер",_=>"Доброй ночи"};
-    let title=layout.title;let spacious=title.r-title.l>=dp(210);
-    let size=if spacious{(d.logical(gate.shape.area.r-gate.shape.area.l)/25+7).clamp(19,24)}else{15};
+    let title=layout.title;let spacious=title.r-title.l>=dp(185);
+    let size=if spacious{(d.logical(gate.shape.area.r-gate.shape.area.l)/25+7).clamp(18,24)}else{15};
     let heading=if spacious{greeting}else{"Главная"};
-    if layout.split{label(dc,heading,title,dp(size),650,tint(title,ink));}
-    else{label_center(dc,heading,title,dp(size),650,tint(title,ink));}
+    if layout.nav.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
+    label(dc,heading,title,dp(size),650,tint(title,ink));
+    if let Some(r)=layout.weather{
+        if let Some(weather)=d.home_weather(){
+            label_right(dc,&weather.temperature(),scene::rect(r.l,r.t,r.r,r.t+dp(16)),dp(12),500,tint(r,ink));
+            label_right(dc,&format!("{} · {}",weather.city,weather.detail()),scene::rect(r.l,r.t+dp(16),r.r,r.b),dp(11),400,tint(r,secondary));
+        }else{label_right(dc,"Нет свежих данных о погоде",r,dp(11),400,tint(r,secondary));}
+    }
     let load=d.home_load();
     if let Some(r)=layout.summary{
         let summary=meter_summary(load.cpu.map(|v|format!("CPU {}%",(v+5)/10)),load.memory);
@@ -2991,9 +3181,15 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
             .then(||(used as u128*1000/total as u128)as u32));
         for (r,name,value,c) in [(cpu,"CPU",cpu_level,0x4be08d),(ram,"RAM",ram_level,0xa67bff)]{
             let caption=scene::rect(r.l,r.t,r.r,r.t+dp(20));
-            let value_text=value.map_or_else(||"Нет данных".to_owned(),|v|format!("{}%",(v+5)/10));
+            let rich_ram=name=="RAM"&&r.r-r.l>=dp(161)&&layout.media.is_some()&&value.is_some();
+            let value_text=if rich_ram{
+                let (used,total)=load.memory.unwrap();
+                let gib=|v:u64|format!("{:.1}",v as f64/1_073_741_824.).replace('.',",");
+                format!("{} / {} ГБ",gib(used),gib(total))
+            }else{value.map_or_else(||"Нет данных".to_owned(),|v|format!("{}%",if name=="RAM"{v/10}else{(v+5)/10}))};
             label(dc,name,caption,dp(12),500,tint(r,secondary));
-            label_right(dc,&value_text,scene::rect(r.l,r.t+dp(18),r.r,r.b-dp(9)),dp(if value.is_some(){20}else{12}),650,tint(r,ink));
+            label_right(dc,&value_text,scene::rect(r.l,r.t+dp(18),r.r,r.b-dp(9)),
+                dp(if rich_ram{16}else if value.is_some(){20}else{12}),650,tint(r,ink));
             // Read-only meter (never an apparent slider). Unavailable = no
             // value/fill, not zero percent on a coloured track.
             if let Some(v)=value{
@@ -3022,25 +3218,36 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
         #[cfg(not(feature="gsmtc-media"))]
         let (glyph,title,sub)=(Icon::Sound,"Медиа недоступны".to_owned(),"В этой сборке".to_owned());
         let y=r.t+dp(28);
-        let size=dp(36);
+        let size=dp((36+((d.logical(gate.shape.area.b-gate.shape.area.t)-300).clamp(0,180)*40/180))
+            .min((d.logical(r.r-r.l)-106).max(36)));
+        let cover=scene::rect(r.l,y,r.l+size,y+size);
+        if !high_contrast(){let look=d.look.get();let _=glass::wash(dc,cover,dp(12)as f32,
+            rgb(look.tint(0x25223a)),rgb(look.tint(0x151025)));}
         let art_ok={
             #[cfg(feature="gsmtc-media")] { !high_contrast()&&track_art(d).is_some_and(|art|art.draw(dc,r.l,y,size)) }
             #[cfg(not(feature="gsmtc-media"))] { false }
         };
-        if !art_ok{stroke_icon(dc,glyph,r.l+dp(5),y+dp(5),dp(26),tint(r,secondary));}
-        let l=r.l+size+dp(9);
-        label(dc,&title,scene::rect(l,y,r.r,y+dp(26)),dp(15),650,tint(r,ink));
-        label(dc,&sub,scene::rect(l,y+dp(26),r.r,y+dp(47)),dp(11),400,tint(r,secondary));
+        if !art_ok{let glyph_size=dp(28).min(size);
+            stroke_icon(dc,glyph,r.l+(size-glyph_size)/2,y+(size-glyph_size)/2,glyph_size,tint(r,secondary));}
+        let l=r.l+size+dp(12);
+        let broad=size>=dp(60);
+        label(dc,&title,scene::rect(l,y,r.r,y+dp(27)),dp(if broad{17}else{15}),650,tint(r,ink));
+        label(dc,&sub,scene::rect(l,y+dp(27),r.r,y+dp(48)),dp(if broad{13}else{11}),400,tint(r,secondary));
     }
     if let Some((heading,row,next,cols))=layout.routes{
-        label(dc,"Настройки · доступны после раскрытия",heading,dp(11),500,tint(heading,secondary));
+        label(dc,"Быстрые настройки",scene::rect(heading.l+dp(8),heading.t,heading.r,heading.b),dp(12),600,tint(heading,ink));
+        if heading.r-heading.l>=dp(320){label_right(dc,"После раскрытия",heading,dp(11),400,tint(heading,secondary));}
         for (index,r) in std::iter::once(row).chain(next).enumerate(){
-            let cell=(r.r-r.l)/cols as i32;
+            let gap=dp(6);
+            let cell=(r.r-r.l-gap*(cols as i32-1))/cols as i32;
+            let icon_band=(r.b-r.t-dp(20)).max(dp(16));
+            let size=dp(26).min(icon_band-dp(3));
+            let text_size=dp(if cell>=dp(91){12}else if cell>=dp(84){11}else{10});
             for (i,(_,name,ic)) in scene::SettingsLink::ROW.iter().skip(index*cols).take(cols).enumerate(){
-                let x=r.l+i as i32*cell;
+                let x=r.l+i as i32*(cell+gap);
                 let color=tint(r,ink);
-                stroke_icon(dc,*ic,x+(cell-dp(17))/2,r.t+dp(1),dp(17),color);
-                label_center(dc,name,scene::rect(x+dp(1),r.t+dp(20),x+cell-dp(1),r.b),dp(11),500,tint(r,secondary));
+                stroke_icon(dc,*ic,x+(cell-size)/2,r.t+(icon_band-size)/2,size,color);
+                label_center(dc,name,scene::rect(x+dp(2),r.t+icon_band,x+cell-dp(2),r.b),text_size,500,tint(r,secondary));
             }
         }
     }
@@ -3051,9 +3258,18 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
             [link_caption(v.links.ethernet),link_caption(v.links.wifi),v.bluetooth.caption(),v.capture.caption()]
                 .into_iter().filter(|s|*s!="Нет данных").count()+usize::from(matches!(v.output,OutputEndpoint::Available{..}))
         });
-        let text=if status==0{"Система · нет свежих данных".to_owned()}else{format!("Система · источники {status} из 5")};
-        label(dc,&text,r,dp(12),500,tint(r,secondary));
-        if r.r-r.l>=dp(380){label_right(dc,state,r,dp(12),500,tint(r,secondary));}
+        let text=if status==0{"Нет свежих системных данных".to_owned()}else{format!("Доступно источников: {status} из 5")};
+        let header=scene::rect(r.l,r.t,r.r,r.t+dp(19));
+        rounded(dc,scene::rect(r.l,r.t,r.r,r.t+dp(1)),dp(1),tint(r,blend(rgb(panel_color(d)),secondary,20)));
+        label(dc,"Состояние системы",header,dp(11),600,tint(r,secondary));
+        label(dc,&text,scene::rect(r.l,r.t+dp(20),r.r,r.t+dp(41)),dp(14),600,tint(r,ink));
+        if r.r-r.l>=dp(380){label_right(dc,state,header,dp(11),500,tint(r,secondary));}
+        if status==0&&r.b-r.t>=dp(61){
+            label(dc,"Сеть, Bluetooth, аудио · VPN не проверяется",scene::rect(r.l,r.t+dp(42),r.r,r.b),dp(11),400,tint(r,secondary));
+        }
+    }
+    if let Some(r)=layout.actions{
+        label(dc,"Таймер  ·  Интервал  ·  Управление  ·  Питание",r,dp(11),500,tint(r,secondary));
     }
 }
 fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u32){
@@ -3152,6 +3368,9 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
     let arrow=scene::rect(dp(g.panel.r-29),dp(14),dp(g.panel.r-13),dp(27));
     let nav=actual(12,59,width-12,105);
     let modes=actual(10,100,width-10,140);
+    // LyricsOnly intentionally has no settled track title. Hand off once the
+    // actual layout selector has room instead of jumping back into the header.
+    if lyrics_only&&gate.opacity(modes)>0&&music_lyric_preview(d,g).is_some(){return None;}
     let track=scene::media_seek(width,d.media_layout.get());
     let timeline=actual(track.l-6,track.t-5,track.r+6,309);
     let previous=scene::transport(width,d.media_layout.get(),Action::Previous);
@@ -3173,13 +3392,27 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
     let a=shape.area;
     let title_h=dp(if a.b-a.t>=dp(150){30}else{23});
     let candidates=if let Some(c)=art{
-        let y=(c.t+c.b-title_h)/2;
-        [scene::rect(c.r+dp(10),y,a.r-dp(20),y+title_h),
-         scene::rect(a.l+dp(20),y,c.l-dp(10),y+title_h),
+        let target=scene::media_info(width,d.media_layout.get());
+        let mix=|a:i32,b:i32,t:f32|a+((b-a)as f32*t).round()as i32;
+        let u=((g.progress-0.48)/0.40).clamp(0.,1.);
+        let u=u*u*(3.-2.*u);
+        let center=(c.t+c.b-title_h)/2;
+        let y=mix(center,dp(d.fit_y(target.t)),u);
+        let final_l=dp(target.l)+page_gate.offset;
+        let final_r=dp(target.r)+page_gate.offset;
+        let left=mix(c.r+dp(10),final_l,u).max(c.r+dp(10));
+        let right=mix(a.r-dp(20),final_r,u).min(a.r-dp(20));
+        [scene::rect(left,y,right,y+title_h),
+         scene::rect(c.r+dp(10),center,a.r-dp(20),center+title_h),
+         scene::rect(a.l+dp(20),center,c.l-dp(10),center+title_h),
          scene::rect(a.l+dp(20),c.b+dp(8),a.r-dp(20),c.b+dp(8)+title_h),
          scene::rect(a.l+dp(20),a.t+dp(40),a.r-dp(20),a.t+dp(40)+title_h)]
     }else{
-        let y=a.t+dp(44);
+        let base=a.t+dp(44);
+        let y=if lyrics_only&&passive_nav_bounds(d,g).is_some(){
+            let t=((g.progress-0.45)/0.28).clamp(0.,1.);
+            base+((dp(d.fit_y(106))-base)as f32*t*t*(3.-2.*t)).round()as i32
+        }else{base};
         [scene::rect(a.l+dp(20),y,a.r-dp(20),y+title_h),
          scene::rect(a.l+dp(20),dp(144),a.r-dp(20),dp(144)+title_h),
          scene::rect(a.l+dp(20),dp(110),a.r-dp(20),dp(110)+title_h),
@@ -3187,7 +3420,8 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
              // In the shortest part of the compact media lane do not wait for
              // a lyrics rectangle that cannot yet exist.
              scene::rect(a.l+dp(20),a.t+dp(7),a.r-dp(20),a.t+dp(7)+title_h)
-         }else{scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(65)+title_h)}]
+         }else{scene::rect(a.l+dp(20),dp(65),a.r-dp(20),dp(65)+title_h)},
+         scene::rect(a.l+dp(20),base,a.r-dp(20),base+title_h)]
     };
     candidates.into_iter().find(|r|clear(*r)).map(|r|{
         let band=if title_h>=dp(28){24}else{20};
@@ -3196,13 +3430,35 @@ fn music_anchor(d:&Data,g:super::liquid::FrameGeometry)->Option<(Rect,Option<Rec
     })
 }
 #[cfg(feature="gsmtc-media")]
+fn music_anchor_meta(d:&Data,g:super::liquid::FrameGeometry,bounds:(Rect,Option<Rect>))->Option<Rect>{
+    use crate::island_media_center::MediaLayout;
+    if d.media_layout.get()==MediaLayout::LyricsOnly||music_info_ready(d,g){return None;}
+    let (title,detail)=bounds;let detail=detail?;
+    let dp=|x|d.dip(x);let width=g.target.r-g.target.l;
+    let gate=shell_gate(d,g);let y=detail.b+dp(2);
+    let r=scene::rect(detail.l,y,detail.r,y+dp(42));
+    // Do not wait for the full destination column width. Only the complete
+    // two-line supplementary group is admitted, in the actual available
+    // column, clear of the track/transport, cover and lyric sheet.
+    let seek=scene::media_seek(width,d.media_layout.get());
+    (title.r-title.l>=dp(150)&&r.t>=dp(d.fit_y(145))&&r.b<=dp(d.fit_y(seek.t-4))
+        &&gate.opacity(r)>=160&&travelling_cover(d,g).is_none_or(|a|!rects_near(r,a,dp(6)))
+        &&music_lyric_preview(d,g).is_none_or(|a|!rects_near(r,a,dp(5)))
+        &&lyrics_panel_bounds(d,g).filter(|_|lyrics_panel_ready(d,g)).is_none_or(|a|
+            !rects_near(r,translated(a,page_gate(d,g).offset),dp(5)))).then_some(r)
+}
+#[cfg(feature="gsmtc-media")]
 fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,secondary:u32){
     let v=d.media_view.borrow();let enabled=d.media_enabled.get();
     let title=if !enabled{"Музыка отключена"}else if v.title.is_empty(){"Нет активного трека"}else{v.title.as_str()};
     let state=if !enabled{"Подключение вручную"}else{v.state};
     let (r,detail)=bounds;
     let broad=r.b-r.t>=d.dip(28)&&r.r-r.l>=d.dip(185);
-    let size=if broad{20}else if r.r-r.l>=d.dip(145){16}else{12};
+    let size=if broad{
+        d.frame.get().map_or(20,|g|if scene::media_wide_solo(g.target.r-g.target.l,d.media_layout.get()){
+            20+(((g.progress-0.55)/0.45).clamp(0.,1.)*4.).round()as i32
+        }else{20})
+    }else if r.r-r.l>=d.dip(145){16}else{12};
     // Align the larger landing title with the final metadata column; the
     // compact state keeps its centered composition. Both use the admitted box.
     if broad{label(dc,title,r,d.dip(size),650,ink);}
@@ -3220,6 +3476,24 @@ fn moving_music_anchor(dc:Raw,d:&Data,bounds:(Rect,Option<Rect>),ink:u32,seconda
             else{label_center(dc,&sub,b,d.dip(11),500,secondary);}
         }
     }
+    if let Some(r)=d.frame.get().and_then(|g|music_anchor_meta(d,g,bounds)){
+        let mid=r.t+d.dip(21);
+        label(dc,if !enabled||v.album.is_empty(){"Альбом недоступен"}else{&v.album},
+            scene::rect(r.l,r.t,r.r,mid),d.dip(13),400,secondary);
+        label(dc,if !enabled{"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},
+            scene::rect(r.l,mid,r.r,r.b),d.dip(12),400,secondary);
+    }
+}
+#[cfg(feature="gsmtc-media")]
+fn music_passive_nav(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>)->Option<Rect>{
+    let r=passive_nav_bounds(d,g)?;let gate=shell_gate(d,g);let dp=|x|d.dip(x);
+    let page=page_gate(d,g);let w=g.target.r-g.target.l;
+    let actual=translated(scene::rect(dp(12),dp(59),dp(w-12),dp(105)),page.offset);
+    let art=travelling_cover(d,g);
+    if gate.opacity(actual)>0&&art.is_none_or(|a|!rects_near(actual,a,dp(3))){return None;}
+    (art.is_none_or(|a|!rects_near(r,a,dp(5)))&&
+        anchor.is_none_or(|(title,detail)|!rects_near(r,title,dp(4))&&detail.is_none_or(|b|!rects_near(r,b,dp(4))))
+        &&music_lyric_preview(d,g).is_none_or(|a|!rects_near(r,a,dp(5)))).then_some(r)
 }
 #[cfg(feature="gsmtc-media")]
 fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect,Option<Rect>)>)->Option<Rect>{
@@ -3232,7 +3506,9 @@ fn music_mode_preview(d:&Data,g:super::liquid::FrameGeometry,anchor:Option<(Rect
     let ready=|r|gate.opacity(r)>0&&art.is_none_or(|cover|!rects_near(r,cover,dp(3)));
     if ready(nav)&&ready(modes){return None;}
     let clear=|r:Rect|{
-        r.r-r.l>=dp(140)&&gate.opacity(r)>0
+        r.r-r.l>=dp(140)&&gate.opacity(r)>=160
+            &&music_passive_nav(d,g,anchor).is_none_or(|a|!rects_near(r,a,dp(4)))
+            &&anchor.and_then(|a|music_anchor_meta(d,g,a)).is_none_or(|a|!rects_near(r,a,dp(4)))
             &&art.is_none_or(|cover|!rects_near(r,cover,dp(5)))
             &&anchor.is_none_or(|(title,detail)|!rects_near(r,title,dp(4))&&detail.is_none_or(|b|!rects_near(r,b,dp(4))))
             &&(!ready(nav)||!rects_near(r,nav,dp(3)))
@@ -3249,31 +3525,48 @@ fn moving_music_context(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,anchor:Opt
     let gate=shell_gate(d,g);let dp=|x|d.dip(x);
     let hc=high_contrast();
     let (ink,secondary)=if hc{let system=unsafe{GetSysColor(8)};(system,system)}else{(ink,secondary)};
+    let passive=music_passive_nav(d,g,anchor);
+    if passive.is_some(){paint_passive_nav(dc,d,g,ink,secondary);}
     if let Some(r)=music_mode_preview(d,g,anchor){
         let mode=match d.media_layout.get(){MediaLayout::CoverOnly=>"Плеер",MediaLayout::Split=>"Вместе",MediaLayout::LyricsOnly=>"Текст"};
-        let status=if music_info_ready(d,g)&&!music_footer_ready(d,g)&&d.media_enabled.get(){
-            let v=d.media_view.borrow();format!("Музыка · {mode} · {}",v.state)
-        }else{format!("Музыка · {mode}")};
-        // Plain breadcrumb, not the segmented-control or focus affordance.
-        label(dc,&status,r,dp(13),600,anchor_color(dc,r,secondary,gate.opacity(r)));
+        let state=music_info_ready(d,g)&&!music_footer_ready(d,g)&&d.media_enabled.get();
+        if passive.is_some()&&!state&&r.r-r.l>=dp(360){
+            let layouts:&[(MediaLayout,&str)]=if scene::narrow(g.target.r-g.target.l){&[(MediaLayout::CoverOnly,"Плеер"),(MediaLayout::LyricsOnly,"Текст")]}
+                else{&[(MediaLayout::CoverOnly,"Плеер"),(MediaLayout::Split,"Вместе"),(MediaLayout::LyricsOnly,"Текст")]};
+            let cell=(r.r-r.l)/layouts.len()as i32;
+            for (i,(layout,caption)) in layouts.iter().copied().enumerate(){
+                let l=r.l+i as i32*cell;
+                label_center(dc,caption,scene::rect(l,r.t,l+cell,r.b),dp(12),
+                    if layout==d.media_layout.get(){650}else{500},anchor_color(dc,r,if layout==d.media_layout.get(){ink}else{secondary},gate.opacity(r)));
+            }
+        }else{
+            let status=if state{let v=d.media_view.borrow();format!("Музыка · {mode} · {}",v.state)}else{format!("Музыка · {mode}")};
+            label(dc,&status,r,dp(13),600,anchor_color(dc,r,secondary,gate.opacity(r)));
+        }
     }
     if let Some(r)=music_lyric_preview(d,g){
         let look=d.look.get();
         // All of the rounded plate (including its feather) fits before any
         // pixels are drawn. It is a new adaptive rectangle, not a cropped
         // screenshot or a partly painted final lyrics panel.
-        let base=rgb(look.tint(0x25223a));let foot=rgb(look.tint(0x151025));
-        if hc{rounded(dc,r,dp(13),unsafe{GetSysColor(5)});}
-        else{let _=glass::wash(dc,r,dp(13)as f32,base,foot);}
-        let wide=r.r-r.l>=dp(190);let l=r.l+dp(12);let right=r.r-dp(10);
-        label(dc,if wide{"ТЕКСТ КОМПОЗИЦИИ"}else{"ТЕКСТ"},scene::rect(l,r.t+dp(10),right,r.t+dp(30)),dp(11),600,secondary);
+        let surface=|dark,pure|if look.theme==4{rgb(look.tint(pure))}else{match look.theme{
+            1=>blend(rgb(dark),rgb(0x18181c),25),2=>blend(rgb(dark),rgb(0x16343d),24),
+            3=>blend(rgb(dark),rgb(0x442134),24),_=>rgb(dark)}};
+        let base=surface(0x1b1e2d,0x25223a);let foot=surface(0x11121a,0x151025);
+        if hc{rounded(dc,r,dp(18),unsafe{GetSysColor(5)});}
+        else{let _=glass::wash(dc,r,dp(18)as f32,base,foot);}
+        let wide=r.r-r.l>=dp(190);let l=r.l+dp(if wide{16}else{12});let right=r.r-dp(12);
+        let header_top=if r.b-r.t>=dp(100){16}else{10};
+        label(dc,if wide{"ТЕКСТ КОМПОЗИЦИИ"}else{"ТЕКСТ"},scene::rect(l,r.t+dp(header_top),right,r.t+dp(header_top+22)),dp(11),600,secondary);
         // Reconcile ONLY already-attached text against the current in-memory
         // track key. Do not look up text, read a file, poll a provider or retain
         // any old song. The full sheet owns actual lyric content and actions.
         let loaded=d.media_enabled.get()&&d.local_lyrics.borrow_mut().reconcile(d.track_key()).is_some();
-        label(dc,if loaded{"Текст загружен"}else{"Нет текста"},scene::rect(l,r.t+dp(33),right,r.t+dp(62)),dp(if wide{23}else{16}),650,ink);
-        if wide&&r.b-r.t>=dp(105){
-            label(dc,if loaded{"Локальный файл"}else{"Текст не загружен."},scene::rect(l,r.t+dp(63),right,r.t+dp(88)),dp(12),400,secondary);
+        let start=(r.b-r.t-dp(45)).clamp(dp(33),dp(87));
+        let y=r.t+start;
+        label(dc,if loaded{"Текст загружен"}else{"Нет текста"},scene::rect(l,y,right,y+dp(33)),dp(if wide{25}else{16}),650,ink);
+        if wide&&r.b-y>=dp(59){
+            label(dc,if loaded{"Локальный файл"}else{"Текст не загружен."},scene::rect(l,y+dp(36),right,y+dp(58)),dp(13),400,secondary);
         }
     }
 }

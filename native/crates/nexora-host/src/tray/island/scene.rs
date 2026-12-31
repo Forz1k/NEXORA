@@ -249,8 +249,13 @@ pub(super) fn pill_action(pill: Rect) -> Rect {
 // One grid is shared by paint, moving selection and hit testing. Wide captions
 // receive space in proportion to their actual Russian labels, not equal shares.
 pub(super) fn tab_rect(w:i32,index:usize)->Rect{
+    tab_rect_projected(w,index,w>=620)
+}
+/// Same layout ratios for the passive current-shell nav projection. The
+/// normal settled hit layout still uses the exact original width threshold.
+pub(super) fn tab_rect_projected(w:i32,index:usize,wide:bool)->Rect{
     let weight=|p:Page|->i32{
-        if w<620{return 1;}
+        if !wide{return 1;}
         match p{Page::Home=>99,Page::Pc=>65,Page::Tools=>130,Page::Widgets=>111,Page::Aurora=>96,_=>99}
     };
     let tabs=Page::TABS;
@@ -418,7 +423,7 @@ pub(super) fn widget_list<'a>(clock:&'a str,date:&'a str)->[(Icon,&'a str,&'a st
 /// painting and the existing typography/optical QA consume the same geometry.
 pub(super) struct WidgetListRow{
     pub icon_top:i32,pub icon_size:i32,pub title_top:i32,pub title_bottom:i32,
-    pub detail_bottom:i32,pub title_size:i32,pub detail_size:i32,
+    pub detail_bottom:i32,pub title_size:i32,pub detail_size:i32,pub label_left:i32,
 }
 pub(super) fn widget_list_row(top:i32,bottom:i32)->WidgetListRow{
     let h=bottom-top;
@@ -428,9 +433,11 @@ pub(super) fn widget_list_row(top:i32,bottom:i32)->WidgetListRow{
     let a=title_size+if h>=40{5}else{3};let b=detail_size+if h>=40{4}else{3};
     let title_top=middle-(a+b)/2;
     let title_bottom=title_top+a;
-    let icon_size=22.min(h-4).max(1);
+    // Wide, full-height catalogue rows have space for a real visual miniature.
+    // On compressed work areas retain the original small glyph arrangement.
+    let icon_size=(if h>=48{42}else if h>=34{28}else{22}).min(h-4).max(1);
     WidgetListRow{icon_top:middle-icon_size/2,icon_size,title_top,title_bottom,
-        detail_bottom:title_bottom+b,title_size,detail_size}
+        detail_bottom:title_bottom+b,title_size,detail_size,label_left:(icon_size+14).max(34)}
 }
 pub(super) fn widget_status(route: bool, result: super::RouteResult, small: bool) -> &'static str {
     use super::RouteResult;

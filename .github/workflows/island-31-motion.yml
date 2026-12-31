@@ -376,6 +376,101 @@ jobs:
           # Disable autocrlf for this invocation only, then independently prove the canonical base bytes.
           git -c core.autocrlf=false worktree add --detach $basePath $base
           if ($LASTEXITCODE) { throw 'Could not create detached exact V3.1.4 worktree' }
+
+          # Cargo's machine-readable record is the only source of the test executable.
+          function Resolve-OwnedTestExecutable([object[]]$messages,[string]$source,[string]$target) {
+            $records = @($messages | ForEach-Object { ConvertFrom-Json -InputObject $_ -ErrorAction Stop })
+            $finished = @($records | Where-Object { $_.reason -ceq 'build-finished' -and $_.success -eq $true })
+            $artifacts = @($records | Where-Object {
+              $_.reason -ceq 'compiler-artifact' -and $_.target.name -ceq 'nexora-host' -and
+              ($_.target.kind -join ',') -ceq 'bin' -and ($_.target.crate_types -join ',') -ceq 'bin' -and
+              $_.profile.test -eq $true -and $_.profile.opt_level -ceq '3' -and
+              $_.features -ccontains 'gsmtc-media' -and $_.executable
+            })
+            if ($finished.Count -ne 1 -or $artifacts.Count -ne 1) { throw 'Expected exactly one successful release test artifact' }
+            $artifact = $artifacts[0]
+            $comparison = [StringComparison]::OrdinalIgnoreCase
+            $expectedManifest = [IO.Path]::GetFullPath((Join-Path $source 'native/media-experiment/Cargo.toml'))
+            $expectedMain = [IO.Path]::GetFullPath((Join-Path $source 'native/crates/nexora-host/src/main.rs'))
+            if (![IO.Path]::IsPathFullyQualified([string]$artifact.manifest_path) -or
+                ![IO.Path]::IsPathFullyQualified([string]$artifact.target.src_path) -or
+                ![IO.Path]::IsPathFullyQualified([string]$artifact.executable) -or
+                ![string]::Equals([IO.Path]::GetFullPath($artifact.manifest_path),$expectedManifest,$comparison) -or
+                ![string]::Equals([IO.Path]::GetFullPath($artifact.target.src_path),$expectedMain,$comparison) -or
+                @($artifact.filenames | Where-Object { [string]::Equals($_,$artifact.executable,$comparison) }).Count -ne 1) {
+              throw 'Test executable does not belong to the expected source/manifest'
+            }
+            $targetDir = Get-Item -LiteralPath $target -Force
+            if (!$targetDir.PSIsContainer -or ($targetDir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Unsafe build output directory'
+            }
+            $releaseDir = [IO.Path]::GetFullPath((Join-Path $targetDir.FullName 'x86_64-pc-windows-msvc/release'))
+            $exePath = [IO.Path]::GetFullPath($artifact.executable)
+            if (!$exePath.StartsWith($releaseDir + [IO.Path]::DirectorySeparatorChar,$comparison)) {
+              throw 'Test executable escaped the exact Windows release target'
+            }
+            $exe = Get-Item -LiteralPath $exePath -Force
+            if ($exe.PSIsContainer -or ($exe.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $exe.Name -cnotmatch '^nexora[_-]host-[0-9a-f]{16}\.exe$' -or $exe.Length -le 0) {
+              throw 'Unexpected test executable file'
+            }
+            # No redirected path component between the selected executable and the fresh target root.
+            for ($parent = $exe.Directory; $null -ne $parent; $parent = $parent.Parent) {
+              if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in test build path' }
+              if ([string]::Equals($parent.FullName,$targetDir.FullName,$comparison)) { return $exe }
+            }
+            throw 'Test executable escaped its fresh target directory'
+          }
+
+          # Only this compiled test binary receives the fresh LOCALAPPDATA and fixture flags.
+          # The driver and compiler retain the original environment. No fake hosted identity.
+          function Invoke-OwnedPerfBinary([IO.FileInfo]$exe,[string]$source,[string]$profile,[string]$variant) {
+            if (Test-Path -LiteralPath $profile) { throw 'Fresh test profile must not exist before launch' }
+            $info = [Diagnostics.ProcessStartInfo]::new()
+            $info.FileName = $exe.FullName
+            $info.WorkingDirectory = $source
+            $info.UseShellExecute = $false
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            foreach ($arg in 'tray::island::perf_qa::hosted_owned_performance','--exact','--ignored','--test-threads=1','--nocapture') {
+              $info.ArgumentList.Add($arg)
+            }
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['NEXORA_ISLAND_HOSTED_HWND'] = '1'
+            $info.Environment['NEXORA_ISLAND_PERF_VARIANT'] = $variant
+            $proc = [Diagnostics.Process]::new()
+            $proc.StartInfo = $info
+            try {
+              # Do this immediately before process creation, after all Cargo/VS work.
+              [void](New-Item -ItemType Directory -Path $profile)
+              $profileDir = Get-Item -LiteralPath $profile -Force
+              if (!$profileDir.PSIsContainer -or ($profileDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                  @(Get-ChildItem -LiteralPath $profileDir.FullName -Force).Count) {
+                throw 'Fresh test profile guard failed before direct exec'
+              }
+              if (!$proc.Start()) { throw 'Exact test process could not start' }
+              $stdout = $proc.StandardOutput.ReadToEndAsync()
+              $stderr = $proc.StandardError.ReadToEndAsync()
+              $timedOut = !$proc.WaitForExit(210000)
+              if ($timedOut) {
+                $proc.Kill($true) # disposable own test subtree only; no other process
+                $proc.WaitForExit()
+              }
+              $text = $stdout.GetAwaiter().GetResult()
+              $err = $stderr.GetAwaiter().GetResult()
+              $text | Out-Host
+              if ($err) { $err | Out-Host }
+              if ($timedOut) { throw 'Exact owned test subprocess exceeded 210s watchdog' }
+              if ($proc.ExitCode -ne 0) {
+                Write-Host "NX315_PERF_PROFILE_AFTER variant=$variant entries=$(@(Get-ChildItem -LiteralPath $profile -Force).Count)"
+                throw "Exact owned test process failed: $variant ($($proc.ExitCode))"
+              }
+              return $text
+            } finally {
+              $proc.Dispose()
+            }
+          }
+
           $evidence = @{}
           try {
             if ((git -C $basePath rev-parse HEAD).Trim() -cne $base -or
@@ -413,8 +508,8 @@ jobs:
             }
             git -C $basePath diff --cached --binary --no-ext-diff --no-textconv "--output=$patch" HEAD -- $paths
             if ($LASTEXITCODE) { throw 'Cannot materialize verified exact baseline overlay' }
-            $env:NEXORA_ISLAND_HOSTED_HWND = '1'
-            $env:CARGO_INCREMENTAL = '0'
+            $originalAppData = $env:LOCALAPPDATA
+            if (!$originalAppData) { throw 'Missing original hosted compiler profile' }
             foreach ($variant in 'baseline','candidate') {
               $source = if ($variant -ceq 'baseline') { $basePath } else { $root }
               $target = Join-Path $env:RUNNER_TEMP "nx315-perf-$variant-target"
@@ -422,21 +517,38 @@ jobs:
               foreach ($path in $target,$profile) {
                 if (Test-Path -LiteralPath $path) { throw 'Fresh targets and profiles required' }
               }
-              $env:NEXORA_ISLAND_PERF_VARIANT = $variant
-              $env:LOCALAPPDATA = $profile
-              [void](New-Item -ItemType Directory -Path $profile)
+              if ($env:LOCALAPPDATA -cne $originalAppData) { throw 'Driver profile changed unexpectedly' }
               Push-Location -LiteralPath $source
               try {
-                $log = cargo +1.100.1 test --release --locked --offline --manifest-path native/media-experiment/Cargo.toml --bin nexora-host --target x86_64-pc-windows-msvc --target-dir $target tray::island::perf_qa::hosted_owned_performance -- --exact --ignored --test-threads=1 --nocapture
-                $code = $LASTEXITCODE
-                $log | Out-Host
-                $text = $log -join "`n"
-                if ($code -or $text -cnotmatch 'NX315_PERF_PASS cycles=100 tabs=50 reversals=12 presents=\d+ desktop=NOT_CAPTURED providers=OFF capture=OFF' -or
+                $oldIncremental = [Environment]::GetEnvironmentVariable('CARGO_INCREMENTAL','Process')
+                try {
+                  $env:CARGO_INCREMENTAL = '0'
+                  $messages = @(cargo +1.100.1 test --release --no-run --locked --offline --manifest-path native/media-experiment/Cargo.toml --bin nexora-host --target x86_64-pc-windows-msvc --target-dir $target --message-format=json --color never)
+                  $code = $LASTEXITCODE
+                } finally {
+                  [Environment]::SetEnvironmentVariable('CARGO_INCREMENTAL',$oldIncremental,'Process')
+                }
+                if ($code) {
+                  $messages | Out-Host
+                  throw "Exact test build failed: $variant"
+                }
+                if ($env:LOCALAPPDATA -cne $originalAppData -or (Test-Path -LiteralPath $profile)) {
+                  throw 'Compiler changed the isolated future test profile'
+                }
+                $exe = Resolve-OwnedTestExecutable $messages $source $target
+                $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                Write-Host "NX315_PERF_EXE variant=$variant sha256=$hash bytes=$($exe.Length) compiler_profile=ORIGINAL launch=DIRECT"
+                $text = Invoke-OwnedPerfBinary $exe $source $profile $variant
+                if ($env:LOCALAPPDATA -cne $originalAppData -or
+                    (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) {
+                  throw 'Driver environment or compiled test binary changed'
+                }
+                if ($text -cnotmatch 'NX315_PERF_PASS cycles=100 tabs=50 reversals=12 presents=\d+ desktop=NOT_CAPTURED providers=OFF capture=OFF' -or
                     $text -cnotmatch 'test result: ok\. 1 passed; 0 failed' -or
                     $text -cnotmatch 'NX315_PERF_GEOMETRY dpi=(\d+) compact=(\d+x\d+) expanded=(\d+x\d+)') {
                   throw "Hosted exact perf workload did not pass: $variant"
                 }
-                $evidence[$variant] = @{dpi=$Matches[1]; compact=$Matches[2]; expanded=$Matches[3]}
+                $evidence[$variant] = @{dpi=$Matches[1]; compact=$Matches[2]; expanded=$Matches[3]; test_executable_sha256=$hash; test_executable_bytes=$exe.Length; launch='direct_after_compile_with_fresh_child_profile'}
               } finally {
                 Pop-Location
               }
