@@ -794,16 +794,25 @@ const TOAST_TITLE:&str="Скопировано в буфер обмена:";
 pub(super) fn home_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
     d.page.get()==Page::Home && page_preview(d,g)
 }
+/// Public native bodies whose destination layout is reflowed at the current shell
+/// width. Privacy, clipboard, shared timer/music travellers and Home have distinct
+/// disclosure/geometry contracts; never opt them in via a wildcard.
+fn flowing_route(page:Page)->bool{
+    matches!(page,Page::Pc|Page::Tools|Page::Widgets|Page::Aurora|Page::Volume|Page::Power)
+}
+#[path="route_flow.rs"]
+mod route_flow;
+use route_flow::RouteFlow;
+fn route_flow(page:Page,g:super::liquid::FrameGeometry)->Option<RouteFlow>{
+    if !g.morph || !flowing_route(page){return None;}
+    RouteFlow::layout(g.panel.l,g.panel.r,g.panel.b-g.panel.t,g.target.r-g.target.l,
+        g.target.b-g.target.t,matches!(page,Page::Volume|Page::Power))
+}
 fn page_preview(d:&Data,g:super::liquid::FrameGeometry)->bool{
     if !g.morph{return false;}
     let bottom=match d.page.get(){
         Page::Home=>306,
-        Page::Pc=>278,
-        Page::Tools=>190,
-        Page::Widgets=>215,
-        Page::Aurora=>260,
-        Page::Volume=>166,
-        Page::Power=>192,
+        Page::Pc|Page::Tools|Page::Widgets|Page::Aurora|Page::Volume|Page::Power=>return false,
         Page::Clipboard=>225,
         #[cfg(feature="gsmtc-media")] Page::Privacy=>209,
         #[cfg(test)] Page::PrivacyFixture=>208,
@@ -895,10 +904,19 @@ fn meter_summary(cpu:Option<String>,memory:Option<(u64,u64)>)->String{
         (None,None)=>"Нет свежих данных".to_owned(),
     }
 }
+#[cfg(all(test,feature="gsmtc-media"))]
 fn pc_anchor_summary(d:&Data)->String{
     let n=match &*d.pc_view.borrow(){super::pc::View::Ready(r)=>r.numbers,_=>Default::default()};
     let values=pc_meters(d,n);
     meter_summary(values.cpu.map(|v|format!("CPU {:.1}%",v as f64/100.).replace('.',",")),values.memory)
+}
+fn material_surface(look:super::look::Look,hc:bool,dark:u32,pure:u32,system:i32)->u32{
+    if hc{return unsafe{GetSysColor(system)};}
+    if look.theme==4{return rgb(look.tint(pure));}
+    if dark<=0x656974{
+        match look.theme{1=>blend(rgb(dark),rgb(0x18181c),25),2=>blend(rgb(dark),rgb(0x16343d),24),
+            3=>blend(rgb(dark),rgb(0x442134),24),_=>rgb(dark)}
+    }else{rgb(dark)}
 }
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
@@ -923,14 +941,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     };
     // Keep the material neutral even in Sakura; accent only interaction and local reflection.
     // Pure still uses its existing light color transformation, high contrast uses OS colors.
-    let surface = |dark, pure, system| if look.theme == 4 || hc { theme(pure, system) } else {
-        // Keep text and status colors neutral; give the actual dark glass
-        // body a subtle, distinct material instead of changing only its edge.
-        if dark<=0x656974 {
-            match look.theme { 1=>blend(rgb(dark),rgb(0x18181c),25),2=>blend(rgb(dark),rgb(0x16343d),24),
-                3=>blend(rgb(dark),rgb(0x442134),24),_=>rgb(dark) }
-        }else{rgb(dark)}
-    };
+    let surface=|dark,pure,system|material_surface(look,hc,dark,pure,system);
     let ground = surface(0x09090e, 0x080a13, 5);
     let panel = surface(0x11121a, 0x151025, 5);
     let card = surface(0x1b1e2d, 0x25223a, 5);
@@ -1232,6 +1243,36 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     if h < 98 {
         return;
     }
+    // Layout only: retain the destination family (wide vs narrow) throughout
+    // the transition. Place the existing controls in the aperture instead of
+    // painting a centred temporary page or stretching completed pixels.
+    let target_w=w;
+    let flow=d.frame.get().and_then(|g|route_flow(page,g));
+    if flow.is_some_and(|f| f.width<144 || d.frame.get().is_some_and(|g|g.panel.b<48)){return;}
+    let w=flow.map_or(w,|f|f.width);
+    let offset=flow.map_or(0,|f|{
+        let origin=d.frame.get().map_or(0,|g|page_gate(d,g).offset);
+        dp(f.x0)-origin
+    });
+    let rise=flow.map_or(0,|f|dp(f.lift));
+    let px=|x:i32|dp(x)+offset;
+    let py=|y:i32|dp(y)-rise;
+    let rect=|l,t,r,b|scene::rect(px(l),py(d.fit_y(t)),px(r),py(d.fit_y(b)));
+    let frame_gate=d.frame.get().filter(|_|flow.is_some()).map(|g|page_gate(d,g));
+    let on_surface=|bounds:Rect|frame_gate.is_none_or(|gate|gate.opacity(bounds)>0);
+    // Cheap coarse skip before font creation, measurement or icon tessellation.
+    // The existing per-glyph gate still performs the precise rounded-rim test.
+    let txt=|s:&str,l,t,r,b,sz,bold,c|{
+        let bounds=rect(l,t,r,b);
+        if r>l&&b>t&&frame_gate.is_none_or(|g|bounds.t<g.shape.area.b&&bounds.b>g.shape.area.t){
+            label(dc,s,bounds,dp(sz),bold,c);
+        }
+    };
+    let icon=|i,x,y,s,c|{
+        let (x,y,size)=(px(x),py(d.fit_y(y)),dp(s));
+        if on_surface(scene::rect(x-1,y-1,x+size+1,y+size+1)){stroke_icon(dc,i,x,y,size,c);}
+    };
+    let at=|x:i32,y:i32| glass::PointF{x:px(x)as f32,y:py(d.fit_y(y))as f32};
     let clipboard_revision=d.clipboard_revision.get();
     let clipboard_frame=(page==Page::Clipboard).then(||d.clipboard.borrow().frame(w,now,true));
     match page {
@@ -1295,9 +1336,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if d.focus.get()!=Focus::Idle {txt("Также активен таймер",18,248,w-18,270,11,500,low);}
         },
         Page::Aurora => {
-            let small = scene::narrow(w);
+            let small = scene::narrow(target_w);
             let center = if small { w / 2 } else { w / 4 };
-            let size = if small { 124 } else { 166 };
+            let size = if small { 124.min(w-32).min(d.fit_y(232)-d.fit_y(108)).max(1) }
+                       else { 166.min(w/2-24).max(1) };
             let top = if small { 108 } else { 132 };
             // Character receives its own wash and halo, not another grid of cards.
             // Still picture: no voice capture, generated speech or activity implied.
@@ -1311,8 +1353,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 box_(rect(center - halo, top - 5, center + halo, top + size + 5), halo, panel, accent);
             }
             // Exact approved original portrait. No animation or voice is implied.
-            let rendered=if hc{false}else if small{glass::avatar(dc,dp(center-size/2),dp(d.fit_y(top)),dp(size))}
-                else{glass::portrait(dc,dp(center-103),dp(d.fit_y(112)),dp(206),dp(d.fit_y(384)-d.fit_y(112)))};
+            let rendered=if hc{false}else if small{glass::avatar(dc,px(center-size/2),py(d.fit_y(top)),dp(size))}
+                else{
+                    // Settle into precisely the accepted portrait box. In
+                    // flight shrink uniformly (including its original aspect)
+                    // to the assigned left column, never squash it to the rim.
+                    let end_w=dp(206);
+                    let (size,height)=route_flow::contain_portrait(end_w,dp(272),
+                        dp((w/2-32).max(1)),dp(d.fit_y(384)-d.fit_y(112)));
+                    let left=if size==end_w{px(center-103)}else{px(center)-size/2};
+                    glass::portrait(dc,left,py(d.fit_y(112)),size,height)
+                };
             if !rendered {
                 let y = top + size / 2;
                 box_(rect(center - 36, y - 36, center + 36, y + 36), 36, panel, ink);
@@ -1345,7 +1396,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 );
                 label_center(dc, status, rect(18, 291, w - 18, 313), dp(11), 400, low);
             } else {
-                let action=scene::aurora_action(w);
+                let action=scene::aurora_action_layout(w,small);
                 let left=action.l;let right=action.r;
                 page_entry_accent(rect(left,129,right,260),theme(0xbd8aff,8),active&&rendered);
                 txt("ЛОКАЛЬНЫЙ ПОМОЩНИК",left,116,right,137,11,600,low);
@@ -1438,16 +1489,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
         Page::Widgets => {
-            let small = scene::narrow(w);
+            let small = scene::narrow(target_w);
             txt("Виджеты рабочего стола", 20, 106, w - 18, 128, 14, 600, ink);
             let clock = format!("{:02}:{:02}", time[4], time[5]);
             let date = format!("{:02}.{:02}", time[3], time[1]);
             // Catalog labels are available feature types, not active desktop widgets.
             // Only already displayed local date/time is dynamic; never read private
             // note/photo/task data or sample system metrics on this page.
+            let rows=if flow.is_some(){scene::widget_cards_layout(w,small)}else{scene::widget_cards(w)};
             if !small{
                 txt("Каталог видов · схематичные миниатюры",20,132,w-18,154,12,400,low);
-                let rows=scene::widget_cards(w);
                 for (i,title) in ["Время и планы","Компьютер","Другие виды"].into_iter().enumerate(){
                     let r=rows[i*4];
                     txt(title,r.l+4,178,r.r-4,204,14,600,ink);
@@ -1457,11 +1508,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let group=scene::widget_list_row(d.fit_y(r.t),d.fit_y(r.b));
                     // Include the entire thumbnail AND both caption bands
                     // in the same reveal box, not just the old glyph extents.
-                    let band=scene::rect(dp(r.l+2),dp((group.icon_top-2).min(group.title_top)),dp(r.r-4),
-                        dp((group.icon_top+group.icon_size+2).max(group.detail_bottom)));
+                    let band=scene::rect(px(r.l+2),py((group.icon_top-2).min(group.title_top)),px(r.r-4),
+                        py((group.icon_top+group.icon_size+2).max(group.detail_bottom)));
                     let gate=super::morph_text::group(dc,band);
                     if !gate.visible{continue;}
-                    let glyph_bounds=scene::rect(dp(r.l+2),dp(group.icon_top-2),dp(r.l+group.icon_size+6),dp(group.icon_top+group.icon_size+2));
+                    let glyph_bounds=scene::rect(px(r.l+2),py(group.icon_top-2),px(r.l+group.icon_size+6),py(group.icon_top+group.icon_size+2));
                     if !hc{
                         let top=blend(card,ink,if group.icon_size>=28{9}else{5});
                         wash(glyph_bounds,if group.icon_size>=28{9}else{7},top,panel);
@@ -1473,19 +1524,21 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         }
                     }
                     let glyph_ink=blend(ink,low,28);
-                    let x=dp(r.l+4);let y=dp(group.icon_top);let size=dp(group.icon_size);
+                    let x=px(r.l+4);let y=py(group.icon_top);let size=dp(group.icon_size);
                     let mini=scene::rect(x,y,x+size,y+size);
                     if hc||!widget_miniature(dc,glyph,mini,time,glyph_ink){
                         stroke_icon(dc,glyph,x,y,size,glyph_ink);
                     }
-                    label(dc,title,scene::rect(dp(r.l+group.label_left),dp(group.title_top),dp(r.r-4),dp(group.title_bottom)),dp(group.title_size),600,ink);
-                    label(dc,detail,scene::rect(dp(r.l+group.label_left),dp(group.title_bottom),dp(r.r-4),dp(group.detail_bottom)),dp(group.detail_size),400,low);
+                    label(dc,title,scene::rect(px(r.l+group.label_left),py(group.title_top),px(r.r-4),py(group.title_bottom)),dp(group.title_size),600,ink);
+                    label(dc,detail,scene::rect(px(r.l+group.label_left),py(group.title_bottom),px(r.r-4),py(group.detail_bottom)),dp(group.detail_size),400,low);
                 }
             }else{
             let entries = scene::widget_catalog(&clock, &date);
-            for (r, (glyph, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
+            for (r, (glyph, value, title)) in rows.into_iter().zip(entries) {
                 // One surface per card. The value or the name leads, its kind follows quietly.
-                wash(rect(r.l, r.t, r.r, r.b), 14, card, panel);
+                let cell=rect(r.l,r.t,r.r,r.b);
+                if !on_surface(cell){continue;}
+                wash(cell, 14, card, panel);
                 let preview = scene::widget_preview_bounds(r, small);
                 // Center the icon/value group in the actual preview band. The
                 // informational cards may compress on a short work area; size
@@ -1498,8 +1551,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         stroke_icon(
                             dc,
                             glyph,
-                            dp((r.l + r.r - group.icon_size) / 2),
-                            dp(group.icon_top),
+                            px((r.l + r.r - group.icon_size) / 2),
+                            py(group.icon_top),
                             dp(group.icon_size),
                             if hc {low}else{blend(low,ink,55)}, // neutral optical weight; no live state implied
                         );
@@ -1508,10 +1561,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         dc,
                         value,
                         Rect {
-                            l: dp(preview.l + 2),
-                            t: dp(group.value_top),
-                            r: dp(preview.r - 2),
-                            b: dp(group.value_bottom),
+                            l: px(preview.l + 2),
+                            t: py(group.value_top),
+                            r: px(preview.r - 2),
+                            b: py(group.value_bottom),
                         },
                         dp(group.value_size),
                         600,
@@ -1578,7 +1631,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 |bytes: u64| format!("{:.1}", bytes as f64 / 1_073_741_824.).replace('.', ",");
             let ram=memory_value.map(|(used,total)|format!("{} / {} ГБ",gib(used),gib(total))).unwrap_or_else(||"—".into());
             let used=memory_value.and_then(|(used,total)|(total>0&&used<=total).then(||(used as u128*10_000/total as u128)as u32));
-            if !scene::narrow(w){
+            if !scene::narrow(target_w){
                 txt("Ресурсы компьютера",30,105,w/2,121,12,600,ink);
                 let source=match (is_live,cpu_value.is_some(),used.is_some()){
                     (true,true,true)=>"Свежие замеры",
@@ -1638,9 +1691,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     }else{txt("Нет измерения",r.l+14,r.b-26,r.r-9,r.b-8,11,400,low);}
                 }
             }
-            let narrow = scene::narrow(w);
-            let sy = scene::pc_system_top(w);
-            let gy = scene::pc_groups_top(w);
+            let narrow = scene::narrow(target_w);
+            let sy = scene::pc_system_top(target_w);
+            let gy = scene::pc_groups_top(target_w);
             let mid = w / 2;
             let quiet = |value: &str| if value == "—" { low } else { ink };
             rounded(dc, rect(30, sy + 1, w - 30, sy + 3), dp(2), rail);
@@ -2294,8 +2347,22 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         box_(area,12,blend(panel,active,gain),blend(panel,blend(edge,accent,80),gain));
     }
     for b in scene::buttons_with_clipboard(d,w,clipboard_frame.as_ref()) {
-        let r = b.area;
-        if !b.fits(w, h) {
+        // These are drawings of existing controls; pointer/key dispatch still
+        // requires a settled frame at the original final hit rectangle.
+        let mut r=b.area;
+        if let Some(flow)=flow{
+            if r.t==65{
+                if 65-flow.lift<41 || w<340{continue;}
+                if let Target::Tab(p)=b.target && let Some(i)=Page::TABS.iter().position(|v|*v==p){
+                    r=scene::tab_rect_projected(w,i,target_w>=620 && w>=485);
+                }
+            }else if page==Page::Aurora && b.target==Target::Aurora{
+                r=scene::aurora_action_layout(w,scene::narrow(target_w));
+            }else if page==Page::Pc && matches!(b.target,Target::Tab(Page::Power|Page::Volume)){
+                let y=scene::pc_group_actions(target_w)[0].t;r.b+=y-r.t;r.t=y;
+            }
+        }
+        if !scene::button_fits(r,w,h) {
             continue;
         }
         #[cfg(feature = "gsmtc-media")]
@@ -2321,9 +2388,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }else{whole};
         #[cfg(feature="gsmtc-media")]
         if !travelling_control_clear(d,whole){continue;}
-        let group=super::morph_text::group_in(dc,bounds,whole);
-        if !group.visible{continue;}
-        let hot = d.hot.get() == Some(b.target);
+        let partial_tool=flow.is_some() && page==Page::Tools && !tab && !on_surface(whole);
+        // An entire 72-DIP timer row need not fit before its leading word.
+        // Partial rows are passive children, with normal ink and icon gates,
+        // never a fabricated label or an early target.
+        let group=(!partial_tool).then(||super::morph_text::group_in(dc,bounds,whole));
+        if group.as_ref().is_some_and(|group|!group.visible){continue;}
+        let hot = flow.is_none() && d.hot.get() == Some(b.target);
         let quick = scene::is_home_tile(page, b.target);
         #[cfg(feature="gsmtc-media")]
         let media_segment=matches!(b.target,Target::MediaLayout(_));
@@ -2430,7 +2501,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if tab {
             let c = if b.primary || hot { ink } else { low };
             if let Some(ic) = b.icon {
-                if w < 620 {
+                if w < 620 && !(flow.is_some() && target_w>=620 && w>=485) {
                     icon(ic, (r.l + r.r) / 2 - 7, r.t + 3, 14, c);
                     label_center(
                         dc,
@@ -2470,7 +2541,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let x = r.l + 12;
             let y = (d.fit_y(r.t) + d.fit_y(r.b) - size) / 2;
             if let Some(ic) = b.icon {
-                stroke_icon(dc, ic, dp(x), dp(y), dp(size), low);
+                let (x,y,s)=(px(x),py(y),dp(size));
+                if on_surface(scene::rect(x-1,y-1,x+s+1,y+s+1)){stroke_icon(dc,ic,x,y,s,low);}
             }
             let left=x+size+8;
             let right=if w>=550{r.r-34}else{r.r-8};
@@ -2728,14 +2800,44 @@ fn assert_intermediate_geometry(d:&Data){
     assert_eq!(pc_anchor_summary(d),"CPU 6,4%  ·  RAM 43%");
     assert_eq!(super::pc::acquisition_count(),acquisitions);
     *d.pc_view.borrow_mut()=old_pc;
-    // Every intermediate page retains its own meaningful anchor rather than
-    // leaking a previous page. The snapshot does not poll any provider.
+    // Public pages use their actual body at *all* phases, not the old
+    // summary at .90 and the destination only at .99. Private exceptions
+    // stay on their original late, data-minimising path.
     for page in [Page::Pc,Page::Tools,Page::Widgets,Page::Aurora,Page::Volume,Page::Power,Page::Clipboard,Page::PrivacyFixture]{
         d.page.set(page);let h=page.size().1;d.content_height.set(h);
         let row=scene::compact_layout_sized(640,145,190);
         let target=scene::rect(0,0,640,h);
-        assert!(page_preview(d,FrameGeometry::new(row,1,target,0.1,true)));
-        assert!(!page_preview(d,FrameGeometry::new(row,1,target,1.,true)));
+        let frame=|p|FrameGeometry::new(row,1,target,p,true);
+        if matches!(page,Page::Clipboard|Page::PrivacyFixture){
+            assert!(page_preview(d,frame(0.1)));
+            assert!(route_flow(page,frame(0.85)).is_none());
+        }else{
+            for p in [0.1,0.25,0.5,0.75,0.9,0.98,1.]{
+                let g=frame(p);
+                assert!(!page_preview(d,g));
+                let flow=route_flow(page,g).unwrap();
+                assert_eq!(flow.width,g.panel.r-g.panel.l);
+                // Both full directions enter native rendering at these same
+                // positions; the final frame equals the settled coordinate system.
+                if p==1. {assert_eq!((flow.x0,flow.width,flow.lift),(0,640,0));}
+                if p>=0.75{
+                    let gate=shell_gate(d,g);
+                    let bx=|x:i32|d.dip(flow.x0)+d.dip(x);
+                    let by=|y:i32|d.dip(d.fit_y(y))-d.dip(flow.lift);
+                    let (l,t,r,b)=match page{
+                        Page::Pc=>(30,132,flow.width/2-14,185),
+                        Page::Tools=>(30,126,flow.width-35,183),
+                        Page::Widgets=>(22,215,flow.width/3-14,257),
+                        Page::Aurora=>(flow.width/2-36,137,flow.width-32,178),
+                        Page::Volume|Page::Power=>(56,62,flow.width-126,98),
+                        _=>unreachable!(),
+                    };
+                    assert!(gate.opacity(scene::rect(bx(l),by(t),bx(r),by(b)))>0,
+                        "first real native group does not fit: {page:?} {p}");
+                }
+            }
+        }
+        assert!(!page_preview(d,frame(1.)));
     }
     d.page.set(Page::Music);d.content_height.set(Page::Music.size().1);
     use crate::island_media_center::MediaLayout;
@@ -3342,6 +3444,10 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
     if let Some(ProjectedRoutes{heading,row,next,cols,points})=layout.routes{
         label(dc,"Быстрые настройки",scene::rect(heading.l+dp(8),heading.t,heading.r,heading.b),dp(12),600,tint(heading,ink));
         if heading.r-heading.l>=dp(320){label_right(dc,"После раскрытия",heading,dp(11),400,tint(heading,secondary));}
+        let look=d.look.get();
+        let card=material_surface(look,hc,0x1b1e2d,0x25223a,5);
+        let panel=material_surface(look,hc,0x11121a,0x151025,5);
+        let strong_ink=material_surface(look,hc,0xf3f2fa,0xfcfbff,8);
         for (index,r) in std::iter::once(row).chain(next).enumerate(){
             let gap=dp(6);
             let cell=projected_route_cell(d,r,cols);
@@ -3350,6 +3456,21 @@ fn moving_home(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,secondary:u
             let text_size=dp(points);
             for (i,(_,name,ic)) in scene::SettingsLink::ROW.iter().skip(index*cols).take(cols).enumerate(){
                 let x=r.l+i as i32*(cell+gap);
+                if !hc && cols==6 && !scene::narrow(g.target.r-g.target.l){
+                    // The real wide quick-action well is 36 DIP around a
+                    // 26-DIP symbol. Grow its wash with actual space, not a
+                    // binary replacement on the last moving frame.
+                    let max_side=dp(36);
+                    let side=(icon_band-dp(3)).clamp(1,max_side).min(cell);
+                    let cx=x+cell/2;
+                    let top=r.t+(icon_band-side)/2;
+                    let area=scene::rect(cx-side/2,top,cx-side/2+side,top+side);
+                    let gain=((side-dp(20)).max(0)*100/(max_side-dp(20)).max(1)).min(100) as u32;
+                    if gain>0{
+                        let top=blend(panel,blend(card,strong_ink,6),gain);
+                        if !glass::wash(dc,area,dp(11)as f32,top,panel){rounded(dc,area,dp(22),panel);}
+                    }
+                }
                 let color=tint(r,ink);
                 stroke_icon(dc,*ic,x+(cell-size)/2,r.t+(icon_band-size)/2,size,color);
                 label_center(dc,name,projected_route_label(d,r,cols,i),text_size,500,tint(r,secondary));
@@ -3389,13 +3510,7 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
     let title=scene::rect(left,y,right,y+dp(26));
     let visible=gate.opacity(title);
     if visible==0 || right-left<dp(126) || privacy_traveller(d,g).is_some_and(|r|rects_near(r,title,dp(4))){return;}
-    let (main,detail)=match d.page.get(){
-        Page::Pc=>("ПК",pc_anchor_summary(d)),
-        Page::Tools=>("Инструменты",match d.focus.get(){Focus::Idle=>"Таймер готов",Focus::Paused(_)=>"Таймер на паузе",Focus::Running(_)=>"Таймер работает",Focus::Done=>"Время вышло"}.into()),
-        Page::Widgets=>("Виджеты","Каталог · 12 видов".into()),
-        Page::Aurora=>("Аврора",if d.studio_route.as_ref().is_some_and(|r|r.strong_count()!=0){"Открытие через Studio"}else{"Локальный переход недоступен"}.into()),
-        Page::Volume=>("Громкость",d.volume_read.get().map_or_else(||"Нет данных".into(),|v|if v.muted(){format!("{}% · Без звука",v.display_percent())}else{format!("{}%",v.display_percent())})),
-        Page::Power=>("Питание",d.power.borrow().source.to_owned()),
+    let (main,detail):(&str,String)=match d.page.get(){
         Page::Clipboard=>("Буфер обмена","История по согласию".into()),
         #[cfg(feature="gsmtc-media")] Page::Privacy=>("Микрофон",match d.privacy.view(){super::privacy::View::Active(..)=>"Наблюдение активно",super::privacy::View::Unavailable=>"Источник недоступен",_=>"Наблюдение выключено"}.into()),
         #[cfg(test)] Page::PrivacyFixture=>("Микрофон · демо","Синтетический сценарий".into()),
@@ -3406,30 +3521,6 @@ fn moving_page_anchor(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,ink:u32,seco
     let visible=gate.opacity(band);
     if visible>0 && right-left>=dp(162) && privacy_traveller(d,g).is_none_or(|r|!rects_near(r,band,dp(4))){
         label_center(dc,&detail,band,dp(12),500,anchor_color(dc,band,secondary,visible));
-    }
-    // A second semantic group for the other large pages, not fake cards or
-    // unready buttons. No new data acquisition, privacy/clipboard paths unchanged.
-    let extra=match d.page.get(){
-        Page::Pc=>Some(("Системный снимок",match &*d.pc_view.borrow(){
-            super::pc::View::Ready(_)=>"Снимок по запросу готов",
-            super::pc::View::Reading=>"Чтение снимка",
-            super::pc::View::Busy=>"Чтение занято",
-            super::pc::View::Unavailable=>"Снимок недоступен",
-            super::pc::View::Idle=>"Разовый снимок по запросу",
-        })),
-        Page::Tools=>Some(("Заметки",if d.notes_fence.borrow().as_ref().is_some_and(super::NotesFence::alive){"Редактор Studio"}else{"Открой Studio через трей"})),
-        Page::Widgets=>Some(("Категории","Время и планы · Компьютер · Другие виды")),
-        Page::Aurora=>Some(("Локальный помощник","Текст и голос здесь не отправляются")),
-        _=>None,
-    };
-    if let Some((heading,sub))=extra{
-        let box_=scene::rect(left,band.b+dp(13),right,band.b+dp(66));
-        let alpha=gate.opacity(box_);
-        if alpha>0 && right-left>=dp(205){
-            let mid=box_.t+dp(28);
-            label_center(dc,heading,scene::rect(box_.l,box_.t,box_.r,mid),dp(17),650,anchor_color(dc,box_,ink,alpha));
-            label_center(dc,sub,scene::rect(box_.l,mid,box_.r,box_.b),dp(12),500,anchor_color(dc,box_,secondary,alpha));
-        }
     }
 }
 // A growing *read-only* lyric summary. The real lyric sheet and file/action

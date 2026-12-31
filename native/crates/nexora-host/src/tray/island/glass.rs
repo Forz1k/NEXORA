@@ -563,6 +563,51 @@ fn contour_points(r: Rect, radius: f32, inset: f32) -> Vec<(PointF, f32)> {
     }
     points
 }
+// Only merge strictly collinear, same-direction runs; curved corner samples
+// retain their existing antialiased flat-cap stroke path and normalized phase.
+fn straight_axis(a: PointF,b: PointF)->i8 {
+    let dx=b.x-a.x;let dy=b.y-a.y;
+    if dy.abs()<0.001 && dx.abs()>0.001 { if dx>0. {1}else{-1} }
+    else if dx.abs()<0.001 && dy.abs()>0.001 {if dy>0. {2}else{-2}}
+    else {0}
+}
+fn straight_end(path:&[(PointF,f32)],start:usize)->usize {
+    let first=straight_axis(path[start].0,path[start+1].0);
+    let mut end=start+1;
+    if first!=0 {
+        while end+1<path.len() && straight_axis(path[end].0,path[end+1].0)==first {end+=1;}
+    }
+    end
+}
+fn contour_color(behavior:super::behavior::Behavior,at:f32,phase:f32,album:Option<u32>,strength:f32,p:f32)->u32 {
+    let (rgb,opacity)=behavior.color_context(at.rem_euclid(1.),phase,album);
+    let hue=if strength>=1.{mix(0xff00_0000|rgb,0xffff_ffff,(p*10.)as u32)&0x00ff_ffff}else{rgb};
+    ((opacity as f32*strength).round() as u32)<<24 | hue
+}
+// A native preset-blend line is the same bounded path, with interpolation
+// between existing contour samples rather than a solid color per segment.
+// Keeping the existing corner path and optical layers avoids new geometry,
+// surfaces or timers. One stroke for an entire collinear side replaces
+// many solid strokes; if GDI+ cannot create the brush, use the old path.
+fn softened_straight(graphics:&Graphics,run:&[(PointF,f32)],stroke:f32,color:impl Fn(f32)->u32)->bool {
+    let (first,a)=run[0];let (last,b)=run[run.len()-1];
+    if b<=a || straight_axis(first,last)==0 || run.len()<4 || run.len()>97 {return false;}
+    let mut colors=[0u32;97];let mut stops=[0f32;97];
+    for (i,&(_,at)) in run.iter().enumerate(){colors[i]=color(at);stops[i]=((at-a)/(b-a)).clamp(0.,1.);}
+    stops[0]=0.;stops[run.len()-1]=1.;
+    if !stops[..run.len()].windows(2).all(|p|p[0]<p[1]){return false;}
+    let mut raw=null_mut();
+    if unsafe{GdipCreateLineBrush(&first,&last,colors[0],colors[run.len()-1],3,&mut raw)}!=0||raw.is_null(){return false;}
+    let brush=Brush(raw);
+    if unsafe{GdipSetLinePresetBlend(brush.0,colors.as_ptr(),stops.as_ptr(),run.len() as i32)}!=0{return false;}
+    let mut pen=null_mut();if unsafe{GdipCreatePen2(brush.0,stroke,2,&mut pen)}!=0||pen.is_null(){return false;}
+    let line=[first,last];
+    unsafe{
+        GdipSetPenLineCap197819(pen,0,0,0);GdipSetPenLineJoin(pen,2);
+        let ok=GdipDrawLines(graphics.0,pen,line.as_ptr(),2)==0;
+        GdipDeletePen(pen);ok
+    }
+}
 // Stable path origin is the upper-left horizontal tangent in both shapes.
 // Its physical position moves with geometry but its cyclic coordinate is 0.
 // Never rotate the normalized color field separately during the morph.
@@ -608,17 +653,50 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
         }
         // Every layer retains the same normalized start and direction,
         // regardless of morph progress and absolute perimeter length.
-        for edge in path.windows(2) {
-            let at=((edge[0].1+edge[1].1)*0.5).rem_euclid(1.);
-            let (rgb,opacity)=behavior.color_context(at,phase,album);
-            let hue=if strength>=1.{mix(0xff00_0000|rgb,0xffff_ffff,(p*10.)as u32)&0x00ff_ffff}else{rgb};
-            let color = ((opacity as f32*strength).round() as u32)<<24 | hue;
-            let segment=[edge[0].0,edge[1].0];
-            unsafe {
-                if GdipSetPenColor(pen,color)==0 { GdipDrawLines(graphics.0,pen,segment.as_ptr(),2); }
+        let color_at=|at|contour_color(behavior,at,phase,album,strength,p);
+        let mut i=0;
+        while i+1<path.len() {
+            if matches!(behavior.border,8|9) {
+                let end=straight_end(path,i);
+                if end>=i+3 {
+                    if softened_straight(&graphics,&path[i..=end],stroke,color_at) {i=end;continue;}
+                    // No repeated brush attempts on this side if unsupported.
+                    for edge in path[i..=end].windows(2) {
+                        let color=color_at((edge[0].1+edge[1].1)*0.5);
+                        let segment=[edge[0].0,edge[1].0];
+                        unsafe {if GdipSetPenColor(pen,color)==0 { GdipDrawLines(graphics.0,pen,segment.as_ptr(),2); }}
+                    }
+                    i=end;continue;
+                }
             }
+            let edge=&path[i..i+2];
+            let color=color_at((edge[0].1+edge[1].1)*0.5);
+            let segment=[edge[0].0,edge[1].0];
+            unsafe {if GdipSetPenColor(pen,color)==0 { GdipDrawLines(graphics.0,pen,segment.as_ptr(),2); }}
+            i+=1;
         }
         unsafe { GdipDeletePen(pen); }
+    }
+}
+#[cfg(test)]
+#[test]
+fn comet_gradient_groups_only_straight_sides(){
+    for (w,h) in [(232,40),(640,552),(850,408),(340,132),(40,40)] {
+        let path=contour_points(super::scene::rect(0,0,w,h),20.,2.);
+        let mut i=0;let mut runs=0;let mut covered=0;
+        while i+1<path.len(){
+            let end=straight_end(&path,i);
+            assert!(end>i && end<path.len());
+            if end>=i+3 {
+                runs+=1;
+                let axis=straight_axis(path[i].0,path[i+1].0);
+                assert_ne!(axis,0);
+                assert!(path[i..=end].windows(2).all(|edge|straight_axis(edge[0].0,edge[1].0)==axis && edge[1].1>edge[0].1));
+            }
+            covered+=end-i;i=end;
+        }
+        assert_eq!(covered,path.len()-1);assert!(runs<=4);
+        if w>=640 {assert_eq!(runs,4);}
     }
 }
 #[cfg(test)]

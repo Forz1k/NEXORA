@@ -133,6 +133,18 @@ impl Job {
             reply,
         })
     }
+    #[cfg(all(test, feature = "gsmtc-media"))]
+    pub(super) fn fixture_completed(mut value: Option<Reading>, stale: bool) -> Self {
+        // The real receiver/deadline is consumed by poll_pc; no worker, OS acquisition,
+        // foreground inspection, hardware read or asynchronous publishing is started.
+        if let Some(reading)=value.as_mut() && stale {
+            reading.observed=Instant::now()-Duration::from_secs(3);
+        }
+        let (send,reply)=mpsc::sync_channel(1);
+        send.send(value).expect("owned synthetic PC reply");
+        Self{deadline:Instant::now()+DEADLINE,cancelled:Arc::new(AtomicBool::new(false)),
+            thread:thread::current(),reply}
+    }
     /// `None` means still in flight, `Some(None)` means failed/disconnected.
     pub(super) fn take(&self) -> Option<Option<Reading>> {
         match self.reply.try_recv() {

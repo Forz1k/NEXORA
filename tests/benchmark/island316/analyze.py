@@ -57,9 +57,9 @@ def write_csv(path,rows):
     with path.open("w",encoding="utf-8",newline="") as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
 
-def main(base):
+def main(base,groups=None):
     env=json.loads((base/"environment.json").read_text(encoding="utf-8-sig"))
-    groups=[("anchor","v314","d")]+([("final","d","cand")] if env["native_candidate_differs"] else [])
+    if groups is None: groups=[("anchor","v314","d")]+([("final","d","cand")] if env["native_candidate_differs"] else [])
     rows=[]; paired=[]; summary=[]
     for group,a,b in groups:
         for pair in ORDERS:

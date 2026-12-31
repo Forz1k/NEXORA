@@ -231,7 +231,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -382,7 +382,7 @@ fn living_glass_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-2-living-glass" | "refs/heads/design/island-3-1-3-art-qa" | "refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
     std::fs::create_dir(&dir).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -518,11 +518,11 @@ fn premium_motion_phase_matrix(){
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
-    let full_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness"));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-4-premium-motion-living-glass" | "refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
+    let full_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection"));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx314-premium-motion");
     std::fs::create_dir(&dir).expect("fresh owned output");
-    let compact_cycle=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-6-final-readiness");
+    let compact_cycle=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection"));
     let island=Island::open(false).expect("own HWND");
     let d=&island.data;let w=d.window.get();
     d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
@@ -641,14 +641,15 @@ fn premium_motion_phase_matrix(){
 #[test]
 #[ignore="explicit exact hosted V3.1.5 composition evidence"]
 fn motion_composition_grid(){
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-5-motion-composition-final-art" | "refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection")));
     use crate::island_media_center::MediaLayout;
     for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
         ("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(k).as_deref(),Ok(v));
     }
-    let dense=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-6-final-readiness");
+    let dense=matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-6-final-readiness" | "refs/heads/design/island-3-1-7-visual-perfection"));
+    let all_routes=std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-3-1-7-visual-perfection");
     let root=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx315-composition");
     std::fs::create_dir(&root).expect("fresh owned output");
     let island=Island::open(false).expect("own HWND");
@@ -670,10 +671,20 @@ fn motion_composition_grid(){
             render();std::thread::sleep(Duration::from_millis(step));
         }
     };
-    for (name,page,layout,source) in [("home",Page::Home,MediaLayout::CoverOnly,1),
+    let mut cases=vec![("home",Page::Home,MediaLayout::CoverOnly,1),
         ("music-cover",Page::Music,MediaLayout::CoverOnly,0),
         ("music-split",Page::Music,MediaLayout::Split,0),
-        ("music-lyrics",Page::Music,MediaLayout::LyricsOnly,0)]{
+        ("music-lyrics",Page::Music,MediaLayout::LyricsOnly,0)];
+    if all_routes{
+        for (name,page,source) in [("pc-available",Page::Pc,1),("pc-unavailable",Page::Pc,1),
+            ("tools",Page::Tools,1),("widgets",Page::Widgets,1),("aurora",Page::Aurora,1),
+            ("timer",Page::Timer,2),("volume",Page::Volume,1),("power",Page::Power,1)]{
+            cases.push((name,page,MediaLayout::CoverOnly,source));
+        }
+    }
+    let pc_before=pc::acquisition_count();
+    let mut total_fixed=0usize;
+    for (case,(name,page,layout,source)) in cases.into_iter().enumerate(){
         d.no_motion.set(true);d.dismiss_expansion();d.page.set(page);d.media_layout.set(layout);
         d.origin.set(source);d.magnet.set(Default::default());d.reference_privacy.set(1);
         d.media_enabled.set(page==Page::Music);
@@ -682,12 +693,34 @@ fn motion_composition_grid(){
                 artist:"NEXORA QA".into(),source:"Тестовый плеер".into(),state:"Воспроизводится",
                 actions:Action::Pause.bit(),..Snapshot::default()}
         }else{Snapshot::default()};
+        let pc_seed=||{
+            if page!=Page::Pc{return;}
+            *d.load_history.borrow_mut()=Default::default();
+            *d.pc_view.borrow_mut()=if name=="pc-available"{
+                for (cpu,ram) in [(110,408),(170,416),(150,422),(320,436),(290,438),(270,437)]{
+                    d.load_history.borrow_mut().push(Some(cpu),Some(ram));
+                }
+                pc::View::Ready(pc::Reading::fixture(crate::island_model::PcNumbers{cpu:Some(2700),
+                    memory:Some(nexora_telemetry::Memory{physical_total_bytes:32*1_073_741_824,physical_available_bytes:18*1_073_741_824}),
+                    logical:Some(24),uptime_ms:Some(9_000_000)},PowerView{source:"Тестовый источник",battery:"Нет данных",
+                    percent:None,summary:"Синтетические данные QA".into()}))
+            }else{pc::View::Unavailable};
+        };
+        pc_seed();
+        if all_routes {
+            d.focus.set(if page==Page::Timer {Focus::Paused(Duration::from_secs(300))}else{Focus::Idle});
+            if page==Page::Volume{d.volume_read.set(crate::island_model::volume::State::new(0.7,false));}
+        }
         render();assert!(d.frame.get().unwrap().compact());
         d.no_motion.set(false);d.light_since.set(None);d.sync_border();
         TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,
             selected:vec![],selected_bytes:0,stream:Stream::default()}));
         let mut grid=Vec::new();
-        let phases:&[f32]=if dense{&[0.,0.1,0.25,0.5,0.60,0.65,0.75,0.80,0.85,0.90,0.95,0.98,1.]}else{&[0.,0.1,0.25,0.5,0.75,0.9,1.]};
+        let phases:&[f32]=if all_routes && case<4{
+            &[0.,0.10,0.25,0.40,0.50,0.60,0.65,0.70,0.75,0.80,0.85,0.90,0.95,0.98,1.]
+        }else if all_routes{
+            &[0.,0.10,0.25,0.40,0.50,0.60,0.70,0.75,0.80,0.85,0.90,0.95,0.98,1.]
+        }else if dense{&[0.,0.1,0.25,0.5,0.60,0.65,0.75,0.80,0.85,0.90,0.95,0.98,1.]}else{&[0.,0.1,0.25,0.5,0.75,0.9,1.]};
         for (opening,direction) in [(true,"open"),(false,"close")]{
             for i in 0..phases.len(){
                 let p=phases[if opening{i}else{phases.len()-1-i}];
@@ -713,7 +746,7 @@ fn motion_composition_grid(){
         d.qa_morph_progress.set(None);
         // The following actual page sequence uses only the normal monotonic
         // clock and the real target/dismiss path; the grid is not cadence data.
-        d.no_motion.set(true);d.dismiss_expansion();render();d.no_motion.set(false);
+        d.no_motion.set(true);d.dismiss_expansion();pc_seed();render();d.no_motion.set(false);
         timed(140,35);d.pinned.set(true);d.target();timed(85,18);
         let before=d.frame.get().unwrap().progress;
         assert!(before>0.&&before<1.,"timed open needs an intermediate frame");
@@ -727,6 +760,68 @@ fn motion_composition_grid(){
         println!("NX315_COMPOSITION_REVERSE scenario={name} initial={before:.6} reversed={reverse:.6} opened=1 closed=0");
         assert!(d.frame.get().unwrap().compact()&&!d.pinned.get());
         assert!(d.media_client.borrow().is_none()&&!d.has_clipboard_toast_payload());
+        assert_eq!(pc::acquisition_count(),pc_before,"synthetic-only PC matrix");
+        // A separate post-timed range, not part of either exact grid or natural reversal.
+        // Log the exact owned presentation associated with each boundary and fixture.
+        let mut risk=Vec::new();
+        if all_routes{
+            let record=|risk:&mut Vec<String>,name:&str|{
+                render();let g=d.frame.get().unwrap();
+                let id=TAPE.with_borrow(|slot|slot.as_ref().unwrap().rows.len()-1);
+                let actual_os=unsafe{GetDpiForWindow(w)};
+                risk.push(format!("{name},{id},{},{},{},{actual_os},{}",g.progress,d.qa_width.get().unwrap_or(0),d.look.get().scale,d.dpi()));
+            };
+            let at=|p:f32|{
+                d.pinned.set(true);d.curve.set(Transition{start:Instant::now(),from:0.,velocity:0.,to:1.});
+                d.qa_morph_progress.set(Some(p));render();
+            };
+            match name{
+                "pc-available"=>{
+                    at(0.75);assert!(d.pc_permitted()&&d.pc_job.borrow().is_none());
+                    for (label,fresh,missing) in [("pc-fresh-during-open",true,false),
+                        ("pc-stale-during-open",false,false),("pc-error-during-open",false,true)]{
+                        pc_seed();
+                        let sample=match d.pc_view.replace(pc::View::Reading){pc::View::Ready(v)=>v,_=>unreachable!()};
+                        let payload=(!missing).then_some(sample);
+                        d.pc_job.replace(Some(pc::Job::fixture_completed(payload,!fresh)));
+                        d.poll_pc();
+                        assert!(d.pc_job.borrow().is_none());
+                        assert_eq!(matches!(*d.pc_view.borrow(),pc::View::Ready(_)),fresh);
+                        if !fresh{assert!(matches!(*d.pc_view.borrow(),pc::View::Unavailable));}
+                        record(&mut risk,label);
+                    }
+                }
+                "timer"=>{
+                    at(0.85);
+                    for (label,state) in [("timer-idle",Focus::Idle),("timer-running",Focus::Running(Instant::now()+Duration::from_secs(301))),
+                        ("timer-paused",Focus::Paused(Duration::from_secs(300))),("timer-done",Focus::Done)]{
+                        d.focus.set(state);record(&mut risk,label);
+                    }
+                    d.focus.set(Focus::Idle);
+                }
+                "tools"|"widgets"|"aurora"|"home"=>{
+                    let old=d.look.get();
+                    for (width,scale,p,label) in [(340,100,0.75,"narrow-340-early"),(408,125,0.90,"narrow-408-scaled"),
+                        (640,100,0.98,"regular-640-late")]{
+                        d.qa_width.set(Some(width));
+                        // Render-math fixture only: never write a user preference or change OS DPI.
+                        d.look.set(look::Look{scale,..old});at(p);record(&mut risk,label);
+                    }
+                    if name=="home"{
+                        for scale in [100,125,150,175,200]{
+                            d.qa_width.set(Some(340));d.look.set(look::Look{scale,..old});at(0.98);
+                            record(&mut risk,&format!("controlled-render-scale-{scale}"));
+                        }
+                    }
+                    d.look.set(old);d.qa_width.set(None);
+                }
+                _=>{}
+            }
+            d.qa_morph_progress.set(None);d.no_motion.set(true);d.dismiss_expansion();d.no_motion.set(false);
+            assert!(d.pc_job.borrow().is_none()&&d.media_client.borrow().is_none()&&!d.has_clipboard_toast_payload());
+            assert_eq!(pc::acquisition_count(),pc_before);
+        }
+        total_fixed+=grid.len();
         let tape=TAPE.take().unwrap();
         assert_eq!(grid.len(),phases.len()*2);assert_eq!(tape.rows.len(),tape.stream.count as usize);
         let last:usize=grid.last().unwrap().split(',').nth(2).unwrap().parse().unwrap();
@@ -735,11 +830,19 @@ fn motion_composition_grid(){
         let mut out=std::fs::File::create(path.join("frames.csv")).unwrap();
         writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
         for row in &tape.rows{writeln!(out,"{row}").unwrap();}
+        if all_routes {
+            let mut out=std::fs::File::create(path.join("risk.csv")).unwrap();
+            writeln!(out,"case,frame_id,progress,fixture_width_dip,fixture_scale_percent,os_dpi,effective_dpi").unwrap();
+            for row in &risk{writeln!(out,"{row}").unwrap();}
+        }
         tape.stream.write(&path);
         let mut out=std::fs::File::create(path.join("grid.csv")).unwrap();
         writeln!(out,"direction,target,frame_id,progress,us").unwrap();
         for row in &grid{writeln!(out,"{row}").unwrap();}
         println!("NX315_COMPOSITION scenario={name} grid={} frames={} timed_start={}",grid.len(),tape.rows.len(),last+1);
     }
-    println!("{}_COMPOSITION_GRID scenarios=4 grid={} raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED",if dense{"NX316"}else{"NX315"},if dense{104}else{56});
+    if all_routes{
+        assert_eq!(total_fixed,344);
+        println!("NX317_COMPOSITION_GRID scenarios=12 grid=344 raw_flows=12 reversals=YES providers=OFF desktop=NOT_CAPTURED");
+    }else{println!("{}_COMPOSITION_GRID scenarios=4 grid={} raw_flows=4 reversals=YES providers=OFF desktop=NOT_CAPTURED",if dense{"NX316"}else{"NX315"},if dense{104}else{56});}
 }

@@ -170,9 +170,11 @@ pub(super) struct Button {
 }
 impl Button {
     pub(super) fn fits(&self, width: i32, height: i32) -> bool {
-        let r = self.area;
-        r.l >= 0 && r.t >= 0 && r.r <= width && r.b <= height && r.l < r.r && r.t < r.b
+        button_fits(self.area,width,height)
     }
+}
+pub(super) fn button_fits(r:Rect,width:i32,height:i32)->bool{
+    r.l >= 0 && r.t >= 0 && r.r <= width && r.b <= height && r.l < r.r && r.t < r.b
 }
 pub(super) const fn narrow(width: i32) -> bool {
     width < 620
@@ -324,7 +326,10 @@ pub(super) fn media_seek(w:i32,layout:crate::island_media_center::MediaLayout)->
 /// V1 094: only the real Studio route remains, centered when the prototype's
 /// microphone/input controls are not implemented.
 pub(super) fn aurora_action(w: i32) -> Rect {
-    if !narrow(w){return rect(w/2-36,271,w-32,313);}
+    aurora_action_layout(w,narrow(w))
+}
+pub(super) fn aurora_action_layout(w:i32,small:bool)->Rect{
+    if !small{return rect(w/2-36,271,w-32,313);}
     rect(w / 2 - 80, 337, w / 2 + 80, 373)
 }
 /// The two real tools share the row. A missing capability leaves empty space,
@@ -344,7 +349,9 @@ pub(super) fn tool_card(w: i32, index: i32, notes_available: bool) -> Rect {
 /// V1 093 wide: 195×120 cards at the 850 DIP client, 11 DIP gaps and a
 /// separate 36 DIP left editor action. Narrow keeps a three-column catalogue.
 pub(super) fn widget_cards(w: i32) -> [Rect; 12] {
-    let small = narrow(w);
+    widget_cards_layout(w,narrow(w))
+}
+pub(super) fn widget_cards_layout(w:i32,small:bool)->[Rect;12]{
     let (cols, gap, height) = if small { (3, 8, 88) } else { (3, 20, 60) };
     let span = (w - 36 - gap * (cols - 1)) / cols;
     std::array::from_fn(|i| {

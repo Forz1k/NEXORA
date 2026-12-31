@@ -249,7 +249,10 @@ fn git(root: &Path, args: &[&str]) -> String {
 
 #[path = "perf_316_scope.rs"]
 mod scope316;
+#[path = "perf_317_scope.rs"]
+mod scope317;
 fn verified_output() -> PathBuf {
+    if scope317::active(){return scope317::output();}
     if std::env::var("GITHUB_REF").as_deref()==Ok(scope316::BRANCH) {
         return scope316::output();
     }
@@ -524,6 +527,37 @@ fn hosted_owned_performance() {
     safe();
     assert_eq!(super::pc::acquisition_count(), pc_starts);
     assert!(!d.has_clipboard_toast_payload());
+
+    if scope317::active() {
+        // Original 100/50/12, RGB08 and all idle phases above are unchanged.
+        // Add deterministic public-route transitions without calling explicit_pc_open,
+        // starting a tools refresh or changing a system value. Same source on both arms.
+        for (phase,page) in [("route_pc_ready",Page::Pc),("route_pc_unavailable",Page::Pc),
+            ("route_tools",Page::Tools),("route_widgets",Page::Widgets),("route_aurora",Page::Aurora)]{
+            d.page.set(page);d.origin.set(1);
+            meter.begin(phase);
+            for _ in 0..5{
+                if page==Page::Pc {
+                    *d.pc_view.borrow_mut()=if phase=="route_pc_ready"{
+                        super::pc::View::Ready(super::pc::Reading::fixture(crate::island_model::PcNumbers{
+                            cpu:Some(2700),memory:Some(nexora_telemetry::Memory{physical_total_bytes:32*1_073_741_824,
+                            physical_available_bytes:18*1_073_741_824}),logical:Some(24),uptime_ms:Some(9_000_000)},
+                            super::PowerView{source:"Тестовый источник",battery:"Нет данных",percent:None,summary:"Синтетические данные QA".into()}))
+                    }else{super::pc::View::Unavailable};
+                }
+                let n=moving_presents(); d.pinned.set(true);d.target();wait_endpoint(&mut meter,true);
+                d.dismiss_expansion();wait_endpoint(&mut meter,false);assert!(moving_presents()>n);
+                assert!(d.pc_job.borrow().is_none());assert_eq!(super::pc::acquisition_count(),pc_starts);
+            }
+            meter.end();
+        }
+        d.page.set(Page::Home);d.pinned.set(true);d.target();wait_endpoint(&mut meter,true);
+        d.set_behavior(behavior::Behavior{border:9,..off});meter.dwell(w,350);assert!(d.border_timer.get());
+        meter.begin("expanded_rgb09");let before=d.flow_clock.get().diagnostic().1;meter.dwell(w,5500);
+        assert_ne!(before,d.flow_clock.get().diagnostic().1);meter.end();d.set_behavior(off);
+        d.dismiss_expansion();wait_endpoint(&mut meter,false);safe();
+        println!("NX317_ADDITIONAL_WORK routes=5 cycles_each=5 rgb08_ms=5500 rgb09_ms=5500 capture=OFF providers=OFF");
+    }
 
     let trace = TRACE.with_borrow_mut(|slot| slot.take().unwrap());
     meter.begin("teardown");
