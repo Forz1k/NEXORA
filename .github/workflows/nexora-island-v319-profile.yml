@@ -1,0 +1,37 @@
+name: NEXORA V319 narrow native profile
+on:
+  push:
+    branches: [design/island-3-1-9-measured-performance-recovery]
+    paths:
+      - tests/benchmark/island319/profile/**
+      - .github/workflows/nexora-island-v319-profile.yml
+permissions:
+  contents: read
+jobs:
+  exact-profile:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-9-measured-performance-recovery' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 22
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pinned Windows toolchain and exact locked dependencies
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
+          cargo +1.100.1 fetch --locked --manifest-path native/media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+          if($LASTEXITCODE){throw 'Locked dependency unavailable'}
+      - name: Exact owned profiles on one runner, ABC/CBA
+        run: ./tests/benchmark/island319/profile/run.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island319-exact-baseline-profile
+          path: ${{ runner.temp }}/nx319-profile-data/
+          retention-days: 1
+          if-no-files-found: warn
