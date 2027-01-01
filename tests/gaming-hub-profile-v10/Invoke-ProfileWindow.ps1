@@ -28,7 +28,10 @@ public static class OwnWarpWindow10 {
  [DllImport("user32.dll")]private static extern IntPtr GetForegroundWindow();
  public static bool IsOwnForeground(IntPtr h,int e){return h!=IntPtr.Zero && e>0 && GetForegroundWindow()==h && GetWindowThreadProcessId(h,out uint p)!=0 && p==e;}
  [DllImport("user32.dll",EntryPoint="PostMessageW")]private static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
- public static bool End(IntPtr h,int expected){return h!=IntPtr.Zero && expected>0 && GetWindowThreadProcessId(h,out uint p)!=0 && p==expected && PostMessage(h,0x8000+286,IntPtr.Zero,IntPtr.Zero);}
+ public static void RequestNormalFixtureExit(IntPtr h,int expected){
+  if(h==IntPtr.Zero || expected<=0 || GetWindowThreadProcessId(h,out uint p)==0 || p!=expected || !PostMessage(h,0x8000+286,IntPtr.Zero,IntPtr.Zero))
+   throw new InvalidOperationException("Exact fixture HWND did not accept its private exit marker");
+ }
  [DllImport("user32.dll")]private static extern bool ShowWindowAsync(IntPtr h,int cmd);
  public static bool Minimize(IntPtr h,int expected){uint p;return h!=IntPtr.Zero && expected>0 && GetWindowThreadProcessId(h,out p)!=0 && p==expected && ShowWindowAsync(h,6);}
 }
@@ -88,7 +91,12 @@ foreach($arm in $arms){
        if(!$fg){throw 'No positively observed owned alternate foreground; do not treat unknown as background'}
       }elseif(![OwnWarpWindow10]::Minimize($r.MainWindowHandle,$r.Id)){throw 'Own window minimize not confirmed'}
      }
-     if($race -and $i -eq 4){Start-Sleep -Seconds 11;$r.Refresh();if(![OwnWarpWindow10]::End($r.MainWindowHandle,$r.Id) -or !$r.WaitForExit(3500) -or $r.ExitCode -ne 0){throw 'Exact own target did not exit naturally with direct-call evidence'}}
+     if($race -and $i -eq 4){
+      Start-Sleep -Seconds 11;$r.Refresh()
+      [OwnWarpWindow10]::RequestNormalFixtureExit([IntPtr]$r.MainWindowHandle,[int]$r.Id)
+      Step 'own-exit-command-accepted-4' @{own_hwnd=$true;expected_process=$true;command='private-end-of-loop'}
+      if(!$r.WaitForExit(3500) -or $r.ExitCode -ne 0){throw 'Exact own target did not exit naturally with direct-call evidence'}
+     }
      WaitFile (Join-Path $dst "cycle-$i.json") $s $(if($i -eq 3){627}else{34})
      $cycle=Get-Content -Raw (Join-Path $dst "cycle-$i.json")|ConvertFrom-Json
      Copy-Item (Join-Path $dst "cycle-$i.json") "$env:RUNNER_TEMP/GamingHub-e10-cycle-$i.json"
