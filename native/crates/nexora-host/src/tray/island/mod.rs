@@ -5416,29 +5416,77 @@ mod hosted_qualification {
             unsafe { GetWindowLongPtrW(w, -20) } & 0x0808_0080,
             0x0808_0080
         );
-        let hit = || {
-            let mut rect = Rect::default();
-            assert_ne!(unsafe { GetWindowRect(w, &mut rect) }, 0);
-            let pt = Point {
-                x: (rect.l + rect.r) / 2,
-                y: (rect.t + rect.b) / 2,
-            };
-            unsafe { WindowFromPoint(pt) }
+        #[link(name = "dwmapi")]
+        unsafe extern "system" {
+            fn DwmFlush() -> i32;
+        }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn ClientToScreen(w: Raw, p: *mut Point) -> i32;
+        }
+        struct DpiScope(Raw);
+        impl Drop for DpiScope {
+            fn drop(&mut self) {
+                unsafe { SetThreadDpiAwarenessContext(self.0) };
+            }
+        }
+        let old_dpi = unsafe { SetThreadDpiAwarenessContext(PMV2 as Raw) };
+        assert!(!old_dpi.is_null());
+        let _dpi_scope = DpiScope(old_dpi);
+        let d = &island.data;
+        let mut client = Rect::default();
+        assert_ne!(unsafe { GetClientRect(w, &mut client) }, 0);
+        let core = d.compact_layout(d.logical(client.r)).core;
+        let center_x = d.dip((core.l + core.r) / 2);
+        let center_y = d.dip((core.t + core.b) / 2);
+        assert!(center_x > 0 && center_x < client.r && center_y > 0 && center_y < client.b);
+        let mut pt = Point {
+            x: center_x,
+            y: center_y,
         };
-        assert_eq!(
-            hit(),
-            w,
-            "owned center should be a normal hit target initially"
+        assert_ne!(unsafe { ClientToScreen(w, &mut pt) }, 0);
+        let hit = || unsafe { WindowFromPoint(Point { x: pt.x, y: pt.y }) };
+        let initially_ready = hit() == w;
+        // ShowWindow + InvalidateRect leave WM_PAINT queued. A visible layered HWND
+        // does not yet have a targetable alpha pixel until its real composition is accepted.
+        // Leave the pointer, foreground, window placement and z-order alone.
+        assert_ne!(unsafe { UpdateWindow(w) }, 0);
+        assert!(!d.private_pixel_surface() && !d.flat.get() && !d.region_failed.get());
+        assert!(
+            d.present(w, None),
+            "first ordinary layered frame was not accepted"
         );
+        let require_hit = |owned: bool, stage: &str| {
+            assert_eq!(
+                unsafe { DwmFlush() },
+                0,
+                "cannot synchronize owned frame at {stage}"
+            );
+            let until = Instant::now() + std::time::Duration::from_millis(750);
+            loop {
+                let target = hit();
+                if !target.is_null() && (target == w) == owned {
+                    break;
+                }
+                assert!(
+                    Instant::now() < until,
+                    "actual hit did not match {stage}; initially_ready={initially_ready}, client={}x{}, foreground_unchanged={}",
+                    client.r,
+                    client.b,
+                    unsafe { GetForegroundWindow() } == foreground
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        require_hit(true, "owned first paint");
         island.pass_through();
         assert_ne!(unsafe { GetWindowLongPtrW(w, -20) } & 0x20, 0);
-        assert_ne!(
-            hit(),
-            w,
-            "layered transparent Island must yield the actual hit target"
-        );
+        require_hit(false, "pointer passes to another actual window");
         island.pass_through();
-        assert_eq!(hit(), w, "tray restores pointer interaction");
+        require_hit(true, "tray restores pointer interaction");
+        println!(
+            "NEXORA_ISLAND_HIT initial_owned={initially_ready};ordinary_frame_accepted=true;painted_owned=true;pass_through_other=true;restored_owned=true"
+        );
         island.reduced();
         island.toggle_pin();
         assert_eq!(island.data.curve.get().value(Instant::now()), 1.0);

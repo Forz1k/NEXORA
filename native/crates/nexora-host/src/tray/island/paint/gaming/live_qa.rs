@@ -678,6 +678,14 @@ fn verified_board_slots_owned_focus_and_geometry() {
             .1
             .unwrap()
     };
+    // First deliver a normal public frame: a cold GDI+ process may use its flat brush
+    // on that first drawing. Compare identically settled public states before/after revoke.
+    assert!(!d.private_pixel_surface() && !d.flat.get());
+    assert!(
+        d.present(hwnd, None),
+        "first public native presentation must succeed"
+    );
+    assert_eq!(unsafe { GetForegroundWindow() }, fg);
     let dims = capture(&island, &dir.join("ordinary.bmp"));
     for (i, (name, age, c, b, u, t)) in [
         ("unavailable", 0, 255, 255, 0, 0),
