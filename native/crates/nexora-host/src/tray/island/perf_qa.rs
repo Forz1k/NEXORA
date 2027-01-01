@@ -166,18 +166,26 @@ pub(super) fn presented(w: Raw, progress: Option<f32>, cached: bool) -> bool {
 /// Serialize after timing and teardown. A fixed six-decimal rounding loses
 /// real moving presents infinitesimally close to either endpoint, making
 /// the raw trace's classification differ from the actual f32 counter.
-fn trace_progress_text(progress:Option<f32>)->String{
-    progress.map_or_else(String::new,|p|p.to_string())
+fn trace_progress_text(progress: Option<f32>) -> String {
+    progress.map_or_else(String::new, |p| p.to_string())
 }
 #[test]
-fn v318_trace_progress_preserves_actual_moving_classification(){
+fn v318_trace_progress_preserves_actual_moving_classification() {
     assert!(trace_progress_text(None).is_empty());
-    for p in [0.,f32::from_bits(1),0.000_000_01,0.000_000_4,0.5,
-        0.999_999_6,f32::from_bits(1f32.to_bits()-1),1.]{
-        let text=trace_progress_text(Some(p));
-        assert_eq!(text.parse::<f32>().unwrap().to_bits(),p.to_bits());
-        let published=text.parse::<f64>().unwrap();
-        assert_eq!(0.<published&&published<1.,0.<p&&p<1.);
+    for p in [
+        0.,
+        f32::from_bits(1),
+        0.000_000_01,
+        0.000_000_4,
+        0.5,
+        0.999_999_6,
+        f32::from_bits(1f32.to_bits() - 1),
+        1.,
+    ] {
+        let text = trace_progress_text(Some(p));
+        assert_eq!(text.parse::<f32>().unwrap().to_bits(), p.to_bits());
+        let published = text.parse::<f64>().unwrap();
+        assert_eq!(0. < published && published < 1., 0. < p && p < 1.);
     }
 }
 fn moving_presents() -> usize {
@@ -273,7 +281,13 @@ impl Meter {
 #[test]
 fn v317_meter_never_records_a_post_end_periodic_as_the_previous_phase() {
     let now = Instant::now();
-    let mut meter = Meter { start: now, phase: "", next: now, bounded_intervals: true, rows: vec![] };
+    let mut meter = Meter {
+        start: now,
+        phase: "",
+        next: now,
+        bounded_intervals: true,
+        rows: vec![],
+    };
     meter.begin("first");
     meter.periodic(meter.next);
     meter.end();
@@ -283,8 +297,20 @@ fn v317_meter_never_records_a_post_end_periodic_as_the_previous_phase() {
     assert_eq!(meter.rows.len(), 3);
     meter.begin("second");
     meter.end();
-    assert_eq!(meter.rows.iter().map(|(phase, tag, _, _)| (*phase,*tag)).collect::<Vec<_>>(),
-        [("first","begin"),("first","periodic"),("first","end"),("second","begin"),("second","end")]);
+    assert_eq!(
+        meter
+            .rows
+            .iter()
+            .map(|(phase, tag, _, _)| (*phase, *tag))
+            .collect::<Vec<_>>(),
+        [
+            ("first", "begin"),
+            ("first", "periodic"),
+            ("first", "end"),
+            ("second", "begin"),
+            ("second", "end")
+        ]
+    );
 }
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -304,9 +330,13 @@ mod scope317;
 #[path = "perf_318_scope.rs"]
 mod scope318;
 fn verified_output() -> PathBuf {
-    if scope318::active(){return scope318::output();}
-    if scope317::active(){return scope317::output();}
-    if std::env::var("GITHUB_REF").as_deref()==Ok(scope316::BRANCH) {
+    if scope318::active() {
+        return scope318::output();
+    }
+    if scope317::active() {
+        return scope317::output();
+    }
+    if std::env::var("GITHUB_REF").as_deref() == Ok(scope316::BRANCH) {
         return scope316::output();
     }
     for (key, expected) in [
@@ -391,7 +421,7 @@ fn hosted_owned_performance() {
         start,
         phase: "",
         next: start,
-        bounded_intervals: scope317::active()||scope318::active(),
+        bounded_intervals: scope317::active() || scope318::active(),
         rows: Vec::with_capacity(512),
     };
     meter.begin("startup");
@@ -582,35 +612,75 @@ fn hosted_owned_performance() {
     assert_eq!(super::pc::acquisition_count(), pc_starts);
     assert!(!d.has_clipboard_toast_payload());
 
-    if scope317::active()||scope318::active() {
+    if scope317::active() || scope318::active() {
         // Original 100/50/12, RGB08 and all idle phases above are unchanged.
         // Add deterministic public-route transitions without calling explicit_pc_open,
         // starting a tools refresh or changing a system value. Same source on both arms.
-        for (phase,page) in [("route_pc_ready",Page::Pc),("route_pc_unavailable",Page::Pc),
-            ("route_tools",Page::Tools),("route_widgets",Page::Widgets),("route_aurora",Page::Aurora)]{
-            d.page.set(page);d.origin.set(1);
+        for (phase, page) in [
+            ("route_pc_ready", Page::Pc),
+            ("route_pc_unavailable", Page::Pc),
+            ("route_tools", Page::Tools),
+            ("route_widgets", Page::Widgets),
+            ("route_aurora", Page::Aurora),
+        ] {
+            d.page.set(page);
+            d.origin.set(1);
             meter.begin(phase);
-            for _ in 0..5{
-                if page==Page::Pc {
-                    *d.pc_view.borrow_mut()=if phase=="route_pc_ready"{
-                        super::pc::View::Ready(super::pc::Reading::fixture(crate::island_model::PcNumbers{
-                            cpu:Some(2700),memory:Some(nexora_telemetry::Memory{physical_total_bytes:32*1_073_741_824,
-                            physical_available_bytes:18*1_073_741_824}),logical:Some(24),uptime_ms:Some(9_000_000)},
-                            super::PowerView{source:"Тестовый источник",battery:"Нет данных",percent:None,summary:"Синтетические данные QA".into()}))
-                    }else{super::pc::View::Unavailable};
+            for _ in 0..5 {
+                if page == Page::Pc {
+                    *d.pc_view.borrow_mut() = if phase == "route_pc_ready" {
+                        super::pc::View::Ready(super::pc::Reading::fixture(
+                            crate::island_model::PcNumbers {
+                                cpu: Some(2700),
+                                memory: Some(nexora_telemetry::Memory {
+                                    physical_total_bytes: 32 * 1_073_741_824,
+                                    physical_available_bytes: 18 * 1_073_741_824,
+                                }),
+                                logical: Some(24),
+                                uptime_ms: Some(9_000_000),
+                            },
+                            super::PowerView {
+                                source: "Тестовый источник",
+                                battery: "Нет данных",
+                                percent: None,
+                                summary: "Синтетические данные QA".into(),
+                            },
+                        ))
+                    } else {
+                        super::pc::View::Unavailable
+                    };
                 }
-                let n=moving_presents(); d.pinned.set(true);d.target();wait_endpoint(&mut meter,true);
-                d.dismiss_expansion();wait_endpoint(&mut meter,false);assert!(moving_presents()>n);
-                assert!(d.pc_job.borrow().is_none());assert_eq!(super::pc::acquisition_count(),pc_starts);
+                let n = moving_presents();
+                d.pinned.set(true);
+                d.target();
+                wait_endpoint(&mut meter, true);
+                d.dismiss_expansion();
+                wait_endpoint(&mut meter, false);
+                assert!(moving_presents() > n);
+                assert!(d.pc_job.borrow().is_none());
+                assert_eq!(super::pc::acquisition_count(), pc_starts);
             }
             meter.end();
         }
-        d.page.set(Page::Home);d.pinned.set(true);d.target();wait_endpoint(&mut meter,true);
-        d.set_behavior(behavior::Behavior{border:9,..off});meter.dwell(w,350);assert!(d.border_timer.get());
-        meter.begin("expanded_rgb09");let before=d.flow_clock.get().diagnostic().1;meter.dwell(w,5500);
-        assert_ne!(before,d.flow_clock.get().diagnostic().1);meter.end();d.set_behavior(off);
-        d.dismiss_expansion();wait_endpoint(&mut meter,false);safe();
-        println!("NX317_ADDITIONAL_WORK routes=5 cycles_each=5 rgb08_ms=5500 rgb09_ms=5500 capture=OFF providers=OFF");
+        d.page.set(Page::Home);
+        d.pinned.set(true);
+        d.target();
+        wait_endpoint(&mut meter, true);
+        d.set_behavior(behavior::Behavior { border: 9, ..off });
+        meter.dwell(w, 350);
+        assert!(d.border_timer.get());
+        meter.begin("expanded_rgb09");
+        let before = d.flow_clock.get().diagnostic().1;
+        meter.dwell(w, 5500);
+        assert_ne!(before, d.flow_clock.get().diagnostic().1);
+        meter.end();
+        d.set_behavior(off);
+        d.dismiss_expansion();
+        wait_endpoint(&mut meter, false);
+        safe();
+        println!(
+            "NX317_ADDITIONAL_WORK routes=5 cycles_each=5 rgb08_ms=5500 rgb09_ms=5500 capture=OFF providers=OFF"
+        );
     }
 
     let trace = TRACE.with_borrow_mut(|slot| slot.take().unwrap());

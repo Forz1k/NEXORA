@@ -1,37 +1,39 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
-pub(in crate::tray) mod gaming_snapshot;
+mod behavior;
+mod clipboard_ui;
 mod gaming_chart;
 mod gaming_notice;
-mod behavior;
-mod keyboard;
-mod route_cycle;
-mod session_notice;
-#[cfg(feature="gsmtc-media")] mod privacy;
-#[cfg(feature="gsmtc-media")] mod privacy_ui;
-mod clipboard_ui;
+#[cfg(nexora_gaming_pair_probe)]
+mod gaming_pair_proof;
+pub(in crate::tray) mod gaming_snapshot;
 mod glass;
+mod keyboard;
 mod layer;
 mod liquid;
-mod morph_text;
 mod load;
 mod look;
 #[cfg(feature = "gsmtc-media")]
-mod media;
-#[cfg(feature = "gsmtc-media")]
 mod lyrics_pick;
+#[cfg(feature = "gsmtc-media")]
+mod media;
+mod morph_text;
 mod paint;
-#[cfg(nexora_gaming_pair_probe)] mod gaming_pair_proof;
+#[cfg(feature = "gsmtc-media")]
+mod privacy;
+#[cfg(feature = "gsmtc-media")]
+mod privacy_ui;
+mod route_cycle;
+mod session_notice;
 pub(in crate::tray) use paint::gaming::run as run_gaming_preview;
-mod typography;
 mod pc;
 mod scene;
+mod typography;
 #[cfg(feature = "gsmtc-media")]
 mod wave;
 mod weather;
 use scene::{Page, Target};
 mod volume;
-pub(crate) use volume::system_audio_status;
 use super::studio_route::{NotesFence, RouteResult, StudioRoute};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
@@ -50,16 +52,17 @@ use std::ptr::{null, null_mut};
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::Instant;
+pub(crate) use volume::system_audio_status;
 
 const CLASS: &str = "NEXORA.IntelligentDesktop.Island.1";
 const MOTION_TICK: usize = 0x4911;
 const FOCUS_TICK: usize = 0x4912;
 const CLOCK_TICK: usize = 0x4913;
 const PC_RESULT_TICK: usize = 0x4915;
-const HOME_STATUS_TICK:usize=0x4918;
+const HOME_STATUS_TICK: usize = 0x4918;
 const BORDER_TICK: usize = 0x4916;
 #[cfg(feature = "gsmtc-media")]
-const LYRIC_TICK:usize=0x4917;
+const LYRIC_TICK: usize = 0x4917;
 const AUTO_LEAVE_TICK: usize = 0x4914;
 const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
 const PMV2: isize = -4;
@@ -156,8 +159,10 @@ struct HighContrast {
     scheme: *mut u16,
 }
 fn high_contrast() -> bool {
-    #[cfg(all(test,feature="gsmtc-media"))]
-    if let Some(value)=liquid_qa::handoff_hc_override(){return value;}
+    #[cfg(all(test, feature = "gsmtc-media"))]
+    if let Some(value) = liquid_qa::handoff_hc_override() {
+        return value;
+    }
     let mut hc = HighContrast {
         size: size_of::<HighContrast>() as _,
         flags: 0,
@@ -376,38 +381,66 @@ unsafe extern "system" fn foreground_event(
     });
 }
 // Semantic input identity; never keep source names or clipboard text here.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PressPart {
-    Core, Timer, Clipboard(crate::island_model::clipboard::ToastStamp,u64),
-    #[cfg(feature="gsmtc-media")] Media,
-    #[cfg(feature="gsmtc-media")] Transport(u64,u64,Action),
-    #[cfg(any(test,feature="gsmtc-media"))] Privacy,
-    Moving(usize,Page,bool), Expanded(Page),
+    Core,
+    Timer,
+    Clipboard(crate::island_model::clipboard::ToastStamp, u64),
+    #[cfg(feature = "gsmtc-media")]
+    Media,
+    #[cfg(feature = "gsmtc-media")]
+    Transport(u64, u64, Action),
+    #[cfg(any(test, feature = "gsmtc-media"))]
+    Privacy,
+    Moving(usize, Page, bool),
+    Expanded(Page),
 }
-#[derive(Clone,Copy,Default,PartialEq,Eq)]
-enum PressArm { #[default] Idle, Cancelled, Began(PressPart) }
-impl PressArm{
-    fn accepts(self,up:Option<PressPart>)->bool{
-        match self{
-            Self::Began(down)=>Some(down)==up,
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PressArm {
+    #[default]
+    Idle,
+    Cancelled,
+    Began(PressPart),
+}
+impl PressArm {
+    fn accepts(self, up: Option<PressPart>) -> bool {
+        match self {
+            Self::Began(down) => Some(down) == up,
             // Settled panels keep their separate painted-action guards; compact
             // commands and interrupted motion require a paired, same-route press.
-            Self::Idle=>matches!(up,Some(PressPart::Expanded(_))),
-            Self::Cancelled=>false,
+            Self::Idle => matches!(up, Some(PressPart::Expanded(_))),
+            Self::Cancelled => false,
         }
     }
 }
 #[cfg(test)]
 #[test]
-fn compact_pointer_requires_matching_live_part_and_generation(){
+fn compact_pointer_requires_matching_live_part_and_generation() {
     assert!(!PressArm::Idle.accepts(Some(PressPart::Core)));
     assert!(!PressArm::Cancelled.accepts(Some(PressPart::Timer)));
-    let down=PressArm::Began(PressPart::Core);assert!(down.accepts(Some(PressPart::Core)));
-    for other in [None,Some(PressPart::Timer),Some(PressPart::Expanded(Page::Home))]{assert!(!down.accepts(other));}
-    #[cfg(feature="gsmtc-media")] {
-        let t=PressPart::Transport(7,3,Action::Pause);let down=PressArm::Began(t);
-        for k in [PressPart::Media,PressPart::Transport(8,3,Action::Pause),PressPart::Transport(7,4,Action::Pause),PressPart::Transport(7,3,Action::Play)]{assert!(!down.accepts(Some(k)));}
-        assert!(down.accepts(Some(t)));assert!(!PressArm::Began(PressPart::Privacy).accepts(Some(PressPart::Timer)));
+    let down = PressArm::Began(PressPart::Core);
+    assert!(down.accepts(Some(PressPart::Core)));
+    for other in [
+        None,
+        Some(PressPart::Timer),
+        Some(PressPart::Expanded(Page::Home)),
+    ] {
+        assert!(!down.accepts(other));
+    }
+    #[cfg(feature = "gsmtc-media")]
+    {
+        let t = PressPart::Transport(7, 3, Action::Pause);
+        let down = PressArm::Began(t);
+        for k in [
+            PressPart::Media,
+            PressPart::Transport(8, 3, Action::Pause),
+            PressPart::Transport(7, 4, Action::Pause),
+            PressPart::Transport(7, 3, Action::Play),
+        ] {
+            assert!(!down.accepts(Some(k)));
+        }
+        assert!(down.accepts(Some(t)));
+        assert!(!PressArm::Began(PressPart::Privacy).accepts(Some(PressPart::Timer)));
     }
 }
 struct Data {
@@ -418,28 +451,28 @@ struct Data {
     passthrough: Cell<bool>,
     singleton: RefCell<Option<Instance>>,
     pinned: Cell<bool>,
-    frame:Cell<Option<liquid::FrameGeometry>>,
-    frame_dpi:Cell<u32>,
-    prepared:RefCell<Option<layer::Prepared>>,
-    magnet:Cell<liquid::Magnet>,
-    press_arm:Cell<PressArm>,
-    origin:Cell<usize>,
-    sides:Cell<[liquid::SideMotion;2]>,
-    dwell:Cell<Option<(usize,Instant)>>,
+    frame: Cell<Option<liquid::FrameGeometry>>,
+    frame_dpi: Cell<u32>,
+    prepared: RefCell<Option<layer::Prepared>>,
+    magnet: Cell<liquid::Magnet>,
+    press_arm: Cell<PressArm>,
+    origin: Cell<usize>,
+    sides: Cell<[liquid::SideMotion; 2]>,
+    dwell: Cell<Option<(usize, Instant)>>,
     hover: Cell<bool>,
     hover_blocked: Cell<bool>,
     auto_leave_since: Cell<Option<Instant>>,
     behavior: Cell<behavior::Behavior>,
-    flow_clock:Cell<behavior::FlowClock>,
+    flow_clock: Cell<behavior::FlowClock>,
     living: Cell<behavior::Living>,
     ambient_bucket: Cell<u64>,
-    living_epoch:Instant,
+    living_epoch: Instant,
     border_interval: Cell<u32>,
     border_timer: Cell<bool>,
     border_cache: RefCell<Option<layer::BorderCache>>,
     border_cache_epoch: Cell<u64>,
     border_cache_blocked: Cell<bool>,
-    border_memory_probe: Cell<Option<(Instant,bool)>>,
+    border_memory_probe: Cell<Option<(Instant, bool)>>,
     #[cfg(test)]
     force_cache_pressure: Cell<bool>,
     #[cfg(test)]
@@ -450,22 +483,23 @@ struct Data {
     region_failed: Cell<bool>,
     #[cfg(all(test, feature = "gsmtc-media"))]
     force_bad_region: Cell<bool>,
-    #[cfg(any(test,nexora_clipboard_hosted_qa))]
+    #[cfg(any(test, nexora_clipboard_hosted_qa))]
     qa_width: Cell<Option<i32>>,
-    #[cfg(any(test,nexora_clipboard_hosted_qa))]
+    #[cfg(any(test, nexora_clipboard_hosted_qa))]
     qa_height: Cell<Option<i32>>,
     // Only the explicitly qualified owned-renderer test may set an exact
     // progress coordinate. The production transition/clock remains untouched.
-    #[cfg(all(test, feature="gsmtc-media"))]
-    qa_morph_progress:Cell<Option<f32>>,
+    #[cfg(all(test, feature = "gsmtc-media"))]
+    qa_morph_progress: Cell<Option<f32>>,
     no_motion: Cell<bool>,
     system_reduced: Cell<bool>,
     suppressed: Cell<bool>,
     game: Cell<bool>,
     live_gaming: Cell<Option<gaming_snapshot::Snapshot>>,
-    hide_owned_gaming:Cell<bool>,
-    game_cue_gate:Cell<gaming_notice::Gate>,game_cue_open:Cell<Option<u64>>,
-    game_chart_axis:Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
+    hide_owned_gaming: Cell<bool>,
+    game_cue_gate: Cell<gaming_notice::Gate>,
+    game_cue_open: Cell<Option<u64>>,
+    game_chart_axis: Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
     suspended: Cell<bool>,
     position: Cell<u8>,
     page: Cell<Page>,
@@ -487,9 +521,9 @@ struct Data {
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<PowerView>,
     home_load: Cell<load::HomeLoad>,
-    load_timer:Cell<bool>,
-    load_attempt:Cell<Option<Instant>>,
-    load_history:RefCell<load::History>,
+    load_timer: Cell<bool>,
+    load_attempt: Cell<Option<Instant>>,
+    load_history: RefCell<load::History>,
     home_system_sampler: RefCell<crate::island_system_status::Sampler>,
     home_system_status: Cell<Option<crate::island_system_status::SystemStatus>>,
     home_system_timer: Cell<bool>,
@@ -498,19 +532,19 @@ struct Data {
     look: Cell<look::Look>,
     /// Control under the pointer; only a painted, reachable one is ever lit.
     hot: Cell<Option<Target>>,
-    keyboard:keyboard::KeyboardRoutes,
+    keyboard: keyboard::KeyboardRoutes,
     light_since: Cell<Option<Instant>>,
-    cursor_glow:Cell<behavior::CursorGlow>,
-    tab_motion:Cell<Option<behavior::TabMotion>>,
-    press_light:Cell<Option<(i32,i32,Instant)>>,
+    cursor_glow: Cell<behavior::CursorGlow>,
+    tab_motion: Cell<Option<behavior::TabMotion>>,
+    press_light: Cell<Option<(i32, i32, Instant)>>,
     /// Set once Windows refused per-pixel alpha; the window then keeps its flat region.
     flat: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
     wave: RefCell<wave::Wave>,
     /// The last painted frame contained the wave.
     wave_shown: Cell<bool>,
-    #[cfg(feature="gsmtc-media")]
-    wave_timer:Cell<bool>,
+    #[cfg(feature = "gsmtc-media")]
+    wave_timer: Cell<bool>,
     weather: RefCell<weather::Cache>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
@@ -527,8 +561,8 @@ struct Data {
     notes_fence: RefCell<Option<NotesFence>>,
     notes_result: Cell<RouteResult>,
     #[cfg(feature = "gsmtc-media")]
-    privacy:privacy_ui::State,
-    #[cfg(feature="gsmtc-media")]
+    privacy: privacy_ui::State,
+    #[cfg(feature = "gsmtc-media")]
     media_enabled: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
     media_follow_windows: Cell<bool>,
@@ -545,13 +579,13 @@ struct Data {
     #[cfg(feature = "gsmtc-media")]
     lyric_view: RefCell<crate::island_media_center::LyricViewport>,
     #[cfg(feature = "gsmtc-media")]
-    lyric_pending:RefCell<Option<lyrics_pick::Pending>>,
+    lyric_pending: RefCell<Option<lyrics_pick::Pending>>,
     #[cfg(feature = "gsmtc-media")]
-    lyric_offset:Cell<i64>,
+    lyric_offset: Cell<i64>,
     #[cfg(feature = "gsmtc-media")]
-    lyric_status:Cell<&'static str>,
+    lyric_status: Cell<&'static str>,
     #[cfg(feature = "gsmtc-media")]
-    seek_painted: Cell<Option<(usize,u64,crate::island_media_center::Timeline)>>,
+    seek_painted: Cell<Option<(usize, u64, crate::island_media_center::Timeline)>>,
 }
 struct Instance(Raw);
 impl Instance {
@@ -607,99 +641,200 @@ impl Data {
     fn track_pill(&self) -> bool {
         self.media_enabled.get() && !self.media_view.borrow().title.is_empty()
     }
-    fn clipboard_feedback(&self)->Option<crate::island_model::clipboard::ToastStamp>{
-        let kind=self.clipboard.try_borrow().ok()?.feedback()?;
-        if self.focus.get()!=Focus::Idle||self.has_privacy_pill()||self.suppressed.get()||self.region_failed.get()||self.passthrough.get()||self.suspended.get(){return None}
-        #[cfg(feature="gsmtc-media")]
-        if self.media_enabled.get()&&!self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty()){return None}
+    fn clipboard_feedback(&self) -> Option<crate::island_model::clipboard::ToastStamp> {
+        let kind = self.clipboard.try_borrow().ok()?.feedback()?;
+        if self.focus.get() != Focus::Idle
+            || self.has_privacy_pill()
+            || self.suppressed.get()
+            || self.region_failed.get()
+            || self.passthrough.get()
+            || self.suspended.get()
+        {
+            return None;
+        }
+        #[cfg(feature = "gsmtc-media")]
+        if self.media_enabled.get()
+            && !self
+                .media_view
+                .try_borrow()
+                .is_ok_and(|v| v.title.is_empty())
+        {
+            return None;
+        }
         Some(kind)
     }
-    fn pill_width(&self) -> i32 { scene::COMPACT_ENVELOPE_W }
-    fn has_clipboard_toast_payload(&self)->bool{
-        self.clipboard.try_borrow().map_or(true,|v|v.has_toast_payload())
+    fn pill_width(&self) -> i32 {
+        scene::COMPACT_ENVELOPE_W
     }
-    fn private_pixel_surface(&self)->bool {
-        #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return true}
-        self.live_gaming.get().is_some()||self.page.get()==Page::Clipboard||self.has_clipboard_toast_payload()
+    fn has_clipboard_toast_payload(&self) -> bool {
+        self.clipboard
+            .try_borrow()
+            .map_or(true, |v| v.has_toast_payload())
     }
-    fn has_privacy_pill(&self)->bool {
-        #[cfg(feature="gsmtc-media")] { self.privacy.enabled() && matches!(self.privacy.view(),privacy::View::Active(..)|privacy::View::Unavailable) }
-        #[cfg(not(feature="gsmtc-media"))] { false }
+    fn private_pixel_surface(&self) -> bool {
+        #[cfg(feature = "gsmtc-media")]
+        if self.privacy.enabled() || self.page.get() == Page::Privacy {
+            return true;
+        }
+        self.live_gaming.get().is_some()
+            || self.page.get() == Page::Clipboard
+            || self.has_clipboard_toast_payload()
     }
-    fn privacy_fixture(&self)->u8 {
-        #[cfg(test)] { if self.reference_clock.get().is_some(){return self.reference_privacy.get().min(3);} }
+    fn has_privacy_pill(&self) -> bool {
+        #[cfg(feature = "gsmtc-media")]
+        {
+            self.privacy.enabled()
+                && matches!(
+                    self.privacy.view(),
+                    privacy::View::Active(..) | privacy::View::Unavailable
+                )
+        }
+        #[cfg(not(feature = "gsmtc-media"))]
+        {
+            false
+        }
+    }
+    fn privacy_fixture(&self) -> u8 {
+        #[cfg(test)]
+        {
+            if self.reference_clock.get().is_some() {
+                return self.reference_privacy.get().min(3);
+            }
+        }
         0
     }
-    fn compact_activity_widths(&self)->(i32,i32) {
-        #[cfg(feature="gsmtc-media")]
-        let media=if self.track_pill(){200}else{0}; // same activity lane for short and long track titles
-        #[cfg(not(feature="gsmtc-media"))]
-        let media=0;
-        let right=if self.privacy_fixture()!=0||self.has_privacy_pill(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){
-            if self.clipboard.try_borrow().ok().is_some_and(|v|v.toast().is_some_and(|t|t.detailed)){200}else{148}
-        }else{0};
-        (media,right)
+    fn compact_activity_widths(&self) -> (i32, i32) {
+        #[cfg(feature = "gsmtc-media")]
+        let media = if self.track_pill() { 200 } else { 0 }; // same activity lane for short and long track titles
+        #[cfg(not(feature = "gsmtc-media"))]
+        let media = 0;
+        let right = if self.privacy_fixture() != 0 || self.has_privacy_pill() {
+            if self.focus.get() == Focus::Idle {
+                148
+            } else {
+                200
+            }
+        } else if self.focus.get() != Focus::Idle {
+            86
+        } else if self.clipboard_feedback().is_some() {
+            if self
+                .clipboard
+                .try_borrow()
+                .ok()
+                .is_some_and(|v| v.toast().is_some_and(|t| t.detailed))
+            {
+                200
+            } else {
+                148
+            }
+        } else {
+            0
+        };
+        (media, right)
     }
-    fn compact_layout(&self,width:i32)->scene::CompactLayout {
-        self.frame.get().filter(|g|g.compact()||g.morph).map_or_else(||self.rest_layout(width),|g|g.row)
+    fn compact_layout(&self, width: i32) -> scene::CompactLayout {
+        self.frame
+            .get()
+            .filter(|g| g.compact() || g.morph)
+            .map_or_else(|| self.rest_layout(width), |g| g.row)
     }
-    fn rest_layout(&self,width:i32)->scene::CompactLayout {
-        let (media,activity)=self.compact_activity_widths();
-        scene::compact_layout_sized(width,media,activity)
+    fn rest_layout(&self, width: i32) -> scene::CompactLayout {
+        let (media, activity) = self.compact_activity_widths();
+        scene::compact_layout_sized(width, media, activity)
     }
     // Preserve the old single-region expanded path; compact uses exactly
     // the same per-capsule rectangles as alpha composition and hit-testing.
-    fn window_region(&self,width:i32,height:i32)->Raw {
-        let shapes=self.shapes(width,height);
-        let mut region:Raw=null_mut();
+    fn window_region(&self, width: i32, height: i32) -> Raw {
+        let shapes = self.shapes(width, height);
+        let mut region: Raw = null_mut();
         for shape in shapes {
-            let r=shape.area;
-            let rad=(shape.radius*2.).round() as i32;
-            let part=unsafe{CreateRoundRectRgn(r.l,r.t,r.r+1,r.b+1,rad,rad)};
+            let r = shape.area;
+            let rad = (shape.radius * 2.).round() as i32;
+            let part = unsafe { CreateRoundRectRgn(r.l, r.t, r.r + 1, r.b + 1, rad, rad) };
             if part.is_null() {
-                if !region.is_null(){unsafe{DeleteObject(region);}}
+                if !region.is_null() {
+                    unsafe {
+                        DeleteObject(region);
+                    }
+                }
                 return null_mut();
             }
-            if region.is_null(){ region=part; }
-            else {
-                let ok=unsafe{CombineRgn(region,region,part,2)};
-                unsafe{DeleteObject(part);}
-                if ok==0{unsafe{DeleteObject(region);}return null_mut();}
+            if region.is_null() {
+                region = part;
+            } else {
+                let ok = unsafe { CombineRgn(region, region, part, 2) };
+                unsafe {
+                    DeleteObject(part);
+                }
+                if ok == 0 {
+                    unsafe {
+                        DeleteObject(region);
+                    }
+                    return null_mut();
+                }
             }
         }
         region
     }
-    fn install_outline(&self,w:Raw,width:i32,height:i32,redraw:i32)->bool{
-        let region=self.window_region(width,height);
-        if region.is_null(){return false}
-        let ok=true;
-        #[cfg(all(test,feature="gsmtc-media"))] let ok=ok&&!self.force_bad_region.get();
-        if ok && unsafe{SetWindowRgn(w,region,redraw)}!=0{return true}
-        unsafe{DeleteObject(region)};false // ownership transfers only on success
+    fn install_outline(&self, w: Raw, width: i32, height: i32, redraw: i32) -> bool {
+        let region = self.window_region(width, height);
+        if region.is_null() {
+            return false;
+        }
+        let ok = true;
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        let ok = ok && !self.force_bad_region.get();
+        if ok && unsafe { SetWindowRgn(w, region, redraw) } != 0 {
+            return true;
+        }
+        unsafe { DeleteObject(region) };
+        false // ownership transfers only on success
     }
-    fn enter_loose(&self,w:Raw)->bool{
-        if self.loose.get(){return true}
-        let ok=true;
-        #[cfg(all(test,feature="gsmtc-media"))] let ok=ok&&!self.force_bad_region.get();
-        if !ok || unsafe{SetWindowRgn(w,null_mut(),0)}==0{self.fail_geometry(w);return false}
-        self.loose.set(true);true
+    fn enter_loose(&self, w: Raw) -> bool {
+        if self.loose.get() {
+            return true;
+        }
+        let ok = true;
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        let ok = ok && !self.force_bad_region.get();
+        if !ok || unsafe { SetWindowRgn(w, null_mut(), 0) } == 0 {
+            self.fail_geometry(w);
+            return false;
+        }
+        self.loose.set(true);
+        true
     }
-    fn enter_flat(&self,w:Raw)->bool{
+    fn enter_flat(&self, w: Raw) -> bool {
         // A constant-alpha layered HWND must never become an unshaped rectangle.
         // Rendering may fail half-way through a morph, after the old region was removed.
-        let mut r=Rect::default();
-        if w!=self.window.get()||self.suppressed.get()||self.region_failed.get(){return false}
-        if unsafe{GetClientRect(w,&mut r)}==0 || (r.r,r.b)!=self.size.get() ||
-            !self.install_outline(w,r.r,r.b,0) || unsafe{SetLayeredWindowAttributes(w,0,self.look.get().alpha(),2)}==0 {
-            self.fail_geometry(w);return false
+        let mut r = Rect::default();
+        if w != self.window.get() || self.suppressed.get() || self.region_failed.get() {
+            return false;
         }
-        self.flat.set(true);self.loose.set(false);self.sync_field(0);self.sync_border();true
+        if unsafe { GetClientRect(w, &mut r) } == 0
+            || (r.r, r.b) != self.size.get()
+            || !self.install_outline(w, r.r, r.b, 0)
+            || unsafe { SetLayeredWindowAttributes(w, 0, self.look.get().alpha(), 2) } == 0
+        {
+            self.fail_geometry(w);
+            return false;
+        }
+        self.flat.set(true);
+        self.loose.set(false);
+        self.sync_field(0);
+        self.sync_border();
+        true
     }
     /// Lights the control under the pointer. Returns nothing outside a painted, settled page.
-    fn point_at(&self, w: Raw, x: i32, y: i32, tracked:bool) {
+    fn point_at(&self, w: Raw, x: i32, y: i32, tracked: bool) {
         let mut r = Rect::default();
-        let inside=unsafe{GetClientRect(w,&mut r)}!=0 && x>=0 && y>=0 && x<r.r && y<r.b;
-        if tracked && inside && self.can_paint_controls(w,r){self.cursor_retarget(Some((x,y)));}else{self.cursor_retarget(None);}
+        let inside =
+            unsafe { GetClientRect(w, &mut r) } != 0 && x >= 0 && y >= 0 && x < r.r && y < r.b;
+        if tracked && inside && self.can_paint_controls(w, r) {
+            self.cursor_retarget(Some((x, y)));
+        } else {
+            self.cursor_retarget(None);
+        }
         let hot = (inside
             && self.can_paint_controls(w, r)
             && self.drawn.get() == Some((self.page.get(), self.logical(r.r), self.logical(r.b))))
@@ -718,20 +853,33 @@ impl Data {
         })
         .flatten();
         if self.hot.replace(hot) != hot {
-            if hot.is_some() { self.start_light(); }
+            if hot.is_some() {
+                self.start_light();
+            }
             self.redraw();
         }
     }
-    fn cursor_allowed(&self)->bool{
-        let l=self.living.get();l.cursor!=0&&l.micro&&!l.energy&&!self.passthrough.get()&&self.look.get().theme!=4
-            && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)&&self.lighting_allowed()
+    fn cursor_allowed(&self) -> bool {
+        let l = self.living.get();
+        l.cursor != 0
+            && l.micro
+            && !l.energy
+            && !self.passthrough.get()
+            && self.look.get().theme != 4
+            && self.frame.get().is_some_and(|g| !g.compact() && !g.morph)
+            && self.lighting_allowed()
     }
-    fn cursor_retarget(&self,point:Option<(i32,i32)>){
-        if !self.cursor_allowed(){return;}
-        let now=Instant::now();let mut glow=self.cursor_glow.get();let arm=!glow.sample(now).1;
-        if glow.retarget(now,point){
-            self.cursor_glow.set(glow);self.invalidate_border_cache();
-            if arm && unsafe{SetTimer(self.window.get(),MOTION_TICK,15,null_mut())}==0{
+    fn cursor_retarget(&self, point: Option<(i32, i32)>) {
+        if !self.cursor_allowed() {
+            return;
+        }
+        let now = Instant::now();
+        let mut glow = self.cursor_glow.get();
+        let arm = !glow.sample(now).1;
+        if glow.retarget(now, point) {
+            self.cursor_glow.set(glow);
+            self.invalidate_border_cache();
+            if arm && unsafe { SetTimer(self.window.get(), MOTION_TICK, 15, null_mut()) } == 0 {
                 self.cursor_glow.set(behavior::CursorGlow::new(now));
             }
         }
@@ -739,24 +887,49 @@ impl Data {
     // Short interaction-only reflection. The existing window timer services it
     // and stops at the exact endpoint; no idle animation or new timer source.
     fn light_phase(&self, now: Instant) -> f32 {
-        if !self.living.get().micro || self.living.get().energy || self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
+        if !self.living.get().micro
+            || self.living.get().energy
+            || self.no_motion.get()
+            || self.system_reduced.get()
+            || self.behavior.get().reduced
+            || high_contrast()
+            || self.suppressed.get()
+            || self.region_failed.get()
+        {
             return 1.;
         }
-        self.light_since.get().map_or(1., |start| light_progress(now.saturating_duration_since(start)))
+        self.light_since.get().map_or(1., |start| {
+            light_progress(now.saturating_duration_since(start))
+        })
     }
-    fn tab_position(&self,now:Instant)->Option<f32>{
-        if self.light_phase(now)>=1.{return None;}
-        self.tab_motion.get().and_then(|m|{let (position,moving)=m.sample(now);moving.then_some(position)})
+    fn tab_position(&self, now: Instant) -> Option<f32> {
+        if self.light_phase(now) >= 1. {
+            return None;
+        }
+        self.tab_motion.get().and_then(|m| {
+            let (position, moving) = m.sample(now);
+            moving.then_some(position)
+        })
     }
-    fn press_phase(&self,now:Instant)->Option<(i32,i32,f32)>{
-        if self.light_phase(now)>=1.{return None;}
-        self.press_light.get().and_then(|(x,y,t)|{
-            let p=(now.saturating_duration_since(t).as_secs_f32()/0.18).clamp(0.,1.);
-            (p<1.).then_some((x,y,p))
+    fn press_phase(&self, now: Instant) -> Option<(i32, i32, f32)> {
+        if self.light_phase(now) >= 1. {
+            return None;
+        }
+        self.press_light.get().and_then(|(x, y, t)| {
+            let p = (now.saturating_duration_since(t).as_secs_f32() / 0.18).clamp(0., 1.);
+            (p < 1.).then_some((x, y, p))
         })
     }
     fn start_light(&self) {
-        if !self.living.get().micro || self.living.get().energy || self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
+        if !self.living.get().micro
+            || self.living.get().energy
+            || self.no_motion.get()
+            || self.system_reduced.get()
+            || self.behavior.get().reduced
+            || high_contrast()
+            || self.suppressed.get()
+            || self.region_failed.get()
+        {
             self.light_since.set(None);
             return;
         }
@@ -906,150 +1079,263 @@ impl Data {
         self.redraw();
     }
     // This is a timer on the actual owner window, not an OS acquisition in paint.
-    fn home_system_permitted(&self)->bool{
+    fn home_system_permitted(&self) -> bool {
         #[cfg(test)]
-        if self.reference_clock.get().is_some(){return false}
-        let w=self.window.get();
-        !w.is_null() && self.page.get()==Page::Home && self.curve.get().to==1.
-            && !self.curve.get().animating(Instant::now()) && !self.suppressed.get()
-            && !self.region_failed.get() && !self.suspended.get() && !self.game.get()
-            && self.content_height.get()>=490 && self.logical(self.size.get().0)>=340 && self.logical(self.size.get().1)>=self.content_height.get()
-            && unsafe{IsWindowVisible(w)}!=0
+        if self.reference_clock.get().is_some() {
+            return false;
+        }
+        let w = self.window.get();
+        !w.is_null()
+            && self.page.get() == Page::Home
+            && self.curve.get().to == 1.
+            && !self.curve.get().animating(Instant::now())
+            && !self.suppressed.get()
+            && !self.region_failed.get()
+            && !self.suspended.get()
+            && !self.game.get()
+            && self.content_height.get() >= 490
+            && self.logical(self.size.get().0) >= 340
+            && self.logical(self.size.get().1) >= self.content_height.get()
+            && unsafe { IsWindowVisible(w) } != 0
     }
     // Freshness is a memory-only check; a delayed timer cannot leave a stale active
     // status in a newly painted or contour-cached frame.
-    fn home_system_view(&self)->Option<crate::island_system_status::SystemStatus>{
+    fn home_system_view(&self) -> Option<crate::island_system_status::SystemStatus> {
         #[cfg(test)]
-        if self.reference_clock.get().is_some(){return self.home_system_status.get()}
-        let shown=self.home_system_status.get()?;
-        self.home_system_sampler.try_borrow().ok()?.current(Instant::now()).filter(|v|*v==shown)
+        if self.reference_clock.get().is_some() {
+            return self.home_system_status.get();
+        }
+        let shown = self.home_system_status.get()?;
+        self.home_system_sampler
+            .try_borrow()
+            .ok()?
+            .current(Instant::now())
+            .filter(|v| *v == shown)
     }
-    fn expire_home_system_before_border(&self){
-        if self.home_system_status.get().is_some()&&self.home_system_view().is_none(){
+    fn expire_home_system_before_border(&self) {
+        if self.home_system_status.get().is_some() && self.home_system_view().is_none() {
             self.home_system_status.set(None);
             self.redraw();
         }
     }
-    fn stop_home_system(&self){
-        if self.home_system_timer.replace(false) && !self.window.get().is_null(){unsafe{KillTimer(self.window.get(),HOME_STATUS_TICK)};}
+    fn stop_home_system(&self) {
+        if self.home_system_timer.replace(false) && !self.window.get().is_null() {
+            unsafe { KillTimer(self.window.get(), HOME_STATUS_TICK) };
+        }
         self.home_system_sampler.borrow_mut().clear();
-        if self.home_system_status.take().is_some(){self.invalidate_border_cache();}
+        if self.home_system_status.take().is_some() {
+            self.invalidate_border_cache();
+        }
     }
-    fn sync_home_system(&self){
+    fn sync_home_system(&self) {
         #[cfg(test)]
-        if self.reference_clock.get().is_some(){return}
-        if !self.home_system_permitted(){self.stop_home_system();return}
-        if self.home_system_timer.get(){return}
-        let ms=self.home_system_sampler.borrow().next_delay(Instant::now()).as_millis().clamp(20,5000) as u32;
-        let armed=unsafe{SetTimer(self.window.get(),HOME_STATUS_TICK,ms,null_mut())}!=0;
+        if self.reference_clock.get().is_some() {
+            return;
+        }
+        if !self.home_system_permitted() {
+            self.stop_home_system();
+            return;
+        }
+        if self.home_system_timer.get() {
+            return;
+        }
+        let ms = self
+            .home_system_sampler
+            .borrow()
+            .next_delay(Instant::now())
+            .as_millis()
+            .clamp(20, 5000) as u32;
+        let armed = unsafe { SetTimer(self.window.get(), HOME_STATUS_TICK, ms, null_mut()) } != 0;
         self.home_system_timer.set(armed);
-        if !armed{
+        if !armed {
             self.stop_home_system();
             self.redraw();
         }
     }
-    fn home_system_tick(&self,w:Raw){
-        if !self.home_system_timer.replace(false){return}
-        unsafe{KillTimer(w,HOME_STATUS_TICK)};
-        if !self.home_system_permitted(){self.stop_home_system();return}
-        let mut sampler=self.home_system_sampler.borrow_mut();
+    fn home_system_tick(&self, w: Raw) {
+        if !self.home_system_timer.replace(false) {
+            return;
+        }
+        unsafe { KillTimer(w, HOME_STATUS_TICK) };
+        if !self.home_system_permitted() {
+            self.stop_home_system();
+            return;
+        }
+        let mut sampler = self.home_system_sampler.borrow_mut();
         #[cfg(test)]
-        if !sampler.pending(){self.home_system_demands.set(self.home_system_demands.get()+1);}
-        let next=sampler.refresh(Instant::now(),true);
+        if !sampler.pending() {
+            self.home_system_demands
+                .set(self.home_system_demands.get() + 1);
+        }
+        let next = sampler.refresh(Instant::now(), true);
         drop(sampler);
-        if self.home_system_status.replace(next)!=next{self.redraw();}
+        if self.home_system_status.replace(next) != next {
+            self.redraw();
+        }
         self.sync_home_system();
     }
-    fn invalidate_clipboard_actions(&self){
-        self.clipboard_revision.set(self.clipboard_revision.get().wrapping_add(1));
+    fn invalidate_clipboard_actions(&self) {
+        self.clipboard_revision
+            .set(self.clipboard_revision.get().wrapping_add(1));
         self.clipboard_pending_paint.borrow_mut().take();
         self.clipboard_painted.borrow_mut().take();
     }
-    fn begin_clipboard_paint(&self){
+    fn begin_clipboard_paint(&self) {
         self.clipboard_pending_paint.borrow_mut().take();
         self.clipboard_painted.borrow_mut().take();
         self.clipboard_paint_active.set(true);
     }
-    fn discard_clipboard_pending(&self){self.clipboard_pending_paint.borrow_mut().take();}
-    fn stage_clipboard_paint(&self,revision:u64,stamp:clipboard_ui::FrameStamp){
-        if self.clipboard_paint_active.get()&&self.page.get()==Page::Clipboard&&revision==self.clipboard_revision.get(){
-            self.clipboard_pending_paint.replace(Some(clipboard_ui::PaintedFrame{revision,stamp}));
+    fn discard_clipboard_pending(&self) {
+        self.clipboard_pending_paint.borrow_mut().take();
+    }
+    fn stage_clipboard_paint(&self, revision: u64, stamp: clipboard_ui::FrameStamp) {
+        if self.clipboard_paint_active.get()
+            && self.page.get() == Page::Clipboard
+            && revision == self.clipboard_revision.get()
+        {
+            self.clipboard_pending_paint
+                .replace(Some(clipboard_ui::PaintedFrame { revision, stamp }));
         }
     }
-    fn finish_clipboard_paint(&self,ok:bool,w:i32,h:i32){
+    fn finish_clipboard_paint(&self, ok: bool, w: i32, h: i32) {
         self.clipboard_paint_active.set(false);
-        let pending=self.clipboard_pending_paint.borrow_mut().take();
-        let proved=pending.filter(|p|ok&&self.page.get()==Page::Clipboard&&p.revision==self.clipboard_revision.get()
-            &&p.stamp.width==w&&p.stamp.height==h);
+        let pending = self.clipboard_pending_paint.borrow_mut().take();
+        let proved = pending.filter(|p| {
+            ok && self.page.get() == Page::Clipboard
+                && p.revision == self.clipboard_revision.get()
+                && p.stamp.width == w
+                && p.stamp.height == h
+        });
         self.clipboard_painted.replace(proved);
     }
-    fn force_clipboard_privacy_paint(&self,w:Raw){
-        if !w.is_null()&&self.window.get()==w&&!self.suppressed.get()&&!self.region_failed.get(){
-            unsafe{UpdateWindow(w);}
+    fn force_clipboard_privacy_paint(&self, w: Raw) {
+        if !w.is_null()
+            && self.window.get() == w
+            && !self.suppressed.get()
+            && !self.region_failed.get()
+        {
+            unsafe {
+                UpdateWindow(w);
+            }
         }
     }
-    fn clipboard_action(&self,w:Raw,action:clipboard_ui::Action){
+    fn clipboard_action(&self, w: Raw, action: clipboard_ui::Action) {
         use clipboard_ui::Action;
-        if !clipboard_ui::is_visible(self){return;}
+        if !clipboard_ui::is_visible(self) {
+            return;
+        }
         self.invalidate_clipboard_actions();
-        let had_raw={let c=self.clipboard.borrow();c.has_raw_preview()||c.has_toast_payload()};
+        let had_raw = {
+            let c = self.clipboard.borrow();
+            c.has_raw_preview() || c.has_toast_payload()
+        };
         match action {
-            Action::Enable|Action::EnableText|Action::EnableImages=>{
+            Action::Enable | Action::EnableText | Action::EnableImages => {
                 use crate::island_model::clipboard::ToastMode;
-                let mode=match action{Action::EnableText=>ToastMode::Text,Action::EnableImages=>ToastMode::Images,_=>ToastMode::Generic};
-                let Some(candidate)=clipboard_ui::foreground_candidate(w)else{
-                    self.clipboard.borrow_mut().no_source();
-                    self.redraw();return;
+                let mode = match action {
+                    Action::EnableText => ToastMode::Text,
+                    Action::EnableImages => ToastMode::Images,
+                    _ => ToastMode::Generic,
                 };
-                if !self.clipboard.borrow_mut().register_consent(w){self.redraw();return;}
+                let Some(candidate) = clipboard_ui::foreground_candidate(w) else {
+                    self.clipboard.borrow_mut().no_source();
+                    self.redraw();
+                    return;
+                };
+                if !self.clipboard.borrow_mut().register_consent(w) {
+                    self.redraw();
+                    return;
+                }
                 // No RefCell borrow across modal nested-loop dispatch.
-                let confirmed=clipboard_ui::consent(w,&candidate,mode);
-                if clipboard_ui::is_visible(self){
-                    if self.clipboard.borrow_mut().activate(w,candidate,confirmed,mode) &&
-                        unsafe{SetTimer(w,clipboard_ui::TICK,200,null_mut())}==0{
+                let confirmed = clipboard_ui::consent(w, &candidate, mode);
+                if clipboard_ui::is_visible(self) {
+                    if self
+                        .clipboard
+                        .borrow_mut()
+                        .activate(w, candidate, confirmed, mode)
+                        && unsafe { SetTimer(w, clipboard_ui::TICK, 200, null_mut()) } == 0
+                    {
                         self.revoke_clipboard(w);
                     }
-                }else{self.revoke_clipboard(w);}
+                } else {
+                    self.revoke_clipboard(w);
+                }
             }
-            Action::Search=>{
-                self.clipboard.borrow_mut().hide_for_modal();self.drawn.set(None);self.redraw();self.force_clipboard_privacy_paint(w);
-                if let Some(query)=clipboard_ui::search(w) && clipboard_ui::is_visible(self){
+            Action::Search => {
+                self.clipboard.borrow_mut().hide_for_modal();
+                self.drawn.set(None);
+                self.redraw();
+                self.force_clipboard_privacy_paint(w);
+                if let Some(query) = clipboard_ui::search(w)
+                    && clipboard_ui::is_visible(self)
+                {
                     self.clipboard.borrow_mut().apply_search(query);
                 }
             }
-            _=>self.clipboard.borrow_mut().action(w,action),
+            _ => self.clipboard.borrow_mut().action(w, action),
         }
         self.drawn.set(None);
         self.redraw();
-        if had_raw&&!self.clipboard.borrow().has_raw_preview(){self.force_clipboard_privacy_paint(w);}
+        if had_raw && !self.clipboard.borrow().has_raw_preview() {
+            self.force_clipboard_privacy_paint(w);
+        }
     }
-    fn clipboard_tick(&self,w:Raw){
-        let visible=clipboard_ui::is_visible(self);
-        let mut view=self.clipboard.borrow_mut();
-        let had_raw=view.has_raw_preview()||view.has_toast_payload();
-        let changed=view.tick(w,visible);
-        let clear=had_raw&&changed;
-        if !view.needs_tick(){unsafe{KillTimer(w,clipboard_ui::TICK);}}
+    fn clipboard_tick(&self, w: Raw) {
+        let visible = clipboard_ui::is_visible(self);
+        let mut view = self.clipboard.borrow_mut();
+        let had_raw = view.has_raw_preview() || view.has_toast_payload();
+        let changed = view.tick(w, visible);
+        let clear = had_raw && changed;
+        if !view.needs_tick() {
+            unsafe {
+                KillTimer(w, clipboard_ui::TICK);
+            }
+        }
         drop(view);
-        if changed {self.drawn.set(None);self.paint_layout(false);self.redraw();if clear{self.force_clipboard_privacy_paint(w);}}
+        if changed {
+            self.drawn.set(None);
+            self.paint_layout(false);
+            self.redraw();
+            if clear {
+                self.force_clipboard_privacy_paint(w);
+            }
+        }
     }
-    fn revoke_clipboard(&self,w:Raw){
+    fn revoke_clipboard(&self, w: Raw) {
         self.clipboard.borrow_mut().revoke(w);
         self.invalidate_clipboard_actions();
         self.clipboard_toast_painted.set(None);
         self.invalidate_border_cache();
         self.drawn.set(None);
     }
-    fn cue_projection(&self,s:gaming_snapshot::Snapshot,now:u64)->Option<(gaming_snapshot::View,u64)>{
-        let (v,mut ttl)=s.project(now)?;
-        if let Some(n)=v.cue{let mut g=self.game_cue_gate.get();let until=g.view(n,now);self.game_cue_gate.set(g);ttl=ttl.min(until?);}
-        Some((v,ttl))
+    fn cue_projection(
+        &self,
+        s: gaming_snapshot::Snapshot,
+        now: u64,
+    ) -> Option<(gaming_snapshot::View, u64)> {
+        let (v, mut ttl) = s.project(now)?;
+        if let Some(n) = v.cue {
+            let mut g = self.game_cue_gate.get();
+            let until = g.view(n, now);
+            self.game_cue_gate.set(g);
+            ttl = ttl.min(until?);
+        }
+        Some((v, ttl))
     }
-    fn cue_hover(&self,on:bool){
-        let Some(s)=self.live_gaming.get() else{return};
-        let now=gaming_snapshot::now();let Some(c)=s.project(now).and_then(|v|v.0.cue) else{return};
-        let mut g=self.game_cue_gate.get();let changed=g.interaction(c,now,on);self.game_cue_gate.set(g);
-        if changed{gaming_snapshot::recheck();}
+    fn cue_hover(&self, on: bool) {
+        let Some(s) = self.live_gaming.get() else {
+            return;
+        };
+        let now = gaming_snapshot::now();
+        let Some(c) = s.project(now).and_then(|v| v.0.cue) else {
+            return;
+        };
+        let mut g = self.game_cue_gate.get();
+        let changed = g.interaction(c, now, on);
+        self.game_cue_gate.set(g);
+        if changed {
+            gaming_snapshot::recheck();
+        }
     }
     fn to_page(&self, p: Page) {
         self.game_cue_open.set(None);
@@ -1068,25 +1354,41 @@ impl Data {
         self.media_presented.set(0);
         #[cfg(feature = "gsmtc-media")]
         self.seek_painted.set(None);
-        if p!=Page::Home{self.stop_home_system();}
-        if !matches!(p,Page::Home|Page::Pc){self.stop_load();}
+        if p != Page::Home {
+            self.stop_home_system();
+        }
+        if !matches!(p, Page::Home | Page::Pc) {
+            self.stop_load();
+        }
         self.invalidate_clipboard_actions();
-        let previous=self.page.replace(p);
-        let changed=previous!=p;
-        if previous==Page::Clipboard && changed {self.clipboard.borrow_mut().leave_page();}
-        if p==Page::Clipboard {self.clipboard.borrow_mut().enter_page();}
+        let previous = self.page.replace(p);
+        let changed = previous != p;
+        if previous == Page::Clipboard && changed {
+            self.clipboard.borrow_mut().leave_page();
+        }
+        if p == Page::Clipboard {
+            self.clipboard.borrow_mut().enter_page();
+        }
 
         if changed {
-            let now=Instant::now();
-            self.cursor_glow.set(behavior::CursorGlow::new(now));self.press_light.set(None);
-            let previous_index=Page::TABS.iter().position(|v|*v==previous);
-            let next_index=Page::TABS.iter().position(|v|*v==p);
-            let motion=previous_index.zip(next_index).filter(|_|self.living.get().micro&&!self.living.get().energy
-                && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)).map(|(a,b)|{
-                    let from=self.tab_motion.get().map_or(a as f32,|m|m.sample(now).0);
-                    behavior::TabMotion::new(from,b as f32,now)
+            let now = Instant::now();
+            self.cursor_glow.set(behavior::CursorGlow::new(now));
+            self.press_light.set(None);
+            let previous_index = Page::TABS.iter().position(|v| *v == previous);
+            let next_index = Page::TABS.iter().position(|v| *v == p);
+            let motion = previous_index
+                .zip(next_index)
+                .filter(|_| {
+                    self.living.get().micro
+                        && !self.living.get().energy
+                        && self.frame.get().is_some_and(|g| !g.compact() && !g.morph)
+                })
+                .map(|(a, b)| {
+                    let from = self.tab_motion.get().map_or(a as f32, |m| m.sample(now).0);
+                    behavior::TabMotion::new(from, b as f32, now)
                 });
-            self.tab_motion.set(motion);self.start_light();
+            self.tab_motion.set(motion);
+            self.start_light();
         }
         if p == Page::Widgets {
             self.widgets_result.set(RouteResult::Ready);
@@ -1100,11 +1402,14 @@ impl Data {
         } else if p == Page::Tools {
             self.explicit_tools_open()
         }
-        self.sync_home_system();self.redraw();
-        if previous==Page::Clipboard&&changed{self.force_clipboard_privacy_paint(self.window.get());}
+        self.sync_home_system();
+        self.redraw();
+        if previous == Page::Clipboard && changed {
+            self.force_clipboard_privacy_paint(self.window.get());
+        }
     }
     fn logical(&self, v: i32) -> i32 {
-        let dpi=self.dpi() as i32;
+        let dpi = self.dpi() as i32;
         (v * 96 + dpi / 2) / dpi
     }
     fn fit_y(&self, y: i32) -> i32 {
@@ -1132,7 +1437,7 @@ impl Data {
     fn can_paint_controls(&self, w: Raw, r: Rect) -> bool {
         // A clock reaching its target does not make the last partially
         // presented frame interactive until a settled presentation arrives.
-        self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)
+        self.frame.get().is_some_and(|g| !g.compact() && !g.morph)
             && self.focus_pointer_available(w)
             && self.curve.get().to == 1.
             && !self.curve.get().animating(Instant::now())
@@ -1140,36 +1445,74 @@ impl Data {
             && self.content_height.get() >= self.page.get().size().1.min(360)
             && self.logical(r.b) >= self.content_height.get()
     }
-    fn cancel_compact_press(&self){
-        if self.press_arm.get()!=PressArm::Idle{self.press_arm.set(PressArm::Cancelled);}
+    fn cancel_compact_press(&self) {
+        if self.press_arm.get() != PressArm::Idle {
+            self.press_arm.set(PressArm::Cancelled);
+        }
     }
-    fn press_part(&self,w:Raw,x:i32,y:i32)->Option<PressPart>{
-        if !self.focus_pointer_available(w){return None}
-        let g=self.frame.get()?;
-        if !g.compact()&&!g.morph{return Some(PressPart::Expanded(self.page.get()))}
-        let source=self.capsule_at(x,y)?;
-        if g.morph && source==g.source{return Some(PressPart::Moving(source,self.page.get(),self.curve.get().to==1.))}
-        match source{
-            1=>Some(PressPart::Core),
-            #[cfg(feature="gsmtc-media")] 0 if self.track_pill()=>{
-                let r=g.row.media?;let a=scene::pill_action(r);
-                if r.r-r.l>=104 && x>=self.dip(a.l)&&x<self.dip(a.r)&&y>=self.dip(a.t)&&y<self.dip(a.b){
-                    let generation=self.media_presented.get();let v=self.media_view.borrow();
-                    let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause))?;
-                    (generation!=0 && v.accepts(Request{generation,action})).then_some(PressPart::Transport(generation,v.track_revision,action))
-                }else{Some(PressPart::Media)}
-            }
-            2=>{
-                #[cfg(any(test,feature="gsmtc-media"))]
-                if self.privacy_fixture()!=0||self.has_privacy_pill(){
-                    let r=g.row.activity?;
-                    return Some(if self.focus.get()!=Focus::Idle && r.r-r.l>=175 && x>=self.dip(r.r-68){PressPart::Timer}else{PressPart::Privacy})
+    fn press_part(&self, w: Raw, x: i32, y: i32) -> Option<PressPart> {
+        if !self.focus_pointer_available(w) {
+            return None;
+        }
+        let g = self.frame.get()?;
+        if !g.compact() && !g.morph {
+            return Some(PressPart::Expanded(self.page.get()));
+        }
+        let source = self.capsule_at(x, y)?;
+        if g.morph && source == g.source {
+            return Some(PressPart::Moving(
+                source,
+                self.page.get(),
+                self.curve.get().to == 1.,
+            ));
+        }
+        match source {
+            1 => Some(PressPart::Core),
+            #[cfg(feature = "gsmtc-media")]
+            0 if self.track_pill() => {
+                let r = g.row.media?;
+                let a = scene::pill_action(r);
+                if r.r - r.l >= 104
+                    && x >= self.dip(a.l)
+                    && x < self.dip(a.r)
+                    && y >= self.dip(a.t)
+                    && y < self.dip(a.b)
+                {
+                    let generation = self.media_presented.get();
+                    let v = self.media_view.borrow();
+                    let action = v
+                        .actions()
+                        .find(|a| matches!(a, Action::Play | Action::Pause))?;
+                    (generation != 0 && v.accepts(Request { generation, action }))
+                        .then_some(PressPart::Transport(generation, v.track_revision, action))
+                } else {
+                    Some(PressPart::Media)
                 }
-                if self.focus.get()!=Focus::Idle{Some(PressPart::Timer)}
-                else{self.clipboard_feedback().filter(|k|self.clipboard_toast_painted.get()==Some(*k))
-                          .map(|k|PressPart::Clipboard(k,self.clipboard_revision.get()))}
             }
-            _=>None,
+            2 => {
+                #[cfg(any(test, feature = "gsmtc-media"))]
+                if self.privacy_fixture() != 0 || self.has_privacy_pill() {
+                    let r = g.row.activity?;
+                    return Some(
+                        if self.focus.get() != Focus::Idle
+                            && r.r - r.l >= 175
+                            && x >= self.dip(r.r - 68)
+                        {
+                            PressPart::Timer
+                        } else {
+                            PressPart::Privacy
+                        },
+                    );
+                }
+                if self.focus.get() != Focus::Idle {
+                    Some(PressPart::Timer)
+                } else {
+                    self.clipboard_feedback()
+                        .filter(|k| self.clipboard_toast_painted.get() == Some(*k))
+                        .map(|k| PressPart::Clipboard(k, self.clipboard_revision.get()))
+                }
+            }
+            _ => None,
         }
     }
     fn click(&self, w: Raw, x: i32, y: i32) {
@@ -1188,82 +1531,184 @@ impl Data {
                 && y >= self.dip(self.fit_y(r.t))
                 && y < self.dip(self.fit_y(r.b))
         };
-        let Some(frame)=self.frame.get() else{return};
-        let slot=self.capsule_at(x,y);
-        if frame.morph && slot==Some(frame.source){
-            if self.hover.get(){self.pinned.set(true);self.hover.set(false);self.cancel_auto_leave();}
-            else{self.toggle_expansion();}
+        let Some(frame) = self.frame.get() else {
+            return;
+        };
+        let slot = self.capsule_at(x, y);
+        if frame.morph && slot == Some(frame.source) {
+            if self.hover.get() {
+                self.pinned.set(true);
+                self.hover.set(false);
+                self.cancel_auto_leave();
+            } else {
+                self.toggle_expansion();
+            }
             return;
         }
-        let open=!frame.compact()&&!frame.morph;
-        if !open {let Some(source)=slot else{return};self.origin.set(source);}
+        let open = !frame.compact() && !frame.morph;
+        if !open {
+            let Some(source) = slot else { return };
+            self.origin.set(source);
+        }
         if open && hit(scene::close_area(lw)) {
             self.dismiss_expansion();
             return;
         }
         if !open {
-            let layout=self.compact_layout(lw);
-            #[cfg(feature="gsmtc-media")]
-            if let Some(media)=layout.media.filter(|region|hit(*region)) && self.track_pill() {
-                if hit(scene::pill_action(media)) && media.r-media.l>=104 {
-                    let generation=self.media_presented.get();
-                    let action=self.media_view.borrow().actions().find(|a|matches!(a,Action::Play|Action::Pause));
-                    if let Some(action)=action && generation!=0 && self.media_view.borrow().accepts(Request{generation,action}) {self.media_command(generation,action);}
+            let layout = self.compact_layout(lw);
+            #[cfg(feature = "gsmtc-media")]
+            if let Some(media) = layout.media.filter(|region| hit(*region))
+                && self.track_pill()
+            {
+                if hit(scene::pill_action(media)) && media.r - media.l >= 104 {
+                    let generation = self.media_presented.get();
+                    let action = self
+                        .media_view
+                        .borrow()
+                        .actions()
+                        .find(|a| matches!(a, Action::Play | Action::Pause));
+                    if let Some(action) = action
+                        && generation != 0
+                        && self
+                            .media_view
+                            .borrow()
+                            .accepts(Request { generation, action })
+                    {
+                        self.media_command(generation, action);
+                    }
                 } else {
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Music);self.target();
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(Page::Music);
+                    self.target();
                 }
                 return;
             }
-            if layout.activity.is_some_and(hit) && self.compact_activity_widths().1!=0 {
-                #[cfg(feature="gsmtc-media")]
-                if self.has_privacy_pill(){
-                    let timer=self.focus.get()!=Focus::Idle && layout.activity.is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68));
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(if timer{Page::Timer}else{Page::Privacy});self.target();return;
+            if layout.activity.is_some_and(hit) && self.compact_activity_widths().1 != 0 {
+                #[cfg(feature = "gsmtc-media")]
+                if self.has_privacy_pill() {
+                    let timer = self.focus.get() != Focus::Idle
+                        && layout
+                            .activity
+                            .is_some_and(|r| r.r - r.l >= 175 && x >= self.dip(r.r - 68));
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(if timer { Page::Timer } else { Page::Privacy });
+                    self.target();
+                    return;
                 }
                 #[cfg(test)]
-                if self.privacy_fixture()!=0 {
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);let timer=layout.activity.is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68)) && self.focus.get()!=Focus::Idle;
-                    self.to_page(if timer{Page::Timer}else{Page::PrivacyFixture});self.target();return;
+                if self.privacy_fixture() != 0 {
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    let timer = layout
+                        .activity
+                        .is_some_and(|r| r.r - r.l >= 175 && x >= self.dip(r.r - 68))
+                        && self.focus.get() != Focus::Idle;
+                    self.to_page(if timer {
+                        Page::Timer
+                    } else {
+                        Page::PrivacyFixture
+                    });
+                    self.target();
+                    return;
                 }
-                if self.focus.get()!=Focus::Idle {
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Timer);self.target();
-                } else if let Some(kind)=self.clipboard_feedback() && self.clipboard_toast_painted.get()==Some(kind) {
-                    self.clipboard.borrow_mut().discard_feedback();self.clipboard_toast_painted.set(None);
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Clipboard);self.target();
+                if self.focus.get() != Focus::Idle {
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(Page::Timer);
+                    self.target();
+                } else if let Some(kind) = self.clipboard_feedback()
+                    && self.clipboard_toast_painted.get() == Some(kind)
+                {
+                    self.clipboard.borrow_mut().discard_feedback();
+                    self.clipboard_toast_painted.set(None);
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(Page::Clipboard);
+                    self.target();
                 }
                 return;
             }
             if hit(layout.core) {
-                if !frame.morph && let Some(n)=paint::visible_game(self).and_then(|v|v.cue){
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Pc);
-                    self.game_cue_open.set(Some(n.event));self.target();return;
+                if !frame.morph
+                    && let Some(n) = paint::visible_game(self).and_then(|v| v.cue)
+                {
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(Page::Pc);
+                    self.game_cue_open.set(Some(n.event));
+                    self.target();
+                    return;
                 }
-                if frame.morph {self.pinned.set(true);self.hover.set(false);self.to_page(Page::Home);self.target();}
-                else if self.pinned.get()||self.hover.get()||self.curve.get().to==1. {self.dismiss_expansion();}
-                else {self.to_page(Page::Home);self.toggle_expansion();}
+                if frame.morph {
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(Page::Home);
+                    self.target();
+                } else if self.pinned.get() || self.hover.get() || self.curve.get().to == 1. {
+                    self.dismiss_expansion();
+                } else {
+                    self.to_page(Page::Home);
+                    self.toggle_expansion();
+                }
             }
             return;
         }
-        let pill=scene::pill(lw,scene::COMPACT_W.min((lw-80).max(1)));
-        if hit(pill) {if self.hover.get(){self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);}else{self.toggle_expansion();}return;}
+        let pill = scene::pill(lw, scene::COMPACT_W.min((lw - 80).max(1)));
+        if hit(pill) {
+            if self.hover.get() {
+                self.cancel_auto_leave();
+                self.pinned.set(true);
+                self.hover.set(false);
+            } else {
+                self.toggle_expansion();
+            }
+            return;
+        }
         if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
             return;
         }
-        if self.page.get()==Page::Clipboard {
+        if self.page.get() == Page::Clipboard {
             // Authorize from the *painted* metadata map, never a remapped
             // dynamic scene. Expiry can change row order before a timer tick.
-            let painted=self.clipboard_painted.borrow().clone();
-            let Some(painted)=painted else {self.redraw();return};
-            let fresh=self.clipboard.borrow().frame(lw,Instant::now(),false).stamp(lw,self.original_y(h));
-            if !painted.current(self.clipboard_revision.get(),&fresh){self.redraw();return;}
-            if let Some(action)=painted.stamp.actions.iter().find(|action|hit(action.area())).map(|action|action.action){
-                self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);
-                self.clipboard_action(w,action);return;
+            let painted = self.clipboard_painted.borrow().clone();
+            let Some(painted) = painted else {
+                self.redraw();
+                return;
+            };
+            let fresh = self
+                .clipboard
+                .borrow()
+                .frame(lw, Instant::now(), false)
+                .stamp(lw, self.original_y(h));
+            if !painted.current(self.clipboard_revision.get(), &fresh) {
+                self.redraw();
+                return;
+            }
+            if let Some(action) = painted
+                .stamp
+                .actions
+                .iter()
+                .find(|action| hit(action.area()))
+                .map(|action| action.action)
+            {
+                self.cancel_auto_leave();
+                self.pinned.set(true);
+                self.hover.set(false);
+                self.clipboard_action(w, action);
+                return;
             }
         }
         let Some(b) = scene::buttons(self, lw)
             .into_iter()
-            .filter(|b|!matches!(b.target,Target::Clipboard(_)))
+            .filter(|b| !matches!(b.target, Target::Clipboard(_)))
             .find(|b| b.fits(lw, self.original_y(h)) && hit(b.area))
         else {
             return;
@@ -1272,25 +1717,56 @@ impl Data {
         self.cancel_auto_leave();
         self.pinned.set(true);
         self.hover.set(false);
-        if scene::is_home_tile(self.page.get(),b.target){self.activate_home_route(b.target);return;}
+        if scene::is_home_tile(self.page.get(), b.target) {
+            self.activate_home_route(b.target);
+            return;
+        }
         match b.target {
-            Target::ShowCue => {if self.page.get()==Page::Pc && let Some(n)=paint::visible_game(self).and_then(|v|v.cue){
-                self.game_cue_open.set(Some(n.event));self.drawn.set(None);self.redraw();}}
-            Target::DismissCue => {if let Some(n)=paint::visible_game(self).and_then(|v|v.cue) && self.game_cue_open.get()==Some(n.event){
-                let mut g=self.game_cue_gate.get();g.retire();self.game_cue_gate.set(g);
-                self.game_cue_open.set(None);self.drawn.set(None);self.prepared.borrow_mut().take();self.redraw();gaming_snapshot::recheck();
-            }}
+            Target::ShowCue => {
+                if self.page.get() == Page::Pc
+                    && let Some(n) = paint::visible_game(self).and_then(|v| v.cue)
+                {
+                    self.game_cue_open.set(Some(n.event));
+                    self.drawn.set(None);
+                    self.redraw();
+                }
+            }
+            Target::DismissCue => {
+                if let Some(n) = paint::visible_game(self).and_then(|v| v.cue)
+                    && self.game_cue_open.get() == Some(n.event)
+                {
+                    let mut g = self.game_cue_gate.get();
+                    g.retire();
+                    self.game_cue_gate.set(g);
+                    self.game_cue_open.set(None);
+                    self.drawn.set(None);
+                    self.prepared.borrow_mut().take();
+                    self.redraw();
+                    gaming_snapshot::recheck();
+                }
+            }
             Target::GameChart(axis) => {
-                if self.page.get()==Page::Pc && (axis.is_none() || paint::visible_game(self).is_some_and(|v|v.chart.is_some())){
-                    self.game_chart_axis.set(axis);self.drawn.set(None);self.prepared.borrow_mut().take();self.redraw();
+                if self.page.get() == Page::Pc
+                    && (axis.is_none()
+                        || paint::visible_game(self).is_some_and(|v| v.chart.is_some()))
+                {
+                    self.game_chart_axis.set(axis);
+                    self.drawn.set(None);
+                    self.prepared.borrow_mut().take();
+                    self.redraw();
                 }
             }
             Target::Tab(p) => {
                 self.pinned.set(true);
                 self.to_page(p);
             }
-            #[cfg(feature="gsmtc-media")] Target::PrivacyPermission=>self.privacy.toggle(self,w),
-            #[cfg(feature="gsmtc-media")] Target::PrivacyMore=>{self.privacy.forward();self.redraw();}
+            #[cfg(feature = "gsmtc-media")]
+            Target::PrivacyPermission => self.privacy.toggle(self, w),
+            #[cfg(feature = "gsmtc-media")]
+            Target::PrivacyMore => {
+                self.privacy.forward();
+                self.redraw();
+            }
             Target::Settings(link) => load::open_settings(link),
             Target::Focus => self.set_focus(self.focus.get().primary()),
             Target::Cancel => self.set_focus(FocusCommand::Cancel),
@@ -1366,26 +1842,50 @@ impl Data {
             }
             #[cfg(feature = "gsmtc-media")]
             Target::LyricImport => {
-                if let Some(key)=self.track_key() && self.lyric_pending.borrow().is_none(){
-                    if let Some(p)=lyrics_pick::open(key){
+                if let Some(key) = self.track_key()
+                    && self.lyric_pending.borrow().is_none()
+                {
+                    if let Some(p) = lyrics_pick::open(key) {
                         self.lyric_pending.replace(Some(p));
-                        if unsafe{SetTimer(w,LYRIC_TICK,100,null_mut())}==0{self.lyric_pending.borrow_mut().take();self.lyric_status.set("Диалог недоступен");}else{self.lyric_status.set("Выбор локального файла…");}
-                    }else{self.lyric_status.set("Диалог уже открыт или недоступен");}
+                        if unsafe { SetTimer(w, LYRIC_TICK, 100, null_mut()) } == 0 {
+                            self.lyric_pending.borrow_mut().take();
+                            self.lyric_status.set("Диалог недоступен");
+                        } else {
+                            self.lyric_status.set("Выбор локального файла…");
+                        }
+                    } else {
+                        self.lyric_status.set("Диалог уже открыт или недоступен");
+                    }
                     self.redraw();
                 }
             }
             #[cfg(feature = "gsmtc-media")]
             Target::LyricScroll(delta) => {
-                let key=self.track_key();let p=self.media_view.borrow().timeline.map(|t|t.elapsed_ms());
-                let mut local=self.local_lyrics.borrow_mut();
-                let doc=local.reconcile(key);
-                self.lyric_view.borrow_mut().scroll(key,doc,p,self.lyric_offset.get(),6,delta as isize);
+                let key = self.track_key();
+                let p = self.media_view.borrow().timeline.map(|t| t.elapsed_ms());
+                let mut local = self.local_lyrics.borrow_mut();
+                let doc = local.reconcile(key);
+                self.lyric_view.borrow_mut().scroll(
+                    key,
+                    doc,
+                    p,
+                    self.lyric_offset.get(),
+                    6,
+                    delta as isize,
+                );
                 self.redraw();
             }
             #[cfg(feature = "gsmtc-media")]
-            Target::LyricFollow => {self.lyric_view.borrow_mut().follow();self.redraw();}
+            Target::LyricFollow => {
+                self.lyric_view.borrow_mut().follow();
+                self.redraw();
+            }
             #[cfg(feature = "gsmtc-media")]
-            Target::LyricOffset(delta) => {self.lyric_offset.set((self.lyric_offset.get()+delta as i64).clamp(-60_000,60_000));self.redraw();}
+            Target::LyricOffset(delta) => {
+                self.lyric_offset
+                    .set((self.lyric_offset.get() + delta as i64).clamp(-60_000, 60_000));
+                self.redraw();
+            }
             #[cfg(feature = "gsmtc-media")]
             Target::MediaLayout(layout) => {
                 self.media_layout.set(layout);
@@ -1396,21 +1896,46 @@ impl Data {
             #[cfg(feature = "gsmtc-media")]
             Target::MediaSeek => {
                 use crate::island_media_center::Seek;
-                let Some((cookie,generation,timeline))=self.seek_painted.take() else{return};
-                let old=self.media_view.borrow().clone();
-                if generation!=self.media_presented.get() || old.generation!=generation || old.timeline!=Some(timeline) {return}
-                let seek=scene::media_seek(lw,self.media_layout.get());
-                let (left,right)=(self.dip(seek.l),self.dip(seek.r));
-                if right<=left{return}
-                let elapsed=timeline.duration_ms()*(x-left).clamp(0,right-left) as i64/(right-left) as i64;
-                let req=Seek{generation,elapsed_ms:elapsed};
-                let accepted=old.accepts_seek(req)&&self.media_client.borrow().as_ref().filter(|c|c.cookie==cookie).is_some_and(|c|c.seek(req));
-                let mut view=self.media_view.borrow_mut();
-                view.timeline=None;
-                view.actions=0;
-                view.result=if accepted{"Ожидание перемотки"}else{"Перемотка недоступна"};
+                let Some((cookie, generation, timeline)) = self.seek_painted.take() else {
+                    return;
+                };
+                let old = self.media_view.borrow().clone();
+                if generation != self.media_presented.get()
+                    || old.generation != generation
+                    || old.timeline != Some(timeline)
+                {
+                    return;
+                }
+                let seek = scene::media_seek(lw, self.media_layout.get());
+                let (left, right) = (self.dip(seek.l), self.dip(seek.r));
+                if right <= left {
+                    return;
+                }
+                let elapsed = timeline.duration_ms() * (x - left).clamp(0, right - left) as i64
+                    / (right - left) as i64;
+                let req = Seek {
+                    generation,
+                    elapsed_ms: elapsed,
+                };
+                let accepted = old.accepts_seek(req)
+                    && self
+                        .media_client
+                        .borrow()
+                        .as_ref()
+                        .filter(|c| c.cookie == cookie)
+                        .is_some_and(|c| c.seek(req));
+                let mut view = self.media_view.borrow_mut();
+                view.timeline = None;
+                view.actions = 0;
+                view.result = if accepted {
+                    "Ожидание перемотки"
+                } else {
+                    "Перемотка недоступна"
+                };
                 drop(view);
-                if !accepted && let Some(c)=self.media_client.borrow().as_ref(){c.refresh()}
+                if !accepted && let Some(c) = self.media_client.borrow().as_ref() {
+                    c.refresh()
+                }
                 self.media_presented.set(0);
                 self.redraw();
             }
@@ -1454,7 +1979,9 @@ impl Data {
     }
     #[cfg(feature = "gsmtc-media")]
     fn open_media(&self) {
-        if self.reference_scene(){return;}
+        if self.reference_scene() {
+            return;
+        }
         if self.media_enabled.get()
             && !self.region_failed.get()
             && !self.suppressed.get()
@@ -1475,33 +2002,73 @@ impl Data {
         self.seek_painted.set(None);
     }
     #[cfg(feature = "gsmtc-media")]
-    fn track_key(&self)->Option<crate::island_media_center::TrackKey>{
-        let v=self.media_view.borrow();
-        if !self.media_enabled.get()||v.track_revision==0||(v.title.is_empty()&&v.artist.is_empty()){return None}
-        self.media_client.borrow().as_ref().filter(|c|c.track_is_current(v.track_revision)).map(|c|crate::island_media_center::TrackKey{client_cookie:c.cookie,track_revision:v.track_revision})
+    fn track_key(&self) -> Option<crate::island_media_center::TrackKey> {
+        let v = self.media_view.borrow();
+        if !self.media_enabled.get()
+            || v.track_revision == 0
+            || (v.title.is_empty() && v.artist.is_empty())
+        {
+            return None;
+        }
+        self.media_client
+            .borrow()
+            .as_ref()
+            .filter(|c| c.track_is_current(v.track_revision))
+            .map(|c| crate::island_media_center::TrackKey {
+                client_cookie: c.cookie,
+                track_revision: v.track_revision,
+            })
     }
     #[cfg(feature = "gsmtc-media")]
-    fn revoke_lyrics(&self){
+    fn revoke_lyrics(&self) {
         self.lyric_pending.borrow_mut().take();
         self.local_lyrics.borrow_mut().reconcile(None);
-        self.lyric_offset.set(0);self.lyric_status.set("");
+        self.lyric_offset.set(0);
+        self.lyric_status.set("");
         self.lyric_view.borrow_mut().follow();
-        let w=self.window.get();if !w.is_null(){unsafe{KillTimer(w,LYRIC_TICK)};}
+        let w = self.window.get();
+        if !w.is_null() {
+            unsafe { KillTimer(w, LYRIC_TICK) };
+        }
     }
     #[cfg(feature = "gsmtc-media")]
-    fn poll_lyrics(&self){
-        let current=self.track_key();
-        if self.suppressed.get()||self.passthrough.get()||self.lyric_pending.borrow().as_ref().is_some_and(|p|Some(p.key)!=current){
-            self.revoke_lyrics();self.redraw();return
+    fn poll_lyrics(&self) {
+        let current = self.track_key();
+        if self.suppressed.get()
+            || self.passthrough.get()
+            || self
+                .lyric_pending
+                .borrow()
+                .as_ref()
+                .is_some_and(|p| Some(p.key) != current)
+        {
+            self.revoke_lyrics();
+            self.redraw();
+            return;
         }
-        let result=self.lyric_pending.borrow().as_ref().and_then(|p|match p.receiver.try_recv(){
-            Ok(v)=>Some((p.key,v)),Err(std::sync::mpsc::TryRecvError::Disconnected)=>Some((p.key,None)),Err(_)=>None,
-        });
-        if let Some((key,doc))=result{
-            self.lyric_pending.borrow_mut().take();unsafe{KillTimer(self.window.get(),LYRIC_TICK)};
-            let attached=doc.is_some_and(|doc|self.local_lyrics.borrow_mut().attach(key,current,doc));
-            self.lyric_status.set(if attached{"Локальный текст"}else{"Отменено или файл недоступен"});
-            if attached{self.lyric_offset.set(0);self.lyric_view.borrow_mut().follow();}
+        let result =
+            self.lyric_pending
+                .borrow()
+                .as_ref()
+                .and_then(|p| match p.receiver.try_recv() {
+                    Ok(v) => Some((p.key, v)),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => Some((p.key, None)),
+                    Err(_) => None,
+                });
+        if let Some((key, doc)) = result {
+            self.lyric_pending.borrow_mut().take();
+            unsafe { KillTimer(self.window.get(), LYRIC_TICK) };
+            let attached =
+                doc.is_some_and(|doc| self.local_lyrics.borrow_mut().attach(key, current, doc));
+            self.lyric_status.set(if attached {
+                "Локальный текст"
+            } else {
+                "Отменено или файл недоступен"
+            });
+            if attached {
+                self.lyric_offset.set(0);
+                self.lyric_view.borrow_mut().follow();
+            }
             self.redraw();
         }
     }
@@ -1617,7 +2184,8 @@ impl Data {
         if self.look.replace(look) == look {
             return;
         }
-        self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+        self.cursor_glow
+            .set(behavior::CursorGlow::new(Instant::now()));
         self.border_cache_blocked.set(false);
         self.invalidate_border_cache();
         if self.flat.get() {
@@ -1635,7 +2203,8 @@ impl Data {
         (v * (self.dpi() as i32) + 48) / 96
     }
     fn invalidate_border_cache(&self) {
-        self.border_cache_epoch.set(self.border_cache_epoch.get().wrapping_add(1));
+        self.border_cache_epoch
+            .set(self.border_cache_epoch.get().wrapping_add(1));
         self.border_cache.borrow_mut().take();
     }
     fn redraw(&self) {
@@ -1650,15 +2219,19 @@ impl Data {
     }
     fn fail_geometry(&self, w: Raw) {
         self.aurora_motion_art.borrow_mut().take();
-        self.leave_route_keyboard(w,true);
-        self.cancel_compact_press();self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
-        #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
+        self.leave_route_keyboard(w, true);
+        self.cancel_compact_press();
+        self.cursor_glow
+            .set(behavior::CursorGlow::new(Instant::now()));
+        #[cfg(feature = "gsmtc-media")]
+        self.privacy.stop(w);
         self.revoke_clipboard(w);
         self.cancel_pc();
         self.clear_notes_fence();
         self.sync_field(0);
         self.region_failed.set(true);
-        self.stop_home_system();self.stop_load();
+        self.stop_home_system();
+        self.stop_load();
         self.cancel_auto_leave();
         self.sync_border();
         self.drawn.set(None);
@@ -1681,10 +2254,10 @@ impl Data {
             return;
         }
         let w = self.window.get();
-        let now=Instant::now();
-        let t=self.curve.get().value(now) as f32;
-        #[cfg(all(test, feature="gsmtc-media"))]
-        let t=self.qa_morph_progress.get().unwrap_or(t);
+        let now = Instant::now();
+        let t = self.curve.get().value(now) as f32;
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        let t = self.qa_morph_progress.get().unwrap_or(t);
         if monitor_info(self.mon.get()).is_none() {
             self.mon.set(unsafe { MonitorFromWindow(w, 1) });
         }
@@ -1692,84 +2265,150 @@ impl Data {
             return;
         };
         let area = info.work;
-        let dpi=self.dpi();
-        let dpi_changed=self.frame_dpi.replace(dpi)!=dpi;
+        let dpi = self.dpi();
+        let dpi_changed = self.frame_dpi.replace(dpi) != dpi;
         let (ew, nominal) = self.page.get().size();
-        #[cfg(any(test,nexora_clipboard_hosted_qa))]
-        let ew = self.qa_width.get().map_or(ew, |limit| limit.clamp(340,850));
+        #[cfg(any(test, nexora_clipboard_hosted_qa))]
+        let ew = self
+            .qa_width
+            .get()
+            .map_or(ew, |limit| limit.clamp(340, 850));
         let eh = nominal.min(self.logical((area.b - area.t - self.dip(12)).max(1)));
-        #[cfg(any(test,nexora_clipboard_hosted_qa))]
+        #[cfg(any(test, nexora_clipboard_hosted_qa))]
         let eh = self.qa_height.get().map_or(eh, |limit| eh.min(limit));
         self.content_height.set(eh);
         let cw = self.pill_width();
-        let moving=self.curve.get().animating(now) && !self.flat.get() && !self.region_failed.get();
-        #[cfg(all(test, feature="gsmtc-media"))]
-        let moving=self.qa_morph_progress.get().map_or(moving,|p|
-            p>0.&&p<1.&&!self.flat.get()&&!self.region_failed.get());
-        if !moving || force || dpi_changed {self.prepared.borrow_mut().take();}
-        if !moving || self.page.get()!=Page::Aurora || self.private_pixel_surface(){self.aurora_motion_art.borrow_mut().take();}
-        let allowed=self.field_allowed();
-        if !allowed || moving || t>0. { self.sync_field(0); }
-        if !allowed { self.magnet.set(Default::default()); }
-        else if !moving && t==0. && self.magnet.get().interval==0 {self.sync_field(50);}
-        let available=(area.r-area.l).max(1);
-        let width=self.dip(if moving {cw.max(ew)}else if t>0.{ew}else{cw}).min(available);
-        let logical=self.logical(width);
-        let (media_width,right_width)=self.compact_activity_widths();
-        let mut sides=self.sides.get();
-        let animate=!moving && t==0. && self.frame.get().is_some_and(|g|g.compact())
-            && !self.system_reduced.get() && !self.no_motion.get() && !self.behavior.get().reduced
-            && !self.flat.get() && !high_contrast();
-        let changing=sides[0].update(now,media_width,animate)|sides[1].update(now,right_width,animate);
-        if changing && unsafe{SetTimer(w,MOTION_TICK,15,null_mut())}==0{
-            sides[0].update(now,media_width,false);sides[1].update(now,right_width,false);
+        let moving =
+            self.curve.get().animating(now) && !self.flat.get() && !self.region_failed.get();
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        let moving = self.qa_morph_progress.get().map_or(moving, |p| {
+            p > 0. && p < 1. && !self.flat.get() && !self.region_failed.get()
+        });
+        if !moving || force || dpi_changed {
+            self.prepared.borrow_mut().take();
+        }
+        if !moving || self.page.get() != Page::Aurora || self.private_pixel_surface() {
+            self.aurora_motion_art.borrow_mut().take();
+        }
+        let allowed = self.field_allowed();
+        if !allowed || moving || t > 0. {
+            self.sync_field(0);
+        }
+        if !allowed {
+            self.magnet.set(Default::default());
+        } else if !moving && t == 0. && self.magnet.get().interval == 0 {
+            self.sync_field(50);
+        }
+        let available = (area.r - area.l).max(1);
+        let width = self
+            .dip(if moving {
+                cw.max(ew)
+            } else if t > 0. {
+                ew
+            } else {
+                cw
+            })
+            .min(available);
+        let logical = self.logical(width);
+        let (media_width, right_width) = self.compact_activity_widths();
+        let mut sides = self.sides.get();
+        let animate = !moving
+            && t == 0.
+            && self.frame.get().is_some_and(|g| g.compact())
+            && !self.system_reduced.get()
+            && !self.no_motion.get()
+            && !self.behavior.get().reduced
+            && !self.flat.get()
+            && !high_contrast();
+        let changing =
+            sides[0].update(now, media_width, animate) | sides[1].update(now, right_width, animate);
+        if changing && unsafe { SetTimer(w, MOTION_TICK, 15, null_mut()) } == 0 {
+            sides[0].update(now, media_width, false);
+            sides[1].update(now, right_width, false);
         }
         self.sides.set(sides);
-        let layout=scene::compact_layout_sized(logical,sides[0].visible_width(),sides[1].visible_width());
-        let row=self.magnet.get().row(layout,logical);
-        let goal_w=ew.min(logical);
-        let goal_x=(logical-goal_w)/2;
-        let target=scene::rect(goal_x,0,goal_x+goal_w,eh);
-        let mut frame=liquid::FrameGeometry::new(row,self.origin.get(),target,t,moving);
-        if moving && !dpi_changed && let Some(old)=self.frame.get().filter(|f|f.morph){
-            let fresh=frame;
-            frame.carry(old,self.curve.get().to==1.);
+        let layout = scene::compact_layout_sized(
+            logical,
+            sides[0].visible_width(),
+            sides[1].visible_width(),
+        );
+        let row = self.magnet.get().row(layout, logical);
+        let goal_w = ew.min(logical);
+        let goal_x = (logical - goal_w) / 2;
+        let target = scene::rect(goal_x, 0, goal_x + goal_w, eh);
+        let mut frame = liquid::FrameGeometry::new(row, self.origin.get(), target, t, moving);
+        if moving
+            && !dpi_changed
+            && let Some(old) = self.frame.get().filter(|f| f.morph)
+        {
+            let fresh = frame;
+            frame.carry(old, self.curve.get().to == 1.);
             // A compact/source change may also narrow or re-center the native
             // client without changing the target dimensions. Never present a
             // carried panel beyond that client. The normal curve and gates
             // still own the phase and the next endpoint.
-            if frame.panel.l<0 || frame.panel.r>logical {frame=fresh;}
+            if frame.panel.l < 0 || frame.panel.r > logical {
+                frame = fresh;
+            }
         }
-        let bottom=if frame.compact()||frame.siblings()>0.{
-            frame.row.rects().map(|r|r.b).max().unwrap_or(36).max(frame.panel.b)
-        }else{frame.panel.b};
-        let height=self.dip(bottom).min((area.b-area.t).max(1));
-        let old=self.frame.replace(Some(frame));
-        let frame_changed=dpi_changed || old.is_none_or(|g|g.panel!=frame.panel || g.target!=frame.target || g.morph!=moving || g.progress!=t);
-        let pad = self.dip(12);
-        let compact=self.dip(cw).min((area.r-area.l).max(1));
-        let anchor=match self.position.get(){
-            1=>area.l+pad+compact/2,
-            2=>area.r-pad-compact/2,
-            _=>(area.l+area.r)/2,
+        let bottom = if frame.compact() || frame.siblings() > 0. {
+            frame
+                .row
+                .rects()
+                .map(|r| r.b)
+                .max()
+                .unwrap_or(36)
+                .max(frame.panel.b)
+        } else {
+            frame.panel.b
         };
-        let x = (anchor-width/2)
-        .clamp(area.l, (area.r - width).max(area.l));
+        let height = self.dip(bottom).min((area.b - area.t).max(1));
+        let old = self.frame.replace(Some(frame));
+        let frame_changed = dpi_changed
+            || old.is_none_or(|g| {
+                g.panel != frame.panel
+                    || g.target != frame.target
+                    || g.morph != moving
+                    || g.progress != t
+            });
+        let pad = self.dip(12);
+        let compact = self.dip(cw).min((area.r - area.l).max(1));
+        let anchor = match self.position.get() {
+            1 => area.l + pad + compact / 2,
+            2 => area.r - pad - compact / 2,
+            _ => (area.l + area.r) / 2,
+        };
+        let x = (anchor - width / 2).clamp(area.l, (area.r - width).max(area.l));
         let top = if self.look.get().edge { 0 } else { pad };
         let y = (area.t + top).min(area.b - height);
         let size = (width, height);
-        let signature=1+media_width+right_width*256+(self.privacy_fixture() as i32)*65536;
+        let signature =
+            1 + media_width + right_width * 256 + (self.privacy_fixture() as i32) * 65536;
         let pill_changed = self.pill_seen.replace(signature) != signature;
-        if force || changing || frame_changed || old.is_some_and(|g|g.row.media!=row.media||g.row.activity!=row.activity) || pill_changed || self.size.get() != size || (self.loose.get() && !moving) {
-            if moving && self.keyboard.current().is_some(){self.keyboard.clear();}
-            if self.size.get() != size { self.border_cache_blocked.set(false); self.invalidate_clipboard_actions(); }
+        if force
+            || changing
+            || frame_changed
+            || old.is_some_and(|g| g.row.media != row.media || g.row.activity != row.activity)
+            || pill_changed
+            || self.size.get() != size
+            || (self.loose.get() && !moving)
+        {
+            if moving && self.keyboard.current().is_some() {
+                self.keyboard.clear();
+            }
+            if self.size.get() != size {
+                self.border_cache_blocked.set(false);
+                self.invalidate_clipboard_actions();
+            }
             self.invalidate_border_cache();
             self.drawn.set(None);
             self.aurora_presented.set(false);
             self.size.set(size);
             let place = Some((Point { x, y }, width, height));
             if moving {
-                if !self.enter_loose(w) {return;}
+                if !self.enter_loose(w) {
+                    return;
+                }
                 if self.present(w, place) {
                     return;
                 }
@@ -1786,7 +2425,10 @@ impl Data {
             }
             // Transparent spaces between compact capsules are outside the actual
             // native window region, including the non-layered fallback.
-            if !self.install_outline(w,width,height,1) { self.fail_geometry(w);return; }
+            if !self.install_outline(w, width, height, 1) {
+                self.fail_geometry(w);
+                return;
+            }
             let recovered = self.region_failed.replace(false);
             unsafe { ShowWindow(w, 4) }; // SW_SHOWNOACTIVATE
             if recovered {
@@ -1802,24 +2444,61 @@ impl Data {
         }
         self.sync_home_system();
     }
-    fn preview(&self,x:i32,y:i32) {
-        let Some(i)=self.capsule_at(x,y) else{return};
+    fn preview(&self, x: i32, y: i32) {
+        let Some(i) = self.capsule_at(x, y) else {
+            return;
+        };
         // A passive game notice never arms a hover-preview or changes keyboard focus.
-        if i==1 && paint::visible_game(self).is_some_and(|v|v.cue.is_some()){return}
-        if self.look.get().click || self.hover_blocked.get() || self.pinned.get() || self.hover.get() ||
-            self.magnet.get().blocked || self.magnet.get().pressed.is_some() || !self.focus_pointer_available(self.window.get()){return;}
-        let current=self.logical(self.size.get().0);
-        if !liquid::parts(self.rest_layout(current))[i].is_some_and(|r|self.shape(r,0.).cover(x,y)>0){return;}
+        if i == 1 && paint::visible_game(self).is_some_and(|v| v.cue.is_some()) {
+            return;
+        }
+        if self.look.get().click
+            || self.hover_blocked.get()
+            || self.pinned.get()
+            || self.hover.get()
+            || self.magnet.get().blocked
+            || self.magnet.get().pressed.is_some()
+            || !self.focus_pointer_available(self.window.get())
+        {
+            return;
+        }
+        let current = self.logical(self.size.get().0);
+        if !liquid::parts(self.rest_layout(current))[i]
+            .is_some_and(|r| self.shape(r, 0.).cover(x, y) > 0)
+        {
+            return;
+        }
         self.origin.set(i);
-        let page=match i {
-            #[cfg(feature="gsmtc-media")] 0=>Page::Music,
-            #[cfg(feature="gsmtc-media")] 2 if self.has_privacy_pill() && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::Privacy,
-            #[cfg(test)] 2 if self.privacy_fixture()!=0 && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::PrivacyFixture,
-            2 if self.focus.get()!=Focus::Idle=>Page::Timer,
-            _=>Page::Home,
+        let page = match i {
+            #[cfg(feature = "gsmtc-media")]
+            0 => Page::Music,
+            #[cfg(feature = "gsmtc-media")]
+            2 if self.has_privacy_pill()
+                && !self
+                    .frame
+                    .get()
+                    .and_then(|g| g.row.activity)
+                    .is_some_and(|r| r.r - r.l >= 175 && x >= self.dip(r.r - 68)) =>
+            {
+                Page::Privacy
+            }
+            #[cfg(test)]
+            2 if self.privacy_fixture() != 0
+                && !self
+                    .frame
+                    .get()
+                    .and_then(|g| g.row.activity)
+                    .is_some_and(|r| r.r - r.l >= 175 && x >= self.dip(r.r - 68)) =>
+            {
+                Page::PrivacyFixture
+            }
+            2 if self.focus.get() != Focus::Idle => Page::Timer,
+            _ => Page::Home,
         };
         self.hover.set(true);
-        if self.page.get()!=page {self.to_page(page);}
+        if self.page.get() != page {
+            self.to_page(page);
+        }
         self.target();
     }
     fn cancel_auto_leave(&self) {
@@ -1828,18 +2507,27 @@ impl Data {
     }
     fn can_auto_leave(&self) -> bool {
         let b = self.behavior.get();
-        b.auto_leave && !b.keep_open && self.hover.get() && !self.pinned.get()
-            && !self.suppressed.get() && !self.region_failed.get() && !self.passthrough.get()
+        b.auto_leave
+            && !b.keep_open
+            && self.hover.get()
+            && !self.pinned.get()
+            && !self.suppressed.get()
+            && !self.region_failed.get()
+            && !self.passthrough.get()
     }
     fn set_behavior(&self, next: behavior::Behavior) {
-        let old=self.behavior.get();
-        if old!=next {
-            if old.speed!=next.speed||old.reverse!=next.reverse {
-                let _=self.border_phase(Instant::now()); // integrate old rate before applying a new one
+        let old = self.behavior.get();
+        if old != next {
+            if old.speed != next.speed || old.reverse != next.reverse {
+                let _ = self.border_phase(Instant::now()); // integrate old rate before applying a new one
             }
             self.behavior.set(next);
-            #[cfg(feature="gsmtc-media")] if next.reduced{self.stop_wave();}
-            self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+            #[cfg(feature = "gsmtc-media")]
+            if next.reduced {
+                self.stop_wave();
+            }
+            self.cursor_glow
+                .set(behavior::CursorGlow::new(Instant::now()));
             self.border_cache_blocked.set(false);
             self.border_memory_probe.set(None);
             self.invalidate_border_cache();
@@ -1849,122 +2537,200 @@ impl Data {
         }
     }
     fn border_cache_safe_scene(&self) -> bool {
-        #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return false}
-        if self.page.get()==Page::Clipboard||self.clipboard_feedback().is_some()||self.has_clipboard_toast_payload(){return false;}
+        #[cfg(feature = "gsmtc-media")]
+        if self.privacy.enabled() || self.page.get() == Page::Privacy {
+            return false;
+        }
+        if self.page.get() == Page::Clipboard
+            || self.clipboard_feedback().is_some()
+            || self.has_clipboard_toast_payload()
+        {
+            return false;
+        }
         // Do not copy even our own potentially private text-bearing frames into the
         // animation cache. The static contour still renders on these scenes.
         // Any future private Clipboard page or preview must explicitly opt out here.
         if self.curve.get().to != 1. {
             #[cfg(feature = "gsmtc-media")]
-            if self.media_enabled.get() && self.focus.get()==Focus::Idle {
-                return self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty());
+            if self.media_enabled.get() && self.focus.get() == Focus::Idle {
+                return self
+                    .media_view
+                    .try_borrow()
+                    .is_ok_and(|v| v.title.is_empty());
             }
             return true;
         }
         match self.page.get() {
             Page::Aurora | Page::Clipboard => false,
-            #[cfg(test)] Page::PrivacyFixture=>false,
+            #[cfg(test)]
+            Page::PrivacyFixture => false,
             #[cfg(feature = "gsmtc-media")]
             Page::Music | Page::Privacy => false,
             Page::Home => {
                 #[cfg(feature = "gsmtc-media")]
-                { !self.media_enabled.get() }
+                {
+                    !self.media_enabled.get()
+                }
                 #[cfg(not(feature = "gsmtc-media"))]
                 true
             }
-            Page::Pc | Page::Tools | Page::Widgets | Page::Power | Page::Timer | Page::Volume => true,
+            Page::Pc | Page::Tools | Page::Widgets | Page::Power | Page::Timer | Page::Volume => {
+                true
+            }
         }
     }
     fn border_memory_available(&self) -> bool {
         #[cfg(test)]
-        if self.force_cache_pressure.get() { return false; }
-        let now=Instant::now();
-        if let Some((at,ok))=self.border_memory_probe.get()
-            && now.duration_since(at)<std::time::Duration::from_secs(1) { return ok; }
-        let ok=load::cache_memory_available();
-        self.border_memory_probe.set(Some((now,ok)));
+        if self.force_cache_pressure.get() {
+            return false;
+        }
+        let now = Instant::now();
+        if let Some((at, ok)) = self.border_memory_probe.get()
+            && now.duration_since(at) < std::time::Duration::from_secs(1)
+        {
+            return ok;
+        }
+        let ok = load::cache_memory_available();
+        self.border_memory_probe.set(Some((now, ok)));
         ok
     }
-    fn lighting_allowed(&self)->bool {
-        !self.behavior.get().reduced && !self.no_motion.get() && !self.system_reduced.get()
-            && !high_contrast() && !self.suppressed.get() && !self.region_failed.get()
-            && !self.window.get().is_null() && !self.flat.get()
-            && unsafe{IsWindowVisible(self.window.get())}!=0
-            && !self.border_cache_blocked.get() && layer::cache_fits(self.size.get()) && self.border_memory_available()
+    fn lighting_allowed(&self) -> bool {
+        !self.behavior.get().reduced
+            && !self.no_motion.get()
+            && !self.system_reduced.get()
+            && !high_contrast()
+            && !self.suppressed.get()
+            && !self.region_failed.get()
+            && !self.window.get().is_null()
+            && !self.flat.get()
+            && unsafe { IsWindowVisible(self.window.get()) } != 0
+            && !self.border_cache_blocked.get()
+            && layer::cache_fits(self.size.get())
+            && self.border_memory_available()
     }
     fn border_motion(&self) -> bool {
-        let b=self.behavior.get();
-        let enabled=self.frame.get().is_some_and(|g|g.morph)&&(b.enabled(false)||b.enabled(true))
-            || b.enabled(self.curve.get().to==1.);
-        b.border!=13 && enabled && !self.living.get().energy && self.lighting_allowed()
+        let b = self.behavior.get();
+        let enabled = self.frame.get().is_some_and(|g| g.morph)
+            && (b.enabled(false) || b.enabled(true))
+            || b.enabled(self.curve.get().to == 1.);
+        b.border != 13 && enabled && !self.living.get().energy && self.lighting_allowed()
     }
     // A visible dynamic contour is not authority to duplicate private pixels.
-    fn border_cache_eligible(&self)->bool {
-        self.border_motion() && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)
-            && self.curve.get().to==1. && !self.curve.get().animating(Instant::now())
-            && self.light_since.get().is_none() && !(self.cursor_allowed()&&self.cursor_glow.get().sample(Instant::now()).1)
+    fn border_cache_eligible(&self) -> bool {
+        self.border_motion()
+            && self.frame.get().is_some_and(|g| !g.compact() && !g.morph)
+            && self.curve.get().to == 1.
+            && !self.curve.get().animating(Instant::now())
+            && self.light_since.get().is_none()
+            && !(self.cursor_allowed() && self.cursor_glow.get().sample(Instant::now()).1)
             && !self.private_pixel_surface()
-            && !self.border_cache_blocked.get() && self.border_cache_safe_scene()
+            && !self.border_cache_blocked.get()
+            && self.border_cache_safe_scene()
     }
-    fn ambient_motion(&self)->bool {
-        let l=self.living.get();
-        l.ambient!=0 && !l.energy && self.look.get().theme!=4
-            && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)
+    fn ambient_motion(&self) -> bool {
+        let l = self.living.get();
+        l.ambient != 0
+            && !l.energy
+            && self.look.get().theme != 4
+            && self.frame.get().is_some_and(|g| !g.compact() && !g.morph)
             && self.lighting_allowed()
     }
-    fn set_living(&self,next:behavior::Living){
-        if self.living.replace(next)!=next {
-            #[cfg(feature="gsmtc-media")] if next.energy{self.stop_wave();}
+    fn set_living(&self, next: behavior::Living) {
+        if self.living.replace(next) != next {
+            #[cfg(feature = "gsmtc-media")]
+            if next.energy {
+                self.stop_wave();
+            }
             self.ambient_bucket.set(u64::MAX);
-            self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+            self.cursor_glow
+                .set(behavior::CursorGlow::new(Instant::now()));
             self.prepared.borrow_mut().take();
             self.redraw();
         }
     }
     fn sync_border(&self) {
-        let w=self.window.get();
-        let interval=if self.border_motion(){if self.border_cache_eligible()||self.frame.get().is_some_and(|g|g.compact()){40}else{80}}
-            else if self.ambient_motion(){120}else{0};
-        if !self.border_cache_eligible(){self.border_cache.borrow_mut().take();}
-        if interval!=0 && (!self.border_timer.get()||self.border_interval.get()!=interval){
-            let ok=unsafe{SetTimer(w,BORDER_TICK,interval,null_mut())}!=0;
-            self.border_timer.set(ok);self.border_interval.set(if ok{interval}else{0});
-            if !ok{unsafe{KillTimer(w,BORDER_TICK)};}
-        }else if interval==0{
-            if self.border_timer.replace(false){unsafe{KillTimer(w,BORDER_TICK)};}
+        let w = self.window.get();
+        let interval = if self.border_motion() {
+            if self.border_cache_eligible() || self.frame.get().is_some_and(|g| g.compact()) {
+                40
+            } else {
+                80
+            }
+        } else if self.ambient_motion() {
+            120
+        } else {
+            0
+        };
+        if !self.border_cache_eligible() {
+            self.border_cache.borrow_mut().take();
+        }
+        if interval != 0 && (!self.border_timer.get() || self.border_interval.get() != interval) {
+            let ok = unsafe { SetTimer(w, BORDER_TICK, interval, null_mut()) } != 0;
+            self.border_timer.set(ok);
+            self.border_interval.set(if ok { interval } else { 0 });
+            if !ok {
+                unsafe { KillTimer(w, BORDER_TICK) };
+            }
+        } else if interval == 0 {
+            if self.border_timer.replace(false) {
+                unsafe { KillTimer(w, BORDER_TICK) };
+            }
             self.border_interval.set(0);
-            let mut clock=self.flow_clock.get();clock.advance(Instant::now(),100,false,1.,false);self.flow_clock.set(clock);
+            let mut clock = self.flow_clock.get();
+            clock.advance(Instant::now(), 100, false, 1., false);
+            self.flow_clock.set(clock);
             self.invalidate_border_cache();
         }
     }
-    fn border_phase(&self,now:Instant)->f32{
-        let b=self.behavior.get();let mut clock=self.flow_clock.get();
+    fn border_phase(&self, now: Instant) -> f32 {
+        let b = self.behavior.get();
+        let mut clock = self.flow_clock.get();
         // Use the same logical moving rectangle and radius as renderer shapes.
         // Fractional rate smoothly adapts as the perimeter changes. Compact
         // lanes share the clock and preserve their own rounded geometry.
-        let ratio=self.frame.get().map_or(1.,|g|{
-            if g.compact(){return 1.;}
-            let start=liquid::parts(g.row)[g.source].unwrap_or(g.row.core);
-            let length=|s:layer::Shape| 2.*((s.area.r-s.area.l+s.area.b-s.area.t)as f32-4.*s.radius)+std::f32::consts::TAU*s.radius;
-            (length(self.shape(start,0.))/length(self.shape(g.panel,g.progress)).max(1.)).clamp(0.12,1.)
+        let ratio = self.frame.get().map_or(1., |g| {
+            if g.compact() {
+                return 1.;
+            }
+            let start = liquid::parts(g.row)[g.source].unwrap_or(g.row.core);
+            let length = |s: layer::Shape| {
+                2. * ((s.area.r - s.area.l + s.area.b - s.area.t) as f32 - 4. * s.radius)
+                    + std::f32::consts::TAU * s.radius
+            };
+            (length(self.shape(start, 0.)) / length(self.shape(g.panel, g.progress)).max(1.))
+                .clamp(0.12, 1.)
         });
-        let allowed=self.border_motion();
-        #[cfg(all(test,feature="gsmtc-media"))]
-        let before=clock.diagnostic();
-        let phase=clock.advance(now,b.speed,b.reverse,ratio,allowed);
-        #[cfg(all(test,feature="gsmtc-media"))]
-        liquid_qa::flow_sample(self,now,b,ratio,allowed,before,phase);
-        self.flow_clock.set(clock);phase
+        let allowed = self.border_motion();
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        let before = clock.diagnostic();
+        let phase = clock.advance(now, b.speed, b.reverse, ratio, allowed);
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        liquid_qa::flow_sample(self, now, b, ratio, allowed, before, phase);
+        self.flow_clock.set(clock);
+        phase
     }
-    fn ambient_phase(&self,now:Instant)->f32 {
-        if !self.living.get().energy && self.lighting_allowed(){self.living.get().ambient_phase(std::time::Duration::from_millis((now.saturating_duration_since(self.living_epoch).as_millis() as u64/120)*120))}else{0.}
+    fn ambient_phase(&self, now: Instant) -> f32 {
+        if !self.living.get().energy && self.lighting_allowed() {
+            self.living
+                .get()
+                .ambient_phase(std::time::Duration::from_millis(
+                    (now.saturating_duration_since(self.living_epoch).as_millis() as u64 / 120)
+                        * 120,
+                ))
+        } else {
+            0.
+        }
     }
     fn focus_keyboard(&self, w: Raw) -> bool {
-        if !self.focus_pointer_available(w) { return false; }
+        if !self.focus_pointer_available(w) {
+            return false;
+        }
         // Windows alone decides whether explicit activation is permitted; no background
         // retry, foreground lock manipulation, or focus request to another process.
         unsafe { SetForegroundWindow(w) };
-        if unsafe { GetForegroundWindow() } != w { return false; }
+        if unsafe { GetForegroundWindow() } != w {
+            return false;
+        }
         unsafe { SetFocus(w) };
         self.enter_route_keyboard(w)
     }
@@ -1982,7 +2748,7 @@ impl Data {
     fn dismiss_expansion(&self) {
         self.game_cue_open.set(None);
         self.game_chart_axis.set(None);
-        self.leave_route_keyboard(self.window.get(),true);
+        self.leave_route_keyboard(self.window.get(), true);
         self.cancel_auto_leave();
         self.pinned.set(false);
         self.hover.set(false);
@@ -1995,13 +2761,20 @@ impl Data {
         let c = self.curve.get().retarget(
             now,
             self.pinned.get() || self.hover.get(),
-            self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || self.flat.get() || high_contrast(),
+            self.no_motion.get()
+                || self.system_reduced.get()
+                || self.behavior.get().reduced
+                || self.flat.get()
+                || high_contrast(),
         );
         self.curve.set(c);
         if c.to != 1. {
-            self.leave_route_keyboard(self.window.get(),true);
-            self.cursor_glow.set(behavior::CursorGlow::new(now));self.press_light.set(None);self.tab_motion.set(None);
-            self.stop_home_system();self.stop_load();
+            self.leave_route_keyboard(self.window.get(), true);
+            self.cursor_glow.set(behavior::CursorGlow::new(now));
+            self.press_light.set(None);
+            self.tab_motion.set(None);
+            self.stop_home_system();
+            self.stop_load();
             self.invalidate_clipboard_actions();
             self.clipboard.borrow_mut().leave_page();
             self.cancel_pc();
@@ -2021,14 +2794,19 @@ impl Data {
         self.paint_layout(false);
         // The first cold layout may include font initialization. Its preparation time
         // is latency, never elapsed travel through geometry we have not presented.
-        if moving && c.start==now && self.curve.get().start==now {
-            self.curve.set(Transition{start:Instant::now(),..c});
+        if moving && c.start == now && self.curve.get().start == now {
+            self.curve.set(Transition {
+                start: Instant::now(),
+                ..c
+            });
         }
         self.sync_border();
         self.sync_home_system();
         // The motion timer owns moving frames; a successful layered presentation
         // already drew the geometry. Do not force a redundant full WM_PAINT here.
-        if !moving || !self.loose.get() || self.flat.get() { self.redraw(); }
+        if !moving || !self.loose.get() || self.flat.get() {
+            self.redraw();
+        }
     }
     fn arm_timer(&self) {
         let w = self.window.get();
@@ -2044,7 +2822,7 @@ impl Data {
             unsafe { KillTimer(w, FOCUS_TICK) };
         }
     }
-    #[cfg(any(test,nexora_clipboard_hosted_qa))]
+    #[cfg(any(test, nexora_clipboard_hosted_qa))]
     fn test_point(&self, target: Target) -> isize {
         let width = self.logical(self.size.get().0).max(340);
         let r = scene::buttons(self, width)
@@ -2138,19 +2916,26 @@ impl Data {
     fn visibility(&self) {
         self.watch_foreground();
         let w = self.window.get();
-        let hide = self.suspended.get() || self.game.get() || self.hide_owned_gaming.get() || full_foreground(w, self.mon.get());
+        let hide = self.suspended.get()
+            || self.game.get()
+            || self.hide_owned_gaming.get()
+            || full_foreground(w, self.mon.get());
         let changed = self.suppressed.replace(hide) != hide;
         if changed {
             self.next_volume_revision();
         }
         if hide {
             self.aurora_motion_art.borrow_mut().take();
-            self.leave_route_keyboard(w,true);
+            self.leave_route_keyboard(w, true);
             self.cancel_compact_press();
             self.prepared.borrow_mut().take();
-            self.sync_field(0);self.magnet.set(Default::default());self.dwell.set(None);
-            self.stop_home_system();self.stop_load();
-            #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
+            self.sync_field(0);
+            self.magnet.set(Default::default());
+            self.dwell.set(None);
+            self.stop_home_system();
+            self.stop_load();
+            #[cfg(feature = "gsmtc-media")]
+            self.privacy.stop(w);
             self.revoke_clipboard(w);
             self.cancel_auto_leave();
             self.sync_border();
@@ -2161,14 +2946,16 @@ impl Data {
             self.aurora_presented.set(false);
             if changed {
                 self.hover.set(false);
-                self.light_since.set(None);self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+                self.light_since.set(None);
+                self.cursor_glow
+                    .set(behavior::CursorGlow::new(Instant::now()));
                 #[cfg(feature = "gsmtc-media")]
                 self.close_media();
                 unsafe {
                     KillTimer(w, MOTION_TICK);
                     KillTimer(w, FOCUS_TICK);
                     KillTimer(w, CLOCK_TICK);
-                            self.drawn.set(None);
+                    self.drawn.set(None);
                     ShowWindow(w, 0)
                 };
             }
@@ -2274,7 +3061,9 @@ impl Island {
         }
         let singleton = Instance::acquire()?;
         let prior = unsafe { SetThreadDpiAwarenessContext(PMV2 as Raw) };
-        if !high_contrast(){let _=typography::prepare();}
+        if !high_contrast() {
+            let _ = typography::prepare();
+        }
         let mut pt = Point::default();
         unsafe { GetCursorPos(&mut pt) };
         let mon = unsafe { MonitorFromPoint(pt, 1) };
@@ -2311,15 +3100,22 @@ impl Island {
             mon: Cell::new(mon),
             hook: Cell::new(null_mut()),
             pinned: Cell::new(false),
-            frame:Cell::new(None),frame_dpi:Cell::new(0),prepared:RefCell::new(None),magnet:Cell::new(Default::default()),press_arm:Cell::new(PressArm::Idle),origin:Cell::new(1),sides:Cell::new(Default::default()),dwell:Cell::new(None),
+            frame: Cell::new(None),
+            frame_dpi: Cell::new(0),
+            prepared: RefCell::new(None),
+            magnet: Cell::new(Default::default()),
+            press_arm: Cell::new(PressArm::Idle),
+            origin: Cell::new(1),
+            sides: Cell::new(Default::default()),
+            dwell: Cell::new(None),
             hover: Cell::new(false),
             hover_blocked: Cell::new(false),
             auto_leave_since: Cell::new(None),
             behavior: Cell::new(behavior::Behavior::load()),
-            flow_clock:Cell::new(behavior::FlowClock::new(Instant::now())),
+            flow_clock: Cell::new(behavior::FlowClock::new(Instant::now())),
             living: Cell::new(behavior::Living::load()),
             ambient_bucket: Cell::new(u64::MAX),
-            living_epoch:Instant::now(),
+            living_epoch: Instant::now(),
             border_interval: Cell::new(0),
             border_timer: Cell::new(false),
             border_cache: RefCell::new(None),
@@ -2336,17 +3132,21 @@ impl Island {
             region_failed: Cell::new(false),
             #[cfg(all(test, feature = "gsmtc-media"))]
             force_bad_region: Cell::new(false),
-            #[cfg(any(test,nexora_clipboard_hosted_qa))]
+            #[cfg(any(test, nexora_clipboard_hosted_qa))]
             qa_width: Cell::new(None),
-            #[cfg(any(test,nexora_clipboard_hosted_qa))]
+            #[cfg(any(test, nexora_clipboard_hosted_qa))]
             qa_height: Cell::new(None),
-            #[cfg(all(test, feature="gsmtc-media"))]
-            qa_morph_progress:Cell::new(None),
+            #[cfg(all(test, feature = "gsmtc-media"))]
+            qa_morph_progress: Cell::new(None),
             no_motion: Cell::new(false),
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
             game: Cell::new(false),
-            live_gaming:Cell::new(None),hide_owned_gaming:Cell::new(false),game_cue_gate:Cell::default(),game_cue_open:Cell::new(None),game_chart_axis:Cell::new(None),
+            live_gaming: Cell::new(None),
+            hide_owned_gaming: Cell::new(false),
+            game_cue_gate: Cell::default(),
+            game_cue_open: Cell::new(None),
+            game_chart_axis: Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
             page: Cell::new(Page::Home),
@@ -2363,7 +3163,8 @@ impl Island {
             reference_privacy: Cell::new(0),
             curve: Cell::new(Transition {
                 start: Instant::now(),
-                from: 0.,velocity:0.,
+                from: 0.,
+                velocity: 0.,
                 to: 0.,
             }),
             focus: Cell::new(Focus::Idle),
@@ -2372,27 +3173,27 @@ impl Island {
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
             home_load: Cell::new(load::HomeLoad::default()),
-            load_timer:Cell::new(false),
-            load_attempt:Cell::new(None),
-            load_history:RefCell::new(load::History::default()),
-            home_system_sampler:RefCell::new(Default::default()),
-            home_system_status:Cell::new(None),
-            home_system_timer:Cell::new(false),
+            load_timer: Cell::new(false),
+            load_attempt: Cell::new(None),
+            load_history: RefCell::new(load::History::default()),
+            home_system_sampler: RefCell::new(Default::default()),
+            home_system_status: Cell::new(None),
+            home_system_timer: Cell::new(false),
             #[cfg(test)]
-            home_system_demands:Cell::new(0),
+            home_system_demands: Cell::new(0),
             look: Cell::new(look),
             hot: Cell::new(None),
-            keyboard:Default::default(),
+            keyboard: Default::default(),
             light_since: Cell::new(None),
-            cursor_glow:Cell::new(behavior::CursorGlow::new(Instant::now())),
-            tab_motion:Cell::new(None),
-            press_light:Cell::new(None),
+            cursor_glow: Cell::new(behavior::CursorGlow::new(Instant::now())),
+            tab_motion: Cell::new(None),
+            press_light: Cell::new(None),
             flat: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             wave: RefCell::new(wave::Wave::default()),
             wave_shown: Cell::new(false),
-            #[cfg(feature="gsmtc-media")]
-            wave_timer:Cell::new(false),
+            #[cfg(feature = "gsmtc-media")]
+            wave_timer: Cell::new(false),
             weather: RefCell::new(weather::Cache::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
@@ -2408,8 +3209,8 @@ impl Island {
             notes_fence: RefCell::new(None),
             notes_result: Cell::new(RouteResult::Ready),
             #[cfg(feature = "gsmtc-media")]
-            privacy:Default::default(),
-            #[cfg(feature="gsmtc-media")]
+            privacy: Default::default(),
+            #[cfg(feature = "gsmtc-media")]
             media_enabled: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             media_follow_windows: Cell::new(true),
@@ -2422,15 +3223,15 @@ impl Island {
             #[cfg(feature = "gsmtc-media")]
             media_layout: Cell::new(crate::island_media_center::MediaLayout::CoverOnly),
             #[cfg(feature = "gsmtc-media")]
-            local_lyrics:RefCell::new(Default::default()),
+            local_lyrics: RefCell::new(Default::default()),
             #[cfg(feature = "gsmtc-media")]
-            lyric_view:RefCell::new(Default::default()),
+            lyric_view: RefCell::new(Default::default()),
             #[cfg(feature = "gsmtc-media")]
-            lyric_pending:RefCell::new(None),
+            lyric_pending: RefCell::new(None),
             #[cfg(feature = "gsmtc-media")]
-            lyric_offset:Cell::new(0),
+            lyric_offset: Cell::new(0),
             #[cfg(feature = "gsmtc-media")]
-            lyric_status:Cell::new(""),
+            lyric_status: Cell::new(""),
             #[cfg(feature = "gsmtc-media")]
             seek_painted: Cell::new(None),
         });
@@ -2495,25 +3296,50 @@ impl Island {
     /// Authenticated read-only route, UI thread only. No exposure of game name or PID,
     /// an external window operation, focus claim, driver access, or enabling any profile.
     #[cfg(nexora_gaming_pair_probe)]
-    pub(in crate::tray) fn qualify_owned_gaming_paint(&self)->std::io::Result<()>{gaming_pair_proof::write(self)}
-    pub(in crate::tray) fn projected_game(&self,s:gaming_snapshot::Snapshot,now:u64)->Option<(gaming_snapshot::View,u64)>{
-        self.data.cue_projection(s,now)
+    pub(in crate::tray) fn qualify_owned_gaming_paint(&self) -> std::io::Result<()> {
+        gaming_pair_proof::write(self)
     }
-    pub(in crate::tray) fn set_live_gaming(&self, sample: Option<gaming_snapshot::Snapshot>,pixels_changed:bool) {
-        let prior=self.data.live_gaming.replace(sample);
-        let hide=sample.and_then(|s|s.project(gaming_snapshot::now())).is_some_and(|(v,_)|v.hide_owned);
-        let can_hide=self.data.hide_owned_gaming.get()||self.data.suppressed.get()||unsafe{IsWindowVisible(self.data.window.get())}!=0;
-        let hide=hide&&can_hide; // if already invisible for unknown reasons never acquire ownership of a future restore
-        if self.data.hide_owned_gaming.replace(hide)!=hide{self.data.visibility();} // only this HWND; global hides still win
+    pub(in crate::tray) fn projected_game(
+        &self,
+        s: gaming_snapshot::Snapshot,
+        now: u64,
+    ) -> Option<(gaming_snapshot::View, u64)> {
+        self.data.cue_projection(s, now)
+    }
+    pub(in crate::tray) fn set_live_gaming(
+        &self,
+        sample: Option<gaming_snapshot::Snapshot>,
+        pixels_changed: bool,
+    ) {
+        let prior = self.data.live_gaming.replace(sample);
+        let hide = sample
+            .and_then(|s| s.project(gaming_snapshot::now()))
+            .is_some_and(|(v, _)| v.hide_owned);
+        let can_hide = self.data.hide_owned_gaming.get()
+            || self.data.suppressed.get()
+            || unsafe { IsWindowVisible(self.data.window.get()) } != 0;
+        let hide = hide && can_hide; // if already invisible for unknown reasons never acquire ownership of a future restore
+        if self.data.hide_owned_gaming.replace(hide) != hide {
+            self.data.visibility();
+        } // only this HWND; global hides still win
 
-        if prior.is_some_and(|s|s.has_cue()) && sample.is_none_or(|s|!s.has_cue()){
-            let mut gate=self.data.game_cue_gate.get();gate.retire();self.data.game_cue_gate.set(gate);
+        if prior.is_some_and(|s| s.has_cue()) && sample.is_none_or(|s| !s.has_cue()) {
+            let mut gate = self.data.game_cue_gate.get();
+            gate.retire();
+            self.data.game_cue_gate.set(gate);
         }
-        if self.data.game_cue_open.get().is_some() && self.data.game_cue_open.get()!=paint::visible_game(&self.data).and_then(|v|v.cue.map(|n|n.event)){
-            self.data.game_cue_open.set(None);self.data.drawn.set(None);
+        if self.data.game_cue_open.get().is_some()
+            && self.data.game_cue_open.get()
+                != paint::visible_game(&self.data).and_then(|v| v.cue.map(|n| n.event))
+        {
+            self.data.game_cue_open.set(None);
+            self.data.drawn.set(None);
         }
-        if self.data.game_chart_axis.get().is_some() && paint::visible_game(&self.data).is_none_or(|v|v.chart.is_none()){
-            self.data.game_chart_axis.set(None);self.data.drawn.set(None);
+        if self.data.game_chart_axis.get().is_some()
+            && paint::visible_game(&self.data).is_none_or(|v| v.chart.is_none())
+        {
+            self.data.game_chart_axis.set(None);
+            self.data.drawn.set(None);
         }
         if pixels_changed || (prior.is_some() && sample.is_none()) {
             self.data.prepared.borrow_mut().take();
@@ -2546,7 +3372,8 @@ impl Island {
         self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
             self.data.cancel_compact_press();
-            #[cfg(feature="gsmtc-media")] self.data.privacy.stop(w);
+            #[cfg(feature = "gsmtc-media")]
+            self.data.privacy.stop(w);
             self.data.revoke_clipboard(w);
             self.data.cancel_pc();
             self.data.clear_notes_fence();
@@ -2608,7 +3435,13 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             // Refuse both print messages before WM_PRINT flag dispatch; do not
             // fall through to default nonclient/owned printing for a private page.
-            0x317 | 0x318 if d.live_gaming.get().is_some()||d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload() => Some(0),
+            0x317 | 0x318
+                if d.live_gaming.get().is_some()
+                    || d.page.get() == Page::Clipboard
+                    || d.has_clipboard_toast_payload() =>
+            {
+                Some(0)
+            }
             0x317 if b & 4 != 0 => {
                 if a != 0 {
                     paint::render(a as Raw, w, d);
@@ -2621,23 +3454,44 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 Some(0)
             }
-            #[cfg(feature="gsmtc-media")] 0x113 if a==privacy::TICK=>{d.privacy.tick(d,w);Some(0)}
-            0x113 if a==liquid::FIELD_TICK=>{d.field_tick();Some(0)}
-            0x1f | 0x215 => {d.cancel_compact_press();None} // WM_CANCELMODE, WM_CAPTURECHANGED
+            #[cfg(feature = "gsmtc-media")]
+            0x113 if a == privacy::TICK => {
+                d.privacy.tick(d, w);
+                Some(0)
+            }
+            0x113 if a == liquid::FIELD_TICK => {
+                d.field_tick();
+                Some(0)
+            }
+            0x1f | 0x215 => {
+                d.cancel_compact_press();
+                None
+            } // WM_CANCELMODE, WM_CAPTURECHANGED
             0x201 => {
                 d.dwell.set(None);
-                let mut mag=d.magnet.get();
-                let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
-                let part=d.press_part(w,x,y);
-                d.press_arm.set(part.map_or(PressArm::Cancelled,PressArm::Began));
-                if matches!(part,Some(PressPart::Expanded(_)))&&d.living.get().micro&&!d.living.get().energy&&d.lighting_allowed(){
-                    d.press_light.set(Some((d.logical(x),d.original_y(d.logical(y)),Instant::now())));
+                let mut mag = d.magnet.get();
+                let (x, y) = (b as i16 as i32, (b >> 16) as i16 as i32);
+                let part = d.press_part(w, x, y);
+                d.press_arm
+                    .set(part.map_or(PressArm::Cancelled, PressArm::Began));
+                if matches!(part, Some(PressPart::Expanded(_)))
+                    && d.living.get().micro
+                    && !d.living.get().energy
+                    && d.lighting_allowed()
+                {
+                    d.press_light.set(Some((
+                        d.logical(x),
+                        d.original_y(d.logical(y)),
+                        Instant::now(),
+                    )));
                     d.start_light();
                 }
-                mag.pressed=d.capsule_at(x,y);
-                mag.blocked=false;
+                mag.pressed = d.capsule_at(x, y);
+                mag.blocked = false;
                 d.magnet.set(mag);
-                if d.field_allowed(){d.sync_field(16);}
+                if d.field_allowed() {
+                    d.sync_field(16);
+                }
                 Some(0)
             }
             0x200 => {
@@ -2654,20 +3508,40 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                     };
                     let tracked = unsafe { TrackMouseEvent(&mut t) } != 0;
                     if d.live_gaming.get().is_some() {
-                        let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
-                        d.cue_hover(tracked && (d.game_cue_open.get().is_some() || d.capsule_at(x,y)==Some(1)));
+                        let (x, y) = (b as i16 as i32, (b >> 16) as i16 as i32);
+                        d.cue_hover(
+                            tracked
+                                && (d.game_cue_open.get().is_some()
+                                    || d.capsule_at(x, y) == Some(1)),
+                        );
                     }
-                    let mut mag=d.magnet.get();
-                    if a&0x13!=0 && mag.pressed.is_none() && d.frame.get().is_some_and(|g|g.compact()){mag.blocked=true;d.magnet.set(mag);}
-                    if tracked && !mag.blocked && mag.pressed.is_none() && !d.look.get().click && !d.hover_blocked.get() && !d.pinned.get() && !d.hover.get() {
-                        let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
-                        if !d.field_allowed(){d.preview(x,y);}
-                        else if let Some(i)=d.capsule_at(x,y) && d.dwell.get().is_none_or(|(k,_)|i!=k){
-                            d.dwell.set(Some((i,Instant::now())));
+                    let mut mag = d.magnet.get();
+                    if a & 0x13 != 0
+                        && mag.pressed.is_none()
+                        && d.frame.get().is_some_and(|g| g.compact())
+                    {
+                        mag.blocked = true;
+                        d.magnet.set(mag);
+                    }
+                    if tracked
+                        && !mag.blocked
+                        && mag.pressed.is_none()
+                        && !d.look.get().click
+                        && !d.hover_blocked.get()
+                        && !d.pinned.get()
+                        && !d.hover.get()
+                    {
+                        let (x, y) = (b as i16 as i32, (b >> 16) as i16 as i32);
+                        if !d.field_allowed() {
+                            d.preview(x, y);
+                        } else if let Some(i) = d.capsule_at(x, y)
+                            && d.dwell.get().is_none_or(|(k, _)| i != k)
+                        {
+                            d.dwell.set(Some((i, Instant::now())));
                             d.sync_field(15);
                         }
                     }
-                    d.point_at(w,b as i16 as i32,(b>>16) as i16 as i32,tracked);
+                    d.point_at(w, b as i16 as i32, (b >> 16) as i16 as i32, tracked);
                 }
                 Some(0)
             }
@@ -2682,42 +3556,70 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 // Leaving does not dismiss by default. Opt-in hover-preview expiry only;
                 // any explicit panel action promotes the preview to an intentional open state.
-                d.hover_blocked.set(false);d.dwell.set(None);d.cancel_compact_press();
-                let mut mag=d.magnet.get();mag.blocked=false;mag.pressed=None;d.magnet.set(mag);
-                if d.can_auto_leave() && d.auto_leave_since.get().is_none()
-                    && unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0 {
+                d.hover_blocked.set(false);
+                d.dwell.set(None);
+                d.cancel_compact_press();
+                let mut mag = d.magnet.get();
+                mag.blocked = false;
+                mag.pressed = None;
+                d.magnet.set(mag);
+                if d.can_auto_leave()
+                    && d.auto_leave_since.get().is_none()
+                    && unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0
+                {
                     d.auto_leave_since.set(Some(Instant::now()));
                 }
                 Some(0)
             }
             0x113 if a == AUTO_LEAVE_TICK => {
                 if let Some(since) = d.auto_leave_since.get()
-                    && since.elapsed() >= std::time::Duration::from_millis(700) {
+                    && since.elapsed() >= std::time::Duration::from_millis(700)
+                {
                     d.cancel_auto_leave();
-                    if d.can_auto_leave() { d.dismiss_expansion(); d.hover_blocked.set(false); }
+                    if d.can_auto_leave() {
+                        d.dismiss_expansion();
+                        d.hover_blocked.set(false);
+                    }
                 }
                 Some(0)
             }
             0x113 if a == BORDER_TICK => {
                 d.expire_home_system_before_border();
-                let now=Instant::now();
-                let rgb=d.border_motion();let ambient=d.ambient_motion();
-                if !d.border_timer.get()||(!rgb&&!ambient){d.sync_border();}
-                else if !d.curve.get().animating(now)&&d.light_since.get().is_none()
-                    && !(d.cursor_allowed()&&d.cursor_glow.get().sample(now).1){
-                    let bucket=(now.saturating_duration_since(d.living_epoch).as_millis()/120) as u64;
-                    let background_changed=ambient && d.ambient_bucket.replace(bucket)!=bucket;
-                    if background_changed{d.invalidate_border_cache();}
-                    if background_changed || (rgb && (d.curve.get().to!=1.||!d.border_cache_eligible()||!d.present_cached_border(w))){
+                let now = Instant::now();
+                let rgb = d.border_motion();
+                let ambient = d.ambient_motion();
+                if !d.border_timer.get() || (!rgb && !ambient) {
+                    d.sync_border();
+                } else if !d.curve.get().animating(now)
+                    && d.light_since.get().is_none()
+                    && !(d.cursor_allowed() && d.cursor_glow.get().sample(now).1)
+                {
+                    let bucket =
+                        (now.saturating_duration_since(d.living_epoch).as_millis() / 120) as u64;
+                    let background_changed = ambient && d.ambient_bucket.replace(bucket) != bucket;
+                    if background_changed {
+                        d.invalidate_border_cache();
+                    }
+                    if background_changed
+                        || (rgb
+                            && (d.curve.get().to != 1.
+                                || !d.border_cache_eligible()
+                                || !d.present_cached_border(w)))
+                    {
                         // Full normal WM_PAINT, not offscreen/private frame retention or action authorization.
-                        unsafe{InvalidateRect(w,null(),0);}
+                        unsafe {
+                            InvalidateRect(w, null(), 0);
+                        }
                     }
                 }
                 Some(0)
             }
-            0x08 => {d.leave_route_keyboard(w,false);None} // WM_KILLFOCUS
-            0x100 if d.route_key_down(w,a,b&(1<<30)!=0)=>Some(0),
-            0x100 if matches!(a,0x0d|0x20) && b&(1<<30)==0 && d.has_window_keys(w)=>{
+            0x08 => {
+                d.leave_route_keyboard(w, false);
+                None
+            } // WM_KILLFOCUS
+            0x100 if d.route_key_down(w, a, b & (1 << 30) != 0) => Some(0),
+            0x100 if matches!(a, 0x0d | 0x20) && b & (1 << 30) == 0 && d.has_window_keys(w) => {
                 d.toggle_expansion();
                 Some(0)
             }
@@ -2726,17 +3628,35 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             super::clipboard_broker::WM_CLIPBOARDUPDATE => {
-                if !d.suppressed.get() && !d.region_failed.get() && !d.passthrough.get(){
-                    let cleared=d.clipboard.borrow_mut().on_sequence(m);
-                    if cleared {d.cancel_compact_press();d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
+                if !d.suppressed.get() && !d.region_failed.get() && !d.passthrough.get() {
+                    let cleared = d.clipboard.borrow_mut().on_sequence(m);
+                    if cleared {
+                        d.cancel_compact_press();
+                        d.paint_layout(true);
+                        d.redraw();
+                        d.force_clipboard_privacy_paint(w);
+                    }
                 }
                 Some(0)
             }
-            0x02b1 => { // WTS session notifications; fail closed on any disconnect/lock/logoff
-                if matches!(a,2|4|6|7|9|10|11){d.leave_route_keyboard(w,true);d.cancel_compact_press();#[cfg(feature="gsmtc-media")] d.privacy.stop(w);d.revoke_clipboard(w);d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
+            0x02b1 => {
+                // WTS session notifications; fail closed on any disconnect/lock/logoff
+                if matches!(a, 2 | 4 | 6 | 7 | 9 | 10 | 11) {
+                    d.leave_route_keyboard(w, true);
+                    d.cancel_compact_press();
+                    #[cfg(feature = "gsmtc-media")]
+                    d.privacy.stop(w);
+                    d.revoke_clipboard(w);
+                    d.paint_layout(true);
+                    d.redraw();
+                    d.force_clipboard_privacy_paint(w);
+                }
                 Some(0)
             }
-            0x113 if a == clipboard_ui::TICK => {d.clipboard_tick(w);Some(0)}
+            0x113 if a == clipboard_ui::TICK => {
+                d.clipboard_tick(w);
+                Some(0)
+            }
             0x113 if a == CLOCK_TICK => {
                 if !d.suppressed.get() && !d.region_failed.get() {
                     d.schedule_clock();
@@ -2750,21 +3670,29 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x202 => {
-                let mut mag=d.magnet.get();mag.pressed=None;d.magnet.set(mag);
-                let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
-                let arm=d.press_arm.replace(PressArm::Idle);
-                if !mag.blocked && arm.accepts(d.press_part(w,x,y)){d.click(w,x,y);}
+                let mut mag = d.magnet.get();
+                mag.pressed = None;
+                d.magnet.set(mag);
+                let (x, y) = (b as i16 as i32, (b >> 16) as i16 as i32);
+                let arm = d.press_arm.replace(PressArm::Idle);
+                if !mag.blocked && arm.accepts(d.press_part(w, x, y)) {
+                    d.click(w, x, y);
+                }
                 Some(0)
             }
             0x205 => {
                 d.cancel_auto_leave();
-                if d.curve.get().to == 1. { d.pinned.set(true); d.hover.set(false); }
+                if d.curve.get().to == 1. {
+                    d.pinned.set(true);
+                    d.hover.set(false);
+                }
                 popup(w, d);
                 Some(0)
             }
             0x113 if a == MOTION_TICK => {
                 if d.region_failed.get() || d.suppressed.get() {
-                    d.light_since.set(None);d.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+                    d.light_since.set(None);
+                    d.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
                     unsafe { KillTimer(w, MOTION_TICK) };
                     return Some(0);
                 }
@@ -2772,16 +3700,28 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 let now = Instant::now();
                 let light_was_active = d.light_since.get().is_some();
                 let lit = d.light_phase(now) < 1.;
-                if !lit {d.light_since.set(None);d.press_light.set(None);d.tab_motion.set(None);}
-                let cursor_moving=d.cursor_allowed()&&d.cursor_glow.get().sample(now).1;
-                if !c.animating(now) && !lit && !cursor_moving {unsafe{KillTimer(w,MOTION_TICK)};}
+                if !lit {
+                    d.light_since.set(None);
+                    d.press_light.set(None);
+                    d.tab_motion.set(None);
+                }
+                let cursor_moving = d.cursor_allowed() && d.cursor_glow.get().sample(now).1;
+                if !c.animating(now) && !lit && !cursor_moving {
+                    unsafe { KillTimer(w, MOTION_TICK) };
+                }
                 d.paint_layout(false);
                 d.sync_home_system();
-                if light_was_active && !c.animating(now) {d.redraw();}
-                else if !c.animating(now) && d.cursor_allowed(){
+                if light_was_active && !c.animating(now) {
+                    d.redraw();
+                } else if !c.animating(now) && d.cursor_allowed() {
                     // Final sample also removes the old light after the fade. No action revisions changed.
-                    d.invalidate_border_cache();unsafe{InvalidateRect(w,null(),0);}
-                    if !cursor_moving {d.sync_border();}
+                    d.invalidate_border_cache();
+                    unsafe {
+                        InvalidateRect(w, null(), 0);
+                    }
+                    if !cursor_moving {
+                        d.sync_border();
+                    }
                 }
                 Some(0)
             }
@@ -2795,8 +3735,14 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             #[cfg(feature = "gsmtc-media")]
-            0x113 if a==LYRIC_TICK=>{d.poll_lyrics();Some(0)}
-            0x113 if a==HOME_STATUS_TICK=>{d.home_system_tick(w);Some(0)}
+            0x113 if a == LYRIC_TICK => {
+                d.poll_lyrics();
+                Some(0)
+            }
+            0x113 if a == HOME_STATUS_TICK => {
+                d.home_system_tick(w);
+                Some(0)
+            }
             0x113 if a == PC_RESULT_TICK => {
                 d.poll_pc();
                 Some(0)
@@ -2821,9 +3767,11 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             media::UPDATED => {
                 if let Some(c) = d.media_client.borrow().as_ref().filter(|c| c.cookie == a) {
                     // Do not borrow the client RefCell again until the event's borrow ends.
-                    let old=d.media_view.borrow().track_revision;
+                    let old = d.media_view.borrow().track_revision;
                     *d.media_view.borrow_mut() = c.read();
-                    if d.media_view.borrow().track_revision!=old{d.revoke_lyrics();}
+                    if d.media_view.borrow().track_revision != old {
+                        d.revoke_lyrics();
+                    }
 
                     d.media_presented.set(0);
                     d.seek_painted.set(None);
@@ -2860,12 +3808,19 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
-                d.stop_home_system();d.stop_load();
-                #[cfg(feature="gsmtc-media")] d.privacy.stop(w);
+                d.stop_home_system();
+                d.stop_load();
+                #[cfg(feature = "gsmtc-media")]
+                d.privacy.stop(w);
                 d.revoke_clipboard(w);
-                unsafe{KillTimer(w,clipboard_ui::TICK);}
+                unsafe {
+                    KillTimer(w, clipboard_ui::TICK);
+                }
                 d.cancel_auto_leave();
-                unsafe { KillTimer(w, BORDER_TICK); KillTimer(w, MOTION_TICK); }
+                unsafe {
+                    KillTimer(w, BORDER_TICK);
+                    KillTimer(w, MOTION_TICK);
+                }
                 d.sync_field(0);
                 d.border_timer.set(false);
                 d.invalidate_border_cache();
@@ -2873,7 +3828,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.clear_notes_fence();
                 unsafe {
                     KillTimer(w, CLOCK_TICK);
-                            KillTimer(w, load::LOAD_TICK);
+                    KillTimer(w, load::LOAD_TICK);
                 }
                 #[cfg(feature = "gsmtc-media")]
                 d.close_media();
@@ -3038,8 +3993,8 @@ fn popup(w: Raw, d: &Data) {
         (3, "Сменить положение"),
         (4, "Уменьшить движение"),
         (5, "Закрыть Island"),
-        #[cfg(feature="gsmtc-media")]
-        (8,"Индикатор сессий микрофона…"),
+        #[cfg(feature = "gsmtc-media")]
+        (8, "Индикатор сессий микрофона…"),
         #[cfg(feature = "gsmtc-media")]
         (
             6,
@@ -3079,9 +4034,7 @@ fn popup(w: Raw, d: &Data) {
         return;
     }
     match cmd {
-        1 => {
-            d.toggle_expansion()
-        }
+        1 => d.toggle_expansion(),
         2 => {
             // This action is explicitly selected from our own context menu. Ordinary hover,
             // telemetry, and passive notifications never attempt to acquire focus.
@@ -3102,8 +4055,13 @@ fn popup(w: Raw, d: &Data) {
         6 => d.toggle_media(),
         #[cfg(feature = "gsmtc-media")]
         7 => media_popup(w, d),
-        #[cfg(feature="gsmtc-media")]
-        8 => {d.pinned.set(true);d.hover.set(false);d.to_page(Page::Privacy);d.target();}
+        #[cfg(feature = "gsmtc-media")]
+        8 => {
+            d.pinned.set(true);
+            d.hover.set(false);
+            d.to_page(Page::Privacy);
+            d.target();
+        }
         id if (100..100 + Page::TABS.len() as u32).contains(&id) => {
             d.pinned.set(true);
             d.to_page(Page::TABS[(id - 100) as usize]);
@@ -3224,281 +4182,726 @@ fn media_popup(w: Raw, d: &Data) {
 }
 
 #[cfg(nexora_clipboard_hosted_qa)]
-pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool,publish_toast:impl Fn(u8)->bool)->u8{
-    use crate::island_model::clipboard::{ToastMode,ToastKind};
-    use super::clipboard_session::{AppCandidate,SessionState};
+pub(super) fn clipboard_ui_hosted_qa(
+    source: Raw,
+    publish: impl Fn(bool) -> bool,
+    publish_toast: impl Fn(u8) -> bool,
+) -> u8 {
+    use super::clipboard_session::{AppCandidate, SessionState};
+    use crate::island_model::clipboard::{ToastKind, ToastMode};
     use clipboard_ui::Action;
     use std::time::Duration;
-    #[link(name="user32")]
-    unsafe extern "system"{
-        fn UpdateWindow(w:Raw)->i32;
-        fn SendMessageW(w:Raw,msg:u32,a:usize,b:isize)->isize;
-        fn SetForegroundWindow(w:Raw)->i32;
-        fn GetClipboardSequenceNumber()->u32;
-        fn PeekMessageW(msg:*mut Msg,w:Raw,min:u32,max:u32,flags:u32)->i32;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn UpdateWindow(w: Raw) -> i32;
+        fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
+        fn SetForegroundWindow(w: Raw) -> i32;
+        fn GetClipboardSequenceNumber() -> u32;
+        fn PeekMessageW(msg: *mut Msg, w: Raw, min: u32, max: u32, flags: u32) -> i32;
     }
-    let island=Island::open(true).expect("owned Clipboard UI window");let d=&island.data;let w=d.window.get();
-    unsafe{SetForegroundWindow(source);}
-    island.reduced();island.toggle_pin();
-    let press=|target|unsafe{UpdateWindow(w);let p=d.test_point(target);SendMessageW(w,0x201,1,p);SendMessageW(w,0x202,0,p);};
-    press(Target::Tab(Page::Tools));assert_eq!(d.page.get(),Page::Tools);
-    press(Target::Tab(Page::Clipboard));assert_eq!(d.page.get(),Page::Clipboard);
-    let pump=||{
-        let mut msg:Msg=unsafe{zeroed()};
+    let island = Island::open(true).expect("owned Clipboard UI window");
+    let d = &island.data;
+    let w = d.window.get();
+    unsafe {
+        SetForegroundWindow(source);
+    }
+    island.reduced();
+    island.toggle_pin();
+    let press = |target| unsafe {
+        UpdateWindow(w);
+        let p = d.test_point(target);
+        SendMessageW(w, 0x201, 1, p);
+        SendMessageW(w, 0x202, 0, p);
+    };
+    press(Target::Tab(Page::Tools));
+    assert_eq!(d.page.get(), Page::Tools);
+    press(Target::Tab(Page::Clipboard));
+    assert_eq!(d.page.get(), Page::Clipboard);
+    let pump = || {
+        let mut msg: Msg = unsafe { zeroed() };
         // Both exact synthetic source and Island are owned by this thread;
         // a normal copy must service the source's WM_DESTROYCLIPBOARD.
-        while unsafe{PeekMessageW(&mut msg,null_mut(),0,0,1)}!=0{
-            if msg.msg==0x12 {continue}
-            unsafe{TranslateMessage(&msg);DispatchMessageW(&msg);}
+        while unsafe { PeekMessageW(&mut msg, null_mut(), 0, 0, 1) } != 0 {
+            if msg.msg == 0x12 {
+                continue;
+            }
+            unsafe {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
         d.clipboard_tick(w);
-        unsafe{UpdateWindow(w);}
+        unsafe {
+            UpdateWindow(w);
+        }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let until=|predicate:&dyn Fn()->bool,limit:Duration|{
-        let end=Instant::now()+limit;
-        while !predicate(){assert!(Instant::now()<end,"Clipboard UI fixture deadline");pump();}
+    let until = |predicate: &dyn Fn() -> bool, limit: Duration| {
+        let end = Instant::now() + limit;
+        while !predicate() {
+            assert!(Instant::now() < end, "Clipboard UI fixture deadline");
+            pump();
+        }
     };
-    assert_eq!(d.clipboard.borrow().state(),SessionState::Off);
-    assert!(publish(false));for _ in 0..10{pump();}
-    assert_eq!(d.clipboard.borrow().count(),0);assert!(!d.clipboard.borrow().needs_tick());
+    assert_eq!(d.clipboard.borrow().state(), SessionState::Off);
+    assert!(publish(false));
+    for _ in 0..10 {
+        pump();
+    }
+    assert_eq!(d.clipboard.borrow().count(), 0);
+    assert!(!d.clipboard.borrow().needs_tick());
     println!("CLIPBOARD_UI_PASS actual_page_default_off_no_backfill");
-    let images=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nexora-clipboard-ui-owned-bmp");
+    let images = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("nexora-clipboard-ui-owned-bmp");
     std::fs::create_dir(&images).expect("fresh owned synthetic image directory");
-    clipboard_ui::capture_owned(&island,&images,"clipboard-off.bmp");
-    let activate=|confirmed:bool|{
-        let Some(choice)=AppCandidate::observe(source)else{return false;};
-        let mut view=d.clipboard.borrow_mut();
-        assert!(view.register_consent(w),"hosted Windows session notifications unavailable");
-        view.activate(w,choice,confirmed,ToastMode::Generic)
+    clipboard_ui::capture_owned(&island, &images, "clipboard-off.bmp");
+    let activate = |confirmed: bool| {
+        let Some(choice) = AppCandidate::observe(source) else {
+            return false;
+        };
+        let mut view = d.clipboard.borrow_mut();
+        assert!(
+            view.register_consent(w),
+            "hosted Windows session notifications unavailable"
+        );
+        view.activate(w, choice, confirmed, ToastMode::Generic)
     };
     // Exercise actual default-negative / affirmative native modal through
     // the own visible Island control. No external HWND is touched.
-    unsafe{SetForegroundWindow(source);}
-    let no=clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера",7,None);
-    press(Target::Clipboard(Action::Enable));assert!(no.join().unwrap());
-    assert_eq!(d.clipboard.borrow().state(),SessionState::Off);
-    unsafe{SetForegroundWindow(source);}
-    let yes=clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера",6,None);
-    press(Target::Clipboard(Action::Enable));assert!(yes.join().unwrap());
-    until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
-    unsafe{SetForegroundWindow(source);}
+    unsafe {
+        SetForegroundWindow(source);
+    }
+    let no = clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера", 7, None);
+    press(Target::Clipboard(Action::Enable));
+    assert!(no.join().unwrap());
+    assert_eq!(d.clipboard.borrow().state(), SessionState::Off);
+    unsafe {
+        SetForegroundWindow(source);
+    }
+    let yes = clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера", 6, None);
+    press(Target::Clipboard(Action::Enable));
+    assert!(yes.join().unwrap());
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Active,
+        Duration::from_secs(8),
+    );
+    unsafe {
+        SetForegroundWindow(source);
+    }
     println!("CLIPBOARD_UI_PASS actual_owned_native_consent_no_yes");
     assert!(publish(false));
-    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
-    assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
+    until(
+        &|| d.clipboard.borrow().rows().next().is_some(),
+        Duration::from_secs(5),
+    );
+    assert!(d.clipboard.borrow().rows().all(|r| r.preview.is_none()));
     assert!(!d.clipboard.borrow().has_toast_payload());
-    let first=d.clipboard.borrow().rows().next().unwrap().id;
-    until(&||d.clipboard_feedback().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
-    assert_eq!(d.curve.get().to,1.);assert_eq!(d.page.get(),Page::Clipboard);
-    assert!(!d.border_cache_safe_scene());assert!(d.border_cache.borrow().is_none());
+    let first = d.clipboard.borrow().rows().next().unwrap().id;
+    until(
+        &|| {
+            d.clipboard_feedback()
+                .is_some_and(|s| s.kind == crate::island_model::clipboard::ToastKind::Text)
+        },
+        Duration::from_secs(5),
+    );
+    assert_eq!(d.curve.get().to, 1.);
+    assert_eq!(d.page.get(), Page::Clipboard);
+    assert!(!d.border_cache_safe_scene());
+    assert!(d.border_cache.borrow().is_none());
     println!("CLIPBOARD_UI_PASS explicit_scope_real_wm_clipboardupdate_generic_rows");
-    assert_eq!(d.clipboard.borrow().rows().count(),1);
-    clipboard_ui::capture_owned(&island,&images,"clipboard-generic.bmp");
-    for width in [340,420,620,850]{
-        let buttons=scene::buttons(d,width);
-        assert!(buttons.iter().all(|b|b.fits(width,Page::Clipboard.size().1)));
-        let controls:Vec<_>=buttons.iter().filter(|b|matches!(b.target,Target::Clipboard(_))).collect();
-        for (i,a) in controls.iter().enumerate(){for b in controls.iter().skip(i+1){
-            assert!(a.area.r<=b.area.l||b.area.r<=a.area.l||a.area.b<=b.area.t||b.area.b<=a.area.t,"overlapping Clipboard actions");
-        }}
+    assert_eq!(d.clipboard.borrow().rows().count(), 1);
+    clipboard_ui::capture_owned(&island, &images, "clipboard-generic.bmp");
+    for width in [340, 420, 620, 850] {
+        let buttons = scene::buttons(d, width);
+        assert!(
+            buttons
+                .iter()
+                .all(|b| b.fits(width, Page::Clipboard.size().1))
+        );
+        let controls: Vec<_> = buttons
+            .iter()
+            .filter(|b| matches!(b.target, Target::Clipboard(_)))
+            .collect();
+        for (i, a) in controls.iter().enumerate() {
+            for b in controls.iter().skip(i + 1) {
+                assert!(
+                    a.area.r <= b.area.l
+                        || b.area.r <= a.area.l
+                        || a.area.b <= b.area.t
+                        || b.area.b <= a.area.t,
+                    "overlapping Clipboard actions"
+                );
+            }
+        }
     }
-    d.qa_width.set(Some(420));d.paint_layout(true);unsafe{UpdateWindow(w);}
-    clipboard_ui::capture_owned(&island,&images,"clipboard-generic-narrow.bmp");
-    d.qa_width.set(None);d.paint_layout(true);unsafe{UpdateWindow(w);}
+    d.qa_width.set(Some(420));
+    d.paint_layout(true);
+    unsafe {
+        UpdateWindow(w);
+    }
+    clipboard_ui::capture_owned(&island, &images, "clipboard-generic-narrow.bmp");
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    unsafe {
+        UpdateWindow(w);
+    }
     println!("CLIPBOARD_UI_PASS four_control_widths_and_owned_narrow_render");
     // Feedback is based on a real additional accepted copy, not search/pin,
     // and never activates the Island or replaces a timer.
-    d.dismiss_expansion();assert_eq!(d.curve.get().to,0.);assert!(!d.border_cache_safe_scene());
-    unsafe{SetForegroundWindow(source);}assert!(publish(false));
-    until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
-    assert_eq!(d.curve.get().to,0.);assert_eq!(unsafe{GetForegroundWindow()},source);
-    clipboard_ui::capture_owned(&island,&images,"clipboard-toast-compact.bmp");
-    until(&||d.clipboard_feedback().is_none()&&d.clipboard_toast_painted.get().is_none(),Duration::from_secs(5));
-    assert_eq!(d.curve.get().to,0.);
-    assert!(publish_toast(3));for _ in 0..170{pump();}
-    assert!(d.clipboard_feedback().is_none());assert_eq!(d.clipboard.borrow().count(),1);
+    d.dismiss_expansion();
+    assert_eq!(d.curve.get().to, 0.);
+    assert!(!d.border_cache_safe_scene());
+    unsafe {
+        SetForegroundWindow(source);
+    }
+    assert!(publish(false));
+    until(
+        &|| {
+            d.clipboard_toast_painted
+                .get()
+                .is_some_and(|s| s.kind == crate::island_model::clipboard::ToastKind::Text)
+        },
+        Duration::from_secs(5),
+    );
+    assert_eq!(d.curve.get().to, 0.);
+    assert_eq!(unsafe { GetForegroundWindow() }, source);
+    clipboard_ui::capture_owned(&island, &images, "clipboard-toast-compact.bmp");
+    until(
+        &|| d.clipboard_feedback().is_none() && d.clipboard_toast_painted.get().is_none(),
+        Duration::from_secs(5),
+    );
+    assert_eq!(d.curve.get().to, 0.);
+    assert!(publish_toast(3));
+    for _ in 0..170 {
+        pump();
+    }
+    assert!(d.clipboard_feedback().is_none());
+    assert_eq!(d.clipboard.borrow().count(), 1);
     println!("CLIPBOARD_TOAST_PASS generic_scope_does_not_acquire_images");
-    d.set_focus(FocusCommand::Five);assert!(matches!(d.focus.get(),Focus::Running(_)));
-    assert!(publish(false));until(&||d.clipboard.borrow().feedback().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
-    assert!(d.clipboard_feedback().is_none());assert!(d.clipboard_toast_painted.get().is_none());
-    d.clipboard.borrow_mut().discard_feedback();d.set_focus(FocusCommand::Cancel);
-    assert!(publish(false));until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
-    let right=d.compact_layout(d.logical(d.size.get().0)).activity.expect("painted clipboard activity");
-    let point=((d.dip(18) as isize)<<16)|(d.dip((right.l+right.r)/2) as isize);
-    unsafe{SendMessageW(w,0x201,1,point);SendMessageW(w,0x202,0,point);}
-    assert_eq!(d.page.get(),Page::Clipboard);assert_eq!(d.curve.get().to,1.);
-    assert_eq!(unsafe{GetForegroundWindow()},source);
-    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
+    d.set_focus(FocusCommand::Five);
+    assert!(matches!(d.focus.get(), Focus::Running(_)));
+    assert!(publish(false));
+    until(
+        &|| {
+            d.clipboard
+                .borrow()
+                .feedback()
+                .is_some_and(|s| s.kind == crate::island_model::clipboard::ToastKind::Text)
+        },
+        Duration::from_secs(5),
+    );
+    assert!(d.clipboard_feedback().is_none());
+    assert!(d.clipboard_toast_painted.get().is_none());
+    d.clipboard.borrow_mut().discard_feedback();
+    d.set_focus(FocusCommand::Cancel);
+    assert!(publish(false));
+    until(
+        &|| {
+            d.clipboard_toast_painted
+                .get()
+                .is_some_and(|s| s.kind == crate::island_model::clipboard::ToastKind::Text)
+        },
+        Duration::from_secs(5),
+    );
+    let right = d
+        .compact_layout(d.logical(d.size.get().0))
+        .activity
+        .expect("painted clipboard activity");
+    let point = ((d.dip(18) as isize) << 16) | (d.dip((right.l + right.r) / 2) as isize);
+    unsafe {
+        SendMessageW(w, 0x201, 1, point);
+        SendMessageW(w, 0x202, 0, point);
+    }
+    assert_eq!(d.page.get(), Page::Clipboard);
+    assert_eq!(d.curve.get().to, 1.);
+    assert_eq!(unsafe { GetForegroundWindow() }, source);
+    until(
+        &|| d.clipboard.borrow().rows().next().is_some(),
+        Duration::from_secs(5),
+    );
     println!("CLIPBOARD_UI_PASS actual_generic_toast_expiry_timer_priority_open_history_no_focus");
 
     press(Target::Clipboard(Action::Reveal));
-    until(&||{let v=d.clipboard.borrow();v.rows().any(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words"))},Duration::from_secs(5));
+    until(
+        &|| {
+            let v = d.clipboard.borrow();
+            v.rows()
+                .any(|r| v.preview(r) == Some("NEXORA synthetic clipboard fixture words"))
+        },
+        Duration::from_secs(5),
+    );
     println!("CLIPBOARD_UI_PASS actual_owned_wm_lbuttonup_explicit_reveal");
-    {let v=d.clipboard.borrow();assert_eq!(v.rows().count(),1);assert!(v.rows().all(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words")));}
-    clipboard_ui::capture_owned(&island,&images,"clipboard-revealed-synthetic.bmp");
-    d.qa_width.set(Some(420));d.paint_layout(true);unsafe{UpdateWindow(w);}
-    assert!(scene::buttons(d,420).iter().all(|b|b.fits(420,Page::Clipboard.size().1)));
-    clipboard_ui::capture_owned(&island,&images,"clipboard-revealed-narrow-synthetic.bmp");
-    d.qa_width.set(None);d.paint_layout(true);unsafe{UpdateWindow(w);}
+    {
+        let v = d.clipboard.borrow();
+        assert_eq!(v.rows().count(), 1);
+        assert!(
+            v.rows()
+                .all(|r| v.preview(r) == Some("NEXORA synthetic clipboard fixture words"))
+        );
+    }
+    clipboard_ui::capture_owned(&island, &images, "clipboard-revealed-synthetic.bmp");
+    d.qa_width.set(Some(420));
+    d.paint_layout(true);
+    unsafe {
+        UpdateWindow(w);
+    }
+    assert!(
+        scene::buttons(d, 420)
+            .iter()
+            .all(|b| b.fits(420, Page::Clipboard.size().1))
+    );
+    clipboard_ui::capture_owned(&island, &images, "clipboard-revealed-narrow-synthetic.bmp");
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    unsafe {
+        UpdateWindow(w);
+    }
     press(Target::Clipboard(Action::Copy(first)));
-    until(&||d.clipboard.borrow().notice().starts_with("Скопировано"),Duration::from_secs(5));
-    assert_eq!(d.clipboard.borrow().count(),1);
+    until(
+        &|| d.clipboard.borrow().notice().starts_with("Скопировано"),
+        Duration::from_secs(5),
+    );
+    assert_eq!(d.clipboard.borrow().count(), 1);
     println!("CLIPBOARD_UI_PASS actual_owned_copy_button_and_confirmed_outcome");
-    until(&||{let v=d.clipboard.borrow();v.rows().next().is_some()&&v.rows().all(|r|v.preview(r).is_none()&&r.preview.is_none())},Duration::from_secs(14));
-    assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
+    until(
+        &|| {
+            let v = d.clipboard.borrow();
+            v.rows().next().is_some()
+                && v.rows()
+                    .all(|r| v.preview(r).is_none() && r.preview.is_none())
+        },
+        Duration::from_secs(14),
+    );
+    assert!(d.clipboard.borrow().rows().all(|r| r.preview.is_none()));
     println!("CLIPBOARD_UI_PASS real_twelve_second_reveal_expiry");
-    clipboard_ui::capture_owned(&island,&images,"clipboard-after-expiry.bmp");
+    clipboard_ui::capture_owned(&island, &images, "clipboard-after-expiry.bmp");
     assert!(publish(true));
-    until(&||d.clipboard.borrow().rows().count()==2,Duration::from_secs(5));
+    until(
+        &|| d.clipboard.borrow().rows().count() == 2,
+        Duration::from_secs(5),
+    );
     // Actual WM_PAINT then actual click with a row expired before the timer:
     // a different row shifts into the same action coordinate. Never remap.
-    for op in 0..3{
-        if scene::buttons(d,d.logical(d.size.get().0)).iter().any(|b|b.target==Target::Clipboard(Action::Reveal)){press(Target::Clipboard(Action::Reveal));}
-        until(&||d.clipboard.borrow().rows().all(|r|r.preview.is_some())&&d.clipboard.borrow().rows().count()==2,Duration::from_secs(5));
-        let id=d.clipboard.borrow().rows().next().unwrap().id;
-        let action=match op{0=>Action::Copy(id),1=>Action::Pin(id,true),_=>Action::Delete(id)};
-        unsafe{UpdateWindow(w);}
-        assert!(d.clipboard_painted.borrow().as_ref().unwrap().stamp.actions.iter().any(|a|a.action==action));
-        let point=d.test_point(Target::Clipboard(action));
-        let before=d.clipboard.borrow().notice();
-        let sequence=unsafe{GetClipboardSequenceNumber()};
-        assert_eq!(d.clipboard.borrow_mut().qa_expire_top(),id);
-        unsafe{SendMessageW(w,0x202,0,point);}
-        assert!(d.clipboard_painted.borrow().is_none(),"stale click must invalidate proof");
-        assert_eq!(d.clipboard.borrow().notice(),before);
+    for op in 0..3 {
+        if scene::buttons(d, d.logical(d.size.get().0))
+            .iter()
+            .any(|b| b.target == Target::Clipboard(Action::Reveal))
+        {
+            press(Target::Clipboard(Action::Reveal));
+        }
+        until(
+            &|| {
+                d.clipboard.borrow().rows().all(|r| r.preview.is_some())
+                    && d.clipboard.borrow().rows().count() == 2
+            },
+            Duration::from_secs(5),
+        );
+        let id = d.clipboard.borrow().rows().next().unwrap().id;
+        let action = match op {
+            0 => Action::Copy(id),
+            1 => Action::Pin(id, true),
+            _ => Action::Delete(id),
+        };
+        unsafe {
+            UpdateWindow(w);
+        }
+        assert!(
+            d.clipboard_painted
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .stamp
+                .actions
+                .iter()
+                .any(|a| a.action == action)
+        );
+        let point = d.test_point(Target::Clipboard(action));
+        let before = d.clipboard.borrow().notice();
+        let sequence = unsafe { GetClipboardSequenceNumber() };
+        assert_eq!(d.clipboard.borrow_mut().qa_expire_top(), id);
+        unsafe {
+            SendMessageW(w, 0x202, 0, point);
+        }
+        assert!(
+            d.clipboard_painted.borrow().is_none(),
+            "stale click must invalidate proof"
+        );
+        assert_eq!(d.clipboard.borrow().notice(), before);
         d.clipboard.borrow_mut().qa_refresh();
-        until(&||d.clipboard.borrow().rows().count()==2,Duration::from_secs(5));
-        for _ in 0..10{pump();}
-        assert_eq!(d.clipboard.borrow().count(),2);
-        assert_eq!(unsafe{GetClipboardSequenceNumber()},sequence);
-        assert!(d.clipboard.borrow().rows().all(|r|!r.pinned));
+        until(
+            &|| d.clipboard.borrow().rows().count() == 2,
+            Duration::from_secs(5),
+        );
+        for _ in 0..10 {
+            pump();
+        }
+        assert_eq!(d.clipboard.borrow().count(), 2);
+        assert_eq!(unsafe { GetClipboardSequenceNumber() }, sequence);
+        assert!(d.clipboard.borrow().rows().all(|r| !r.pinned));
     }
     // Actual stale reveal/search/filter transitions without presenting another frame.
-    for op in 0..3{
-        if scene::buttons(d,d.logical(d.size.get().0)).iter().any(|b|b.target==Target::Clipboard(Action::Reveal)){press(Target::Clipboard(Action::Reveal));}
-        until(&||d.clipboard.borrow().rows().count()==2&&d.clipboard.borrow().rows().all(|r|r.preview.is_some()),Duration::from_secs(5));
-        unsafe{UpdateWindow(w);}
-        let id=d.clipboard.borrow().rows().next().unwrap().id;
-        let point=d.test_point(Target::Clipboard(Action::Copy(id)));
-        match op{0=>d.clipboard.borrow_mut().action(w,Action::Hide),1=>d.clipboard.borrow_mut().apply_search("second".into()),_=>d.clipboard.borrow_mut().action(w,Action::ToggleFilter)}
-        unsafe{SendMessageW(w,0x202,0,point);}
+    for op in 0..3 {
+        if scene::buttons(d, d.logical(d.size.get().0))
+            .iter()
+            .any(|b| b.target == Target::Clipboard(Action::Reveal))
+        {
+            press(Target::Clipboard(Action::Reveal));
+        }
+        until(
+            &|| {
+                d.clipboard.borrow().rows().count() == 2
+                    && d.clipboard.borrow().rows().all(|r| r.preview.is_some())
+            },
+            Duration::from_secs(5),
+        );
+        unsafe {
+            UpdateWindow(w);
+        }
+        let id = d.clipboard.borrow().rows().next().unwrap().id;
+        let point = d.test_point(Target::Clipboard(Action::Copy(id)));
+        match op {
+            0 => d.clipboard.borrow_mut().action(w, Action::Hide),
+            1 => d.clipboard.borrow_mut().apply_search("second".into()),
+            _ => d.clipboard.borrow_mut().action(w, Action::ToggleFilter),
+        }
+        unsafe {
+            SendMessageW(w, 0x202, 0, point);
+        }
         assert!(d.clipboard_painted.borrow().is_none());
         d.clipboard.borrow_mut().apply_search(String::new());
-        if op==2{d.clipboard.borrow_mut().action(w,Action::ToggleFilter);d.clipboard.borrow_mut().action(w,Action::ToggleFilter);}
-        until(&||d.clipboard.borrow().rows().count()==2,Duration::from_secs(5));
+        if op == 2 {
+            d.clipboard.borrow_mut().action(w, Action::ToggleFilter);
+            d.clipboard.borrow_mut().action(w, Action::ToggleFilter);
+        }
+        until(
+            &|| d.clipboard.borrow().rows().count() == 2,
+            Duration::from_secs(5),
+        );
     }
-    println!("CLIPBOARD_UI_PASS actual_painted_copy_pin_delete_expiry_and_stale_reveal_search_filter_no_remap");
+    println!(
+        "CLIPBOARD_UI_PASS actual_painted_copy_pin_delete_expiry_and_stale_reveal_search_filter_no_remap"
+    );
     // Explicit reveal, then leave the page through its actual navigation.
     press(Target::Clipboard(Action::Reveal));
-    until(&||d.clipboard.borrow().has_raw_preview(),Duration::from_secs(5));
-    press(Target::Tab(Page::Tools));assert_eq!(d.page.get(),Page::Tools);
-    assert!(!d.clipboard.borrow().has_raw_preview());assert!(d.clipboard_painted.borrow().is_none());
-    clipboard_ui::capture_owned(&island,&images,"clipboard-after-leave.bmp");
+    until(
+        &|| d.clipboard.borrow().has_raw_preview(),
+        Duration::from_secs(5),
+    );
+    press(Target::Tab(Page::Tools));
+    assert_eq!(d.page.get(), Page::Tools);
+    assert!(!d.clipboard.borrow().has_raw_preview());
+    assert!(d.clipboard_painted.borrow().is_none());
+    clipboard_ui::capture_owned(&island, &images, "clipboard-after-leave.bmp");
     press(Target::Tab(Page::Clipboard));
-    until(&||d.clipboard.borrow().rows().count()==2,Duration::from_secs(5));
+    until(
+        &|| d.clipboard.borrow().rows().count() == 2,
+        Duration::from_secs(5),
+    );
     assert!(!d.clipboard.borrow().has_raw_preview());
     println!("CLIPBOARD_UI_PASS actual_leave_clears_reveal_and_painted_metadata");
-    let second=d.clipboard.borrow().rows().find(|r|r.id!=first).unwrap().id;
+    let second = d
+        .clipboard
+        .borrow()
+        .rows()
+        .find(|r| r.id != first)
+        .unwrap()
+        .id;
     press(Target::Clipboard(Action::Delete(second)));
-    until(&||d.clipboard.borrow().count()==1&&d.clipboard.borrow().rows().count()==1,Duration::from_secs(5));
-    let find=clipboard_ui::modal_fixture("NEXORA · Поиск",1,Some("synthetic"));
-    press(Target::Clipboard(Action::Search));assert!(find.join().unwrap());
+    until(
+        &|| d.clipboard.borrow().count() == 1 && d.clipboard.borrow().rows().count() == 1,
+        Duration::from_secs(5),
+    );
+    let find = clipboard_ui::modal_fixture("NEXORA · Поиск", 1, Some("synthetic"));
+    press(Target::Clipboard(Action::Search));
+    assert!(find.join().unwrap());
     assert!(d.clipboard.borrow().has_query());
     println!("CLIPBOARD_UI_PASS actual_owned_native_search_modal_edit_ok");
-    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
-    press(Target::Clipboard(Action::Pin(first,true)));
-    until(&||d.clipboard.borrow().rows().any(|r|r.id==first&&r.pinned),Duration::from_secs(5));
+    until(
+        &|| d.clipboard.borrow().rows().next().is_some(),
+        Duration::from_secs(5),
+    );
+    press(Target::Clipboard(Action::Pin(first, true)));
+    until(
+        &|| {
+            d.clipboard
+                .borrow()
+                .rows()
+                .any(|r| r.id == first && r.pinned)
+        },
+        Duration::from_secs(5),
+    );
     println!("CLIPBOARD_UI_PASS real_search_and_owned_pin");
     press(Target::Clipboard(Action::Delete(first)));
-    until(&||{let v=d.clipboard.borrow();v.rows().next().is_none()&&v.count()==0},Duration::from_secs(5));
+    until(
+        &|| {
+            let v = d.clipboard.borrow();
+            v.rows().next().is_none() && v.count() == 0
+        },
+        Duration::from_secs(5),
+    );
     press(Target::Clipboard(Action::Stop));
-    assert_eq!(d.clipboard.borrow().count(),0);
-    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
-    clipboard_ui::capture_owned(&island,&images,"clipboard-after-stop.bmp");
+    assert_eq!(d.clipboard.borrow().count(), 0);
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Off,
+        Duration::from_secs(8),
+    );
+    clipboard_ui::capture_owned(&island, &images, "clipboard-after-stop.bmp");
     println!("CLIPBOARD_UI_PASS actual_pause_clear_and_retire");
     assert!(activate(true));
-    until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
-    unsafe{SetForegroundWindow(source);}assert!(publish(false));
-    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Active,
+        Duration::from_secs(8),
+    );
+    unsafe {
+        SetForegroundWindow(source);
+    }
+    assert!(publish(false));
+    until(
+        &|| d.clipboard.borrow().rows().next().is_some(),
+        Duration::from_secs(5),
+    );
     press(Target::Clipboard(Action::Reveal));
-    until(&||d.clipboard.borrow().has_raw_preview(),Duration::from_secs(5));
+    until(
+        &|| d.clipboard.borrow().has_raw_preview(),
+        Duration::from_secs(5),
+    );
     // Inject only the lock *notification* to owned HWND; never lock Windows.
-    unsafe{SendMessageW(w,0x02b1,7,0);}
-    assert_eq!(d.clipboard.borrow().count(),0);
-    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
-    clipboard_ui::capture_owned(&island,&images,"clipboard-after-lock.bmp");
+    unsafe {
+        SendMessageW(w, 0x02b1, 7, 0);
+    }
+    assert_eq!(d.clipboard.borrow().count(), 0);
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Off,
+        Duration::from_secs(8),
+    );
+    clipboard_ui::capture_owned(&island, &images, "clipboard-after-lock.bmp");
     println!("CLIPBOARD_UI_PASS owned_lock_message_revokes_no_os_lock");
     // Fresh explicit session with detailed text only. Consent and exact source
     // are the ordinary product path, not a test-only authority bypass.
-    let enable=|action:Action|{
-        d.pinned.set(true);d.to_page(Page::Clipboard);d.target();unsafe{UpdateWindow(w);SetForegroundWindow(source);}
-        let yes=clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера",6,None);
-        press(Target::Clipboard(action));assert!(yes.join().unwrap());
-        until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
-        d.dismiss_expansion();d.to_page(Page::Home);d.paint_layout(true);unsafe{UpdateWindow(w);SetForegroundWindow(source);}
+    let enable = |action: Action| {
+        d.pinned.set(true);
+        d.to_page(Page::Clipboard);
+        d.target();
+        unsafe {
+            UpdateWindow(w);
+            SetForegroundWindow(source);
+        }
+        let yes = clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера", 6, None);
+        press(Target::Clipboard(action));
+        assert!(yes.join().unwrap());
+        until(
+            &|| d.clipboard.borrow().state() == SessionState::Active,
+            Duration::from_secs(8),
+        );
+        d.dismiss_expansion();
+        d.to_page(Page::Home);
+        d.paint_layout(true);
+        unsafe {
+            UpdateWindow(w);
+            SetForegroundWindow(source);
+        }
     };
     enable(Action::EnableText);
-    assert!(publish_toast(3));for _ in 0..170{pump();}
-    assert!(d.clipboard_feedback().is_none()&&d.clipboard.borrow().count()==0);
-    assert!([320,360,420,480,604].into_iter().all(|w|scene::compact_layout_sized(w,0,200).activity.is_none_or(|r|r.r-r.l<=200&&r.r<=w&&(w==604||r.r-r.l<paint::TOAST_DETAIL_LANE_MIN))));
-    let mut width=None;let mut previous_pixels=None;
-    for (variant,name)in [(0,"clipboard-toast-text.bmp"),(1,"clipboard-toast-long.bmp"),(2,"clipboard-toast-unicode.bmp")]{
+    assert!(publish_toast(3));
+    for _ in 0..170 {
+        pump();
+    }
+    assert!(d.clipboard_feedback().is_none() && d.clipboard.borrow().count() == 0);
+    assert!([320, 360, 420, 480, 604].into_iter().all(|w| {
+        scene::compact_layout_sized(w, 0, 200)
+            .activity
+            .is_none_or(|r| {
+                r.r - r.l <= 200
+                    && r.r <= w
+                    && (w == 604 || r.r - r.l < paint::TOAST_DETAIL_LANE_MIN)
+            })
+    }));
+    let mut width = None;
+    let mut previous_pixels = None;
+    for (variant, name) in [
+        (0, "clipboard-toast-text.bmp"),
+        (1, "clipboard-toast-long.bmp"),
+        (2, "clipboard-toast-unicode.bmp"),
+    ] {
         assert!(publish_toast(variant));
-        until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==ToastKind::Text&&Some(s)==d.clipboard_feedback()),Duration::from_secs(5));
-        {let v=d.clipboard.borrow();let t=v.toast().unwrap();let text=t.text.as_deref().unwrap();
-            assert!(t.detailed&&t.thumbnail.is_none()&&text.encode_utf16().count()<=64&&!text.contains(['\r','\n']));
-            if variant==0{assert_eq!(text,"Готово, NEXORA!");}if variant==1{assert!(text.ends_with('…'));}if variant==2{assert!(text.contains("Пример")&&text.contains("😀"));}}
-        assert!(d.private_pixel_surface()&&!d.border_cache_safe_scene()&&d.border_cache.borrow().is_none());
-        let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();let nw=r.r-r.l;
-        assert!((paint::TOAST_DETAIL_LANE_MIN..=200).contains(&nw)&&paint::clipboard_title_fits(d,r),"complete fixed toast title must fit selected native font");if let Some(old)=width{assert_eq!(old,nw);}width=Some(nw);
+        until(
+            &|| {
+                d.clipboard_toast_painted
+                    .get()
+                    .is_some_and(|s| s.kind == ToastKind::Text && Some(s) == d.clipboard_feedback())
+            },
+            Duration::from_secs(5),
+        );
+        {
+            let v = d.clipboard.borrow();
+            let t = v.toast().unwrap();
+            let text = t.text.as_deref().unwrap();
+            assert!(
+                t.detailed
+                    && t.thumbnail.is_none()
+                    && text.encode_utf16().count() <= 64
+                    && !text.contains(['\r', '\n'])
+            );
+            if variant == 0 {
+                assert_eq!(text, "Готово, NEXORA!");
+            }
+            if variant == 1 {
+                assert!(text.ends_with('…'));
+            }
+            if variant == 2 {
+                assert!(text.contains("Пример") && text.contains("😀"));
+            }
+        }
+        assert!(
+            d.private_pixel_surface()
+                && !d.border_cache_safe_scene()
+                && d.border_cache.borrow().is_none()
+        );
+        let r = d
+            .compact_layout(d.logical(d.size.get().0))
+            .activity
+            .unwrap();
+        let nw = r.r - r.l;
+        assert!(
+            (paint::TOAST_DETAIL_LANE_MIN..=200).contains(&nw) && paint::clipboard_title_fits(d, r),
+            "complete fixed toast title must fit selected native font"
+        );
+        if let Some(old) = width {
+            assert_eq!(old, nw);
+        }
+        width = Some(nw);
         // Page::Home + compact raw toast: all external print DCs are denied;
         // capture only the private test harness' known own synthetic surface.
-        clipboard_ui::capture_owned(&island,&images,name);
-        let pixels=clipboard_ui::verify_toast_pixels(d,&images.join(name),false);
-        if let Some(previous)=previous_pixels.replace(pixels.clone()){assert_ne!(previous,pixels,"detail text pixels must actually change");}
-        if variant==0{
+        clipboard_ui::capture_owned(&island, &images, name);
+        let pixels = clipboard_ui::verify_toast_pixels(d, &images.join(name), false);
+        if let Some(previous) = previous_pixels.replace(pixels.clone()) {
+            assert_ne!(previous, pixels, "detail text pixels must actually change");
+        }
+        if variant == 0 {
             // The competing timer wins visually, but does not grant export or
             // cache authority over the still-retained explicit text payload.
-            d.set_focus(FocusCommand::Five);unsafe{UpdateWindow(w);}
-            assert!(d.clipboard.borrow().has_toast_payload()&&d.clipboard_feedback().is_none());
-            assert!(d.clipboard_toast_painted.get().is_none()&&d.private_pixel_surface()&&!d.border_cache_safe_scene()&&d.border_cache.borrow().is_none());
+            d.set_focus(FocusCommand::Five);
+            unsafe {
+                UpdateWindow(w);
+            }
+            assert!(d.clipboard.borrow().has_toast_payload() && d.clipboard_feedback().is_none());
+            assert!(
+                d.clipboard_toast_painted.get().is_none()
+                    && d.private_pixel_surface()
+                    && !d.border_cache_safe_scene()
+                    && d.border_cache.borrow().is_none()
+            );
             clipboard_ui::assert_private_print_denied(&island);
-            d.set_focus(FocusCommand::Cancel);unsafe{UpdateWindow(w);}
-            println!("CLIPBOARD_TOAST_PASS retained_detail_timer_priority_print_denied_cache_closed");
+            d.set_focus(FocusCommand::Cancel);
+            unsafe {
+                UpdateWindow(w);
+            }
+            println!(
+                "CLIPBOARD_TOAST_PASS retained_detail_timer_priority_print_denied_cache_closed"
+            );
         }
     }
-    unsafe{SendMessageW(w,0x02b1,7,0);}
+    unsafe {
+        SendMessageW(w, 0x02b1, 7, 0);
+    }
     assert!(!d.clipboard.borrow().has_toast_payload());
-    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
-    println!("CLIPBOARD_TOAST_PASS text_explicit_unicode_bounded_constant_lane_print_denied_lock_clear");
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Off,
+        Duration::from_secs(8),
+    );
+    println!(
+        "CLIPBOARD_TOAST_PASS text_explicit_unicode_bounded_constant_lane_print_denied_lock_clear"
+    );
     enable(Action::EnableImages);
     assert!(publish_toast(3));
-    until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==ToastKind::Image&&Some(s)==d.clipboard_feedback()),Duration::from_secs(5));
-    {let v=d.clipboard.borrow();let t=v.toast().unwrap();assert!(t.thumbnail.is_some()&&t.text.is_none()&&v.count()==0);}
-    clipboard_ui::capture_owned(&island,&images,"clipboard-toast-image.bmp");
-    let _=clipboard_ui::verify_toast_pixels(d,&images.join("clipboard-toast-image.bmp"),true);
+    until(
+        &|| {
+            d.clipboard_toast_painted
+                .get()
+                .is_some_and(|s| s.kind == ToastKind::Image && Some(s) == d.clipboard_feedback())
+        },
+        Duration::from_secs(5),
+    );
+    {
+        let v = d.clipboard.borrow();
+        let t = v.toast().unwrap();
+        assert!(t.thumbnail.is_some() && t.text.is_none() && v.count() == 0);
+    }
+    clipboard_ui::capture_owned(&island, &images, "clipboard-toast-image.bmp");
+    let _ = clipboard_ui::verify_toast_pixels(d, &images.join("clipboard-toast-image.bmp"), true);
     assert!(publish_toast(4));
-    until(&||{let v=d.clipboard.borrow();v.toast().is_some_and(|t|t.stamp.kind==ToastKind::Image&&t.thumbnail.is_none())},Duration::from_secs(5));
-    assert_eq!(d.clipboard.borrow().count(),0);
-    clipboard_ui::capture_owned(&island,&images,"clipboard-toast-image-label.bmp");
-    let _=clipboard_ui::verify_toast_pixels(d,&images.join("clipboard-toast-image-label.bmp"),false);
-    for variant in [5,6]{assert!(publish_toast(variant));for _ in 0..170{pump();}
-        assert!(d.clipboard_feedback().is_none()&&!d.clipboard.borrow().has_toast_payload()&&d.clipboard.borrow().count()==0);}
-    assert!(publish_toast(3));until(&||d.clipboard.borrow().has_toast_payload(),Duration::from_secs(5));
-    unsafe{SendMessageW(w,0x02b1,7,0);}
+    until(
+        &|| {
+            let v = d.clipboard.borrow();
+            v.toast()
+                .is_some_and(|t| t.stamp.kind == ToastKind::Image && t.thumbnail.is_none())
+        },
+        Duration::from_secs(5),
+    );
+    assert_eq!(d.clipboard.borrow().count(), 0);
+    clipboard_ui::capture_owned(&island, &images, "clipboard-toast-image-label.bmp");
+    let _ = clipboard_ui::verify_toast_pixels(
+        d,
+        &images.join("clipboard-toast-image-label.bmp"),
+        false,
+    );
+    for variant in [5, 6] {
+        assert!(publish_toast(variant));
+        for _ in 0..170 {
+            pump();
+        }
+        assert!(
+            d.clipboard_feedback().is_none()
+                && !d.clipboard.borrow().has_toast_payload()
+                && d.clipboard.borrow().count() == 0
+        );
+    }
+    assert!(publish_toast(3));
+    until(
+        &|| d.clipboard.borrow().has_toast_payload(),
+        Duration::from_secs(5),
+    );
+    unsafe {
+        SendMessageW(w, 0x02b1, 7, 0);
+    }
     assert!(!d.clipboard.borrow().has_toast_payload());
-    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
-    println!("CLIPBOARD_TOAST_PASS image_explicit_bounded_thumbnail_label_fallback_no_history_private_unknown_rejected_lock_clear");
-    d.pinned.set(true);d.to_page(Page::Clipboard);d.target();unsafe{UpdateWindow(w);SetForegroundWindow(source);}
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Off,
+        Duration::from_secs(8),
+    );
+    println!(
+        "CLIPBOARD_TOAST_PASS image_explicit_bounded_thumbnail_label_fallback_no_history_private_unknown_rejected_lock_clear"
+    );
+    d.pinned.set(true);
+    d.to_page(Page::Clipboard);
+    d.target();
+    unsafe {
+        UpdateWindow(w);
+        SetForegroundWindow(source);
+    }
     assert!(activate(true));
-    until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
-    assert!(publish(false));until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
-    unsafe{DestroyWindow(w);}
-    assert!(d.window.get().is_null());assert_eq!(d.clipboard.borrow().count(),0);
-    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Active,
+        Duration::from_secs(8),
+    );
+    assert!(publish(false));
+    until(
+        &|| d.clipboard.borrow().rows().next().is_some(),
+        Duration::from_secs(5),
+    );
+    unsafe {
+        DestroyWindow(w);
+    }
+    assert!(d.window.get().is_null());
+    assert_eq!(d.clipboard.borrow().count(), 0);
+    until(
+        &|| d.clipboard.borrow().state() == SessionState::Off,
+        Duration::from_secs(8),
+    );
     println!("CLIPBOARD_UI_PASS actual_hwnd_close_revokes_and_retires");
-    println!("CLIPBOARD_UI_LIMITATION actual_os_lock_and_physical_PC_NOT_RUN;no_desktop_capture;copy_explicit_qualified_synthetic_only");
+    println!(
+        "CLIPBOARD_UI_LIMITATION actual_os_lock_and_physical_PC_NOT_RUN;no_desktop_capture;copy_explicit_qualified_synthetic_only"
+    );
     0
 }
 
@@ -4659,9 +6062,9 @@ mod hosted_qualification {
 }
 
 #[cfg(all(test, feature = "gsmtc-media"))]
-mod reference_qa;
-#[cfg(all(test,feature="gsmtc-media"))]
 mod liquid_qa;
+#[cfg(all(test, feature = "gsmtc-media"))]
+mod reference_qa;
 
 #[cfg(all(test, feature = "gsmtc-media"))]
 mod perf_qa;

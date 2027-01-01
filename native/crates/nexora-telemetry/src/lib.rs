@@ -9,8 +9,9 @@ mod gpu;
 pub use gpu::{hardware_gpu_snapshot, HardwareGpuSnapshot};
 mod network;
 pub use network::{
-    interface_network_rates, interface_network_sample, interface_network_status, local_link_status, LocalLinkState, LocalLinks,
-    InterfaceNetworkRates, InterfaceNetworkSample, InterfaceNetworkStatus,
+    interface_network_rates, interface_network_sample, interface_network_status, local_link_status,
+    InterfaceNetworkRates, InterfaceNetworkSample, InterfaceNetworkStatus, LocalLinkState,
+    LocalLinks,
 };
 
 #[cfg(windows)]
