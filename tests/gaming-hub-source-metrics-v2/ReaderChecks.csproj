@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings><DefineConstants>$(DefineConstants);NEXORA_PM_V2_QA</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup><Compile Include="../../src/Nexora.App/PresentV2Fixture.Qa.cs" Link="PresentV2Fixture.Qa.cs"/></ItemGroup>
+</Project>

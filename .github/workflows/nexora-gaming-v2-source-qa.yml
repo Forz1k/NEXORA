@@ -1,0 +1,50 @@
+name: Gaming Hub independent PresentMon v2 semantics (QA only)
+on:
+  push:
+    branches: [feature/gaming-hub-v2-metrics-qa]
+permissions:
+  contents: read
+jobs:
+  v2-source:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      NexoraPresentMonV2Qa: 'true'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Pinned ordinary native guard and isolated investigative Studio only
+        run: |
+          if($env:NexoraPresentMonLongQa -or $env:RUSTFLAGS -or $env:CARGO_ENCODED_RUSTFLAGS){throw 'Another diagnostic is active'}
+          rustup toolchain install 1.100.1 --profile minimal
+          if($LASTEXITCODE){throw 'Pinned toolchain absent'}
+          foreach($arm in @('island','runtime')){
+            $m=if($arm -eq 'island'){'native/media-experiment/Cargo.toml'}else{'native/Cargo.toml'}
+            $pkg=if($arm -eq 'island'){'nexora-island-media-host'}else{'nexora-host'}
+            cargo +1.100.1 build --release --locked --target-dir "$env:RUNNER_TEMP/v2-$arm" --manifest-path $m -p $pkg --bin nexora-host
+            if($LASTEXITCODE){throw "Ordinary $arm failed to build"}
+          }
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island "$env:RUNNER_TEMP/v2-island/release/nexora-host.exe" -Runtime "$env:RUNNER_TEMP/v2-runtime/release/nexora-host.exe" -First "$env:RUNNER_TEMP/v2-first" -Final "$env:RUNNER_TEMP/v2-final" -Manifest "$env:RUNNER_TEMP/v2.sha256"
+          dotnet run --project tests/gaming-hub-source-metrics-v2/ReaderChecks.csproj -c Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Strict reader fixtures failed'}
+          python -B -m unittest discover -s tests/gaming-hub-source-metrics-v2 -p 'test_verify_v2.py' -v
+          if($LASTEXITCODE){throw 'Independent oracle fixtures failed'}
+      - name: Real targeted v2 CSV versus own WARP DXGI Present call observer
+        run: ./tests/gaming-hub-presentmon/Invoke-Hosted.ps1 -V2MetricsQualification
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: GamingHub-PresentMon-v2-Source-Only
+          path: |
+            ${{ runner.temp }}/GamingHub-v2-stages.json
+            ${{ runner.temp }}/GamingHub-v2-receipt.json
+            ${{ runner.temp }}/GamingHub-v2-measurements.json
+          retention-days: 1
+          if-no-files-found: warn

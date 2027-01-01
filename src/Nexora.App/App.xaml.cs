@@ -20,6 +20,9 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+#if NEXORA_PM_V2_QA
+        if(e.Args is ["--qa-pm-v2-source"]){_=RunPresentV2Hosted();return;}
+#endif
 #if NEXORA_PM_WATCH_QA
         if(e.Args is ["--qa-bounded-present-live-v1"]){_=RunBoundedPresentHosted();return;}
 #endif

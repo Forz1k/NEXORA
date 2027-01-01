@@ -84,7 +84,9 @@ internal static partial class PresentMonGameCapture
         try {return ControlTraceW(0,name,pin.AddrOfPinnedObject(),operation);}finally {pin.Free();}
     }
 
-    private static async Task ReadStdoutAsync(StreamReader reader,PresentMonFrames frames,CancellationToken cancel,int maxBytes=16*1024*1024)
+    private static Task ReadStdoutAsync(StreamReader reader,PresentMonFrames frames,CancellationToken cancel,int maxBytes=16*1024*1024)=>
+        ReadBoundedLinesAsync(reader,frames.ReadLine,cancel,maxBytes);
+    private static async Task ReadBoundedLinesAsync(StreamReader reader,Action<string> accept,CancellationToken cancel,int maxBytes)
     {
         char[] chars=new char[4096];var line=new StringBuilder();int size=0,count;
         while((count=await reader.ReadAsync(chars.AsMemory(),cancel).ConfigureAwait(false))!=0)
@@ -92,7 +94,7 @@ internal static partial class PresentMonGameCapture
             size+=count;if(size>maxBytes)throw new InvalidDataException("stream-size");
             for(int i=0;i<count;i++)
             {
-                if(chars[i]=='\n'){frames.ReadLine(line.ToString().TrimEnd('\r'));line.Clear();}
+                if(chars[i]=='\n'){accept(line.ToString().TrimEnd('\r'));line.Clear();}
                 else {if(line.Length>=4096)throw new InvalidDataException("line-size");line.Append(chars[i]);}
             }
         }
@@ -148,7 +150,11 @@ internal static partial class PresentMonGameCapture
     }
 
     private static async Task<PresentMonCaptureResult> CaptureAsync(string executable,GameProcessGeneration gen,
-        Action<StreamFrameView?>? publish,CancellationToken cancel,GamingEventScope? alertScope=null,CancellationToken alertPermission=default)
+        Action<StreamFrameView?>? publish,CancellationToken cancel,GamingEventScope? alertScope=null,CancellationToken alertPermission=default
+#if NEXORA_PM_V2_QA
+        , PresentV2Fixture? v2=null
+#endif
+        )
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(TimeSpan.FromSeconds(38));
         var ct=limit.Token;ct.ThrowIfCancellationRequested();
@@ -162,12 +168,20 @@ internal static partial class PresentMonGameCapture
         if(PrivateTrace(session,0)!=4201)throw new InvalidDataException("private-trace-preflight");
         bool Valid()=>!ct.IsCancellationRequested && WaitForSingleObject(target,0)==258 && watchdog.Alive &&
             GetProcessTimes(target,out long created,out _,out _,out _) && created==gen.CreationFileTime;
-        using var child=PresentMonAtomicChild.LaunchShort(exe,gen.Pid,session,Valid);
+        using var child=
+#if NEXORA_PM_V2_QA
+            v2!=null?PresentMonAtomicChild.LaunchV2SourceQa(exe,gen.Pid,session,Valid):
+#endif
+            PresentMonAtomicChild.LaunchShort(exe,gen.Pid,session,Valid);
         var online=publish==null?null:new PresentMonStreamWindow(Stopwatch.Frequency,alertScope?.Generation==gen?alertScope:null,alertPermission);
         var gate=new object();long lastReport=0;
         var focus=new List<PresentMonFocus>(360);var frames=new PresentMonFrames(Path.GetFileName(executable),gen.Pid,
             online==null?null:v=>{lock(gate)online.Frame(v);});
-        Task stdout=Task.Run(()=>ReadStdoutAsync(child.Output,frames,ct));
+        Task stdout=
+#if NEXORA_PM_V2_QA
+            v2!=null?Task.Run(()=>ReadBoundedLinesAsync(child.Output,v2.Add,ct,4*1024*1024)):
+#endif
+            Task.Run(()=>ReadStdoutAsync(child.Output,frames,ct));
         Task<bool> stderr=Task.Run(()=>ReadStderrAsync(child.Error,ct));
         try
         {
@@ -194,6 +208,9 @@ internal static partial class PresentMonGameCapture
             await Task.WhenAll(stdout,stderr).WaitAsync(ct).ConfigureAwait(false);
             if(child.Code!=0 || await stderr.ConfigureAwait(false))return new("etw-unavailable-or-warning",null);
             if(WaitForSingleObject(target,0)!=258)return new("target-changed",null);
+#if NEXORA_PM_V2_QA
+            if(v2!=null){v2.Complete(focus.Select(x=>(x.Tick,x.Window!=0)));return new("v2-source-only",null);}
+#endif
             return new("measured-window",frames.Finish(focus,Stopwatch.Frequency));
         }
         finally

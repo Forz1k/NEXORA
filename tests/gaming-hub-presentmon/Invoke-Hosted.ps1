@@ -1,5 +1,5 @@
 # Only disposable GitHub-hosted runner; never install/alter a dependency on someone's PC.
-[CmdletBinding()]param([switch]$LongQualification,[switch]$GuardedQualification)
+[CmdletBinding()]param([switch]$LongQualification,[switch]$GuardedQualification,[switch]$V2MetricsQualification)
 $ErrorActionPreference='Stop'
 if(!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)){throw 'Hosted Windows only'}
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
@@ -45,9 +45,15 @@ try {
   $vc=Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
   $cpp=Join-Path $PSScriptRoot 'renderer.cpp';$renderer=Join-Path $work 'NexoraSyntheticPresent.exe'
   $bat=Join-Path $work 'compile.cmd'
-  "@echo off`r`ncall `"$vc`" >nul || exit /b 1`r`ncl /nologo /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE `"$cpp`" /Fe:`"$renderer`" /link /SUBSYSTEM:WINDOWS d3d11.lib user32.lib dxgi.lib" | Set-Content -Encoding ascii -LiteralPath $bat
+  $extra=if($V2MetricsQualification){'/DNX_GH_V2_OWN_QA'}else{''}
+  "@echo off`r`ncall `"$vc`" >nul || exit /b 1`r`ncl /nologo /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE $extra `"$cpp`" /Fe:`"$renderer`" /link /SUBSYSTEM:WINDOWS d3d11.lib user32.lib dxgi.lib" | Set-Content -Encoding ascii -LiteralPath $bat
   Push-Location $work
   try {& $env:ComSpec /d /c $bat;if($LASTEXITCODE -ne 0){throw 'Synthetic D3D11 renderer compilation failed'}}finally{Pop-Location}
+  if($V2MetricsQualification){
+    if($LongQualification -or $GuardedQualification){throw 'Ambiguous fixture scope'}
+    & (Join-Path $PSScriptRoot '../gaming-hub-source-metrics-v2/Invoke-V2Metrics.ps1') -Renderer $renderer -Signature ($signature.Status.ToString())
+    return
+  }
   if($GuardedQualification){if($LongQualification){throw "Ambiguous scope"};& (Join-Path $PSScriptRoot 'Invoke-OrdinaryGuard.ps1') -Renderer $renderer;return}
   if($LongQualification){& (Join-Path $PSScriptRoot 'Invoke-LongScope.ps1') -Renderer $renderer;return}
   $project=Join-Path $PSScriptRoot 'HubFrameProbe.csproj'
