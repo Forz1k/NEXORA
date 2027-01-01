@@ -9,7 +9,7 @@ pub(super) fn write(island:&Island)->io::Result<()> {
         std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1") ||
         std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true") || std::env::var("RUNNER_ENVIRONMENT").as_deref()!=Ok("github-hosted") ||
         std::env::var("GITHUB_REPOSITORY").as_deref()!=Ok("Forz1k/NEXORA") ||
-        !matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"|"refs/heads/feature/gaming-hub-v3-measured-reports"|"refs/heads/feature/gaming-hub-v5-live-alerts")) {
+        !matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"|"refs/heads/feature/gaming-hub-v3-measured-reports"|"refs/heads/feature/gaming-hub-v5-live-alerts"|"refs/heads/feature/gaming-hub-v8-lifecycle")) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let w=island.data.window.get(); let mut r=Rect::default(); let mut pid=0;
@@ -32,6 +32,9 @@ pub(super) fn write(island:&Island)->io::Result<()> {
     // These letters are possible only when both actual external paint messages were first proven denied.
     if both==b'P' && let Some(view)=super::paint::visible_game(&island.data) && view.alert.is_some(){
         both=if view.mean100.is_some(){b'B'}else{b'A'};
+    }
+    if both==b'P' && let Some(n)=super::paint::visible_game(&island.data).and_then(|v|v.cue){
+        both=if n.phase==2{b'L'}else{b'E'};
     }
     io::stdout().write_all(&[both])?;io::stdout().flush()
 }

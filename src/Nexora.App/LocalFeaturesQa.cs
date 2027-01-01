@@ -41,7 +41,7 @@ public partial class App
         bool gamingPairFixture=Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LINK_QA")=="1" &&
             Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_AUTH")=="1" &&
             Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_REJECT")!= "1" &&
-            Environment.GetEnvironmentVariable("GITHUB_REF") is "refs/heads/feature/gaming-hub-v1-island-snapshot" or "refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts";
+            Environment.GetEnvironmentVariable("GITHUB_REF") is "refs/heads/feature/gaming-hub-v1-island-snapshot" or "refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts" or "refs/heads/feature/gaming-hub-v8-lifecycle";
         bool shortGuardFixture=clipboardIslandOnly && Environment.GetEnvironmentVariable("NEXORA_GAMING_30S_PROOF")=="1" &&
             Environment.GetEnvironmentVariable("GITHUB_REF") is "refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v7-frame-chart" &&
             Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LINK_QA")==null;

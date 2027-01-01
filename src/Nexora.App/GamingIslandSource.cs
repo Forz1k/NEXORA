@@ -17,22 +17,23 @@ public partial class MainWindow
     private void InstallGamingIslandSource(StackPanel panel)
     {
         shareHubIsland.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
-        panel.Children.Add(shareHubIsland);panel.Children.Add(shareHubState);
+        panel.Children.Add(shareHubIsland);panel.Children.Add(shareHubState);InstallLifecycleSettings(panel);
         shareHubIsland.IsEnabled=CanEditGames && NamedRuntimePilot.HasIslandPortableAnchor;
-        shareHubIsland.Click+=(_,_)=>PublishGamingIslandContext();
+        shareHubIsland.Click+=(_,_)=>{if(shareHubIsland.IsChecked!=true){shareLifecycle.IsChecked=false;shareCatalogue.IsChecked=false;RevokeIslandLifecycle();}RefreshLifecycleControls();PublishGamingIslandContext();};
+        RefreshLifecycleControls();
         Closed+=(_,_)=>{hubLink?.Dispose();hubLink=null;};
         PublishGamingIslandContext();
     }
     private void PublishGamingIslandContext()
     {
-        var link=hubLink;
+        var link=hubLink;FenceLifecycleOwner(link);
         // Live FPS uses only a separate opted-in callback, never a post-capture receipt, sensor, or estimated FPS.
         var active=activeHub.Where(s=>s.Focus==GameFocusState.Foreground && s.MatchedExecutable!=null).Take(2).ToArray();
         bool allow=CanEditGames && !gameWindowClosed && shareHubIsland.IsChecked==true && !hubHistoryDamaged;
         long age=active.Length==1 ? (long)Stopwatch.GetElapsedTime(active[0].LastConfirmedTick).TotalMilliseconds : long.MaxValue;
         bool fresh=active.Length==1 && age is >=0 and <GamingIslandWire.MaxAgeMs;
         int? sec=null;
-        if(allow && fresh && GameProcessProbe.Foreground().Pid==active[0].Generation.Pid)sec=active[0].ElapsedSeconds;
+        if(allow && fresh && GameProcessProbe.IsSameForegroundGeneration(active[0].Generation))sec=active[0].ElapsedSeconds;
         GamingWireMeter? meter=null;GamingWireAlert? alert=null;GamingWireChart? chart=null;
         if(sec!=null && liveFrameOpt.IsChecked==true && visibleFrames is {} v && v.Choice==measuring && v.Capture==frameEpoch && measureToken is {IsCancellationRequested:false} &&
             active[0].Id==v.Choice.Session && active[0].Generation==v.Choice.Generation &&
@@ -55,11 +56,15 @@ public partial class MainWindow
                 alert=new(et,n.Kind,(ushort)Math.Round(n.BaselineMs*10,MidpointRounding.AwayFromZero),
                     (ushort)Math.Round(n.ObservedMs*10,MidpointRounding.AwayFromZero));
         }
+        long now=Environment.TickCount64;
+        var cue=hubLifecycle.Project(now,allow&&LifecyclePermitted,shareCatalogue.IsChecked==true,sec!=null,IslandGamePaths());
+        if(cue?.Phase==GamingCuePhase.Finished&&activeHub.Length!=0)cue=null;
         string state=!shareHubIsland.IsEnabled?"Игровой канал недоступен в этой сборке." : !allow?"Передача выключена.":
             link==null || link.Closed ? "Канал не подключён. После включения открой свой остров в NEXORA." :
+            cue?.Phase==GamingCuePhase.Detected?"В острове: подтверждённое обнаружение игры.":cue?.Phase==GamingCuePhase.Finished?"Завершённая сессия доступна в острове.":
             sec==null?"Игровой контекст не подтверждён." : meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
         shareHubState.Text=state;
-        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart);
+        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
@@ -69,14 +74,14 @@ public partial class MainWindow
         private byte[]? pending;
         private ulong sequence;
         internal bool Closed { get{lock(gate)return closed;} }
-        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null)
+        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null)
         {
             lock(gate)
             {
-                if(closed || (elapsed==null && cleared))return;
-                var stamp=Math.Max(0,Environment.TickCount64-age);cleared=elapsed==null;
+                if(closed || (elapsed==null && cue==null && cleared))return;
+                var stamp=Math.Max(0,Environment.TickCount64-age);cleared=elapsed==null&&cue==null;
                 ulong next=++sequence;
-                try{pending=elapsed is {} e && detail is {} d ? chart is {} c ? GamingIslandWire.EncodeChart(next,(ulong)stamp,e,d,c):
+                try{pending=cue!=null&&heartbeat!=null?GamingIslandWire.EncodeCue(next,heartbeat.Value,cue):elapsed is {} e && detail is {} d ? chart is {} c ? GamingIslandWire.EncodeChart(next,(ulong)stamp,e,d,c):
                     GamingIslandWire.EncodeDetails(next,(ulong)stamp,e,d):GamingIslandWire.Encode(next,(ulong)stamp,elapsed,fps);}
                 catch(ArgumentOutOfRangeException){pending=GamingIslandWire.Encode(next,(ulong)stamp,null);} // one latest, no growing backlog
                 if(writing)return;writing=true;

@@ -468,6 +468,7 @@ var tests = new (string Name, Action<string> Run)[]
     }),
     ("Gaming Hub: native PresentMon raw intervals, scope and minimum coverage", PresentMonGamingChecks.Run),
     ("Gaming Hub hardware: opt-in boundaries, true sampled coverage and device-only retained summaries",MachineHistoryChecks.Run),
+    ("Gaming Island actual confirmed lifecycle, scoped mode receipts, measured-only tails and privacy bounds",GamingLifeChecks.Run),
     ("Gaming Hub worker: fenced ownership, checked receipt, Alt-Tab, durable acknowledgement and revoke",WorkerHubChecks.Run),
     ("Gaming Hub durable endpoint, real killed writer, revoked consent and no downtime/replay duplication",HubCheckpointChecks.Run),
     ("Gaming Hub local reports: measured coverage, lows, hysteresis, bounded persistence, delete and integrity", GamingReportChecks.Run),

@@ -138,6 +138,7 @@ pub(super) enum Target {
     WidgetEditor,
     NotesLanding,
     GameChart(Option<bool>),
+    ShowCue,DismissCue,
     Clipboard(super::clipboard_ui::Action),
     Refresh,
     #[cfg(feature = "gsmtc-media")]
@@ -797,6 +798,13 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             }
         }
         Page::Pc => {
+            if let Some(c)=super::paint::visible_game(d).and_then(|v|v.cue) {
+                if d.game_cue_open.get()==Some(c.event){
+                    add(rect(18,484,w-18,525),Target::DismissCue,"Закрыть уведомление",Some(Icon::Check),false);
+                    return v;
+                }
+                add(rect(18,497,150,532),Target::ShowCue,"О сессии",Some(Icon::Options),false);
+            }
             if super::paint::visible_game(d).is_some_and(|v|v.chart.is_some()) && w>=340{
                 if let Some(axis)=d.game_chart_axis.get(){
                     let bw=(w-56)/3;
