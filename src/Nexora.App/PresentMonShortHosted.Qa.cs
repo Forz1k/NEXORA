@@ -16,7 +16,8 @@ public partial class MainWindow
         if(IsHitTestVisible || ShowActivated || CanEditGames || Environment.GetEnvironmentVariable("NEXORA_GAMING_30S_PROOF")!="1" ||
            Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
-           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v7-frame-chart"))
+           Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
+           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v7-frame-chart" or "refs/heads/feature/gaming-hub-v9-profile-insights"))
             throw new InvalidDataException("ordinary-short-scope");
         string root=Environment.GetEnvironmentVariable("RUNNER_TEMP")??"";
         var dir=new DirectoryInfo(Path.Combine(root,"NX-Gaming-Short-QA"));

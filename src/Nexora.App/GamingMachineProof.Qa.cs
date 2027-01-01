@@ -21,6 +21,10 @@ public partial class MainWindow
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||
             Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v7-frame-chart" or "refs/heads/feature/gaming-hub-v9-profile-insights"))throw new InvalidDataException("MACHINE_QA_SCOPE");
+        var stages=new List<string>();var geometry=new List<object>();int countRead=0;string code="";
+        void Stage(string allowed){stages.Add(allowed);File.WriteAllText(Path.Combine(output,"gaming-machine-stages.json"),JsonSerializer.Serialize(new{stages,countRead,code,geometry,viewport=PageScroll.ActualHeight,columns=reportGrid.Columns,width=ActualWidth,height=ActualHeight}));}
+        try{
+        Stage("scope-qualified");
         using var own=Process.GetCurrentProcess();var g=new GameProcessGeneration(own.Id,own.StartTime.ToUniversalTime().ToFileTimeUtc());
         Activate();await Task.Delay(250);
         if(!GameProcessProbe.IsSameForegroundGeneration(g)||GameProcessProbe.IsSameForegroundGeneration(new(g.Pid,g.CreationFileTime-1)))throw new InvalidDataException("MACHINE_QA_FOREGROUND");
@@ -34,9 +38,9 @@ public partial class MainWindow
             AcceptMachineGpu(cap,gpu,now);
             readings.Add(new{cpu_tick=c.Tick-origin,cpu=c.Value,memory_tick=m.Tick-origin,used_mib=m.Value is {} mem?(double?)((mem.Total-mem.Available)/1048576d):null,gpu_tick=gpu.Tick-origin,
                 gpu_usage=gpu.Value.Usage,gpu_temperature=gpu.Value.TemperatureC,gpu_watts=gpu.Value.BoardWatts,gpu_mhz=gpu.Value.GraphicsMHz,gpu_used_bytes=gpu.Value.UsedBytes,gpu_total_bytes=gpu.Value.CapacityBytes});
-            if(i<4)await Task.Delay(3200);
+            countRead=readings.Count;Stage("read-counter-bracket");if(i<4)await Task.Delay(3200);
         }
-        var id=Guid.NewGuid();var summary=cap.ToSummary(id);
+        Stage("aggregate");var id=Guid.NewGuid();var summary=cap.ToSummary(id);
         if(!MachineCapture.Valid(summary)||!summary.Metrics.Any(v=>v.Sensor==HubSensor.CpuPercent&&v.Samples>=3)||
             !summary.Metrics.Any(v=>v.Sensor==HubSensor.RamUsedMiB&&v.Samples>=2&&v.Maximum>0))throw new InvalidDataException("MACHINE_QA_CPU_RAM_COVERAGE");
         var record=new HubRecord(id,"Собственное окно · стенд Windows",start,(int)((Environment.TickCount64-origin)/1000),0,HubEnd.ObservationStopped);
@@ -49,25 +53,35 @@ public partial class MainWindow
                 throw new InvalidDataException("MACHINE_QA_REPORT_COMPONENT");
             if(!FormatHubExport(true).Contains("nvml0_peak_board_watts")||!FormatHubExport(false).Contains("RamUsedMiB"))
                 throw new InvalidDataException("MACHINE_QA_EXPORT");
-            var geometry=new List<object>();
+            Stage("real-session-selected");
             void Shot(string file,bool dark){
                 if(dark)DarkTheme.IsChecked=true;else LightTheme.IsChecked=true;UpdateLayout();
                 PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+hardwareReceipt.TranslatePoint(new Point(),PageScroll).Y-84);UpdateLayout();
                 var top=hardwareReceipt.TranslatePoint(new Point(),PageScroll).Y;var bottom=top+hardwareReceipt.ActualHeight;
+                geometry.Add(new{file,top,bottom,viewport=PageScroll.ActualHeight,width=hardwareReceipt.ActualWidth,window_width=ActualWidth,window_height=ActualHeight});Stage("confirm-viewport");
                 if(top<0||bottom>PageScroll.ActualHeight-1||hardwareReceipt.ActualWidth<180)throw new InvalidDataException("MACHINE_QA_VIEWPORT_CLIP");
-                geometry.Add(new{file,top,bottom,viewport=PageScroll.ActualHeight,width=hardwareReceipt.ActualWidth,window_width=ActualWidth,window_height=ActualHeight});
+
                 CaptureWindow(Path.Combine(output,file));
             }
             bool darkWas=DarkTheme.IsChecked==true;double wasW=Width,wasH=Height;
             try{
-                DarkTheme.IsChecked=true;hubPast.ScrollIntoView(hubPast.Items[0]);UpdateLayout();
+                Stage("select-dark-row");DarkTheme.IsChecked=true;hubPast.ScrollIntoView(hubPast.Items[0]);UpdateLayout();
                 if(ReferenceEquals(hubPast.ItemContainerStyle,FindResource("ReferenceListRow"))==false || hubPast.ItemContainerGenerator.ContainerFromIndex(0) is not System.Windows.Controls.ListBoxItem item||
                    !item.IsSelected||hubPast.SelectedItem==null)throw new InvalidDataException("MACHINE_QA_SELECTION_THEME");
                 var current=item.Content?.ToString()??"";
                 if(!current.Contains("Собственное окно")||item.Foreground is not System.Windows.Media.SolidColorBrush fg||
-                    item.Background is not System.Windows.Media.SolidColorBrush bg)throw new InvalidDataException("MACHINE_QA_SELECTION_CONTENT");
-                static double Luma(System.Windows.Media.Color c){static double Linear(byte b){double s=b/255d;return s<=0.04045?s/12.92:Math.Pow((s+.055)/1.055,2.4);}return .2126*Linear(c.R)+.7152*Linear(c.G)+.0722*Linear(c.B);}
-                double hi=Luma(fg.Color),lo=Luma(bg.Color),contrast=(Math.Max(hi,lo)+.05)/(Math.Min(hi,lo)+.05);
+                    fg.Opacity!=1||fg.Color.A!=255||item.Background==null||item.Background.Opacity!=1)throw new InvalidDataException("MACHINE_QA_SELECTION_CONTENT");
+                // Liquid Aurora uses a real two-stop opaque gradient rather than a solid selected brush.
+                // Bound every interpolated colour component, not only the first stop. Unknown/transparent brushes fail.
+                System.Windows.Media.Color[] colors=item.Background switch{
+                    System.Windows.Media.SolidColorBrush bg=>[bg.Color],
+                    System.Windows.Media.LinearGradientBrush g0 when g0.GradientStops.Count is >=2 and <=16=>g0.GradientStops.Select(x=>x.Color).ToArray(),
+                    _=>[]};
+                if(colors.Length==0||colors.Any(x=>x.A!=255))throw new InvalidDataException("MACHINE_QA_SELECTION_BRUSH");
+                static double Luma(byte r,byte g,byte b){static double Linear(byte v){double s=v/255d;return s<=0.04045?s/12.92:Math.Pow((s+.055)/1.055,2.4);}return .2126*Linear(r)+.7152*Linear(g)+.0722*Linear(b);}
+                double ink=Luma(fg.Color.R,fg.Color.G,fg.Color.B),min=Luma(colors.Min(c=>c.R),colors.Min(c=>c.G),colors.Min(c=>c.B)),max=Luma(colors.Max(c=>c.R),colors.Max(c=>c.G),colors.Max(c=>c.B));
+                double contrast=ink>=max?(ink+.05)/(max+.05):ink<=min?(min+.05)/(ink+.05):1;
+                geometry.Add(new{kind="selection-brush",stops=colors.Length,ink,min,max,contrast});Stage("confirm-selection-contrast");
                 item.BringIntoView();UpdateLayout();double itemTop=item.TranslatePoint(new Point(),PageScroll).Y;
                 if(contrast<4.5||itemTop<0||itemTop+item.ActualHeight>PageScroll.ActualHeight)throw new InvalidDataException("MACHINE_QA_SELECTION_CONTRAST");
                 geometry.Add(new{file="gaming-machine-selected.png",contrast,itemTop,item.ActualHeight,viewport=PageScroll.ActualHeight});
@@ -79,6 +93,11 @@ public partial class MainWindow
                 metrics=summary.Metrics.Select(s=>new{metric=s.Sensor.ToString(),count=s.Samples,min=s.Minimum,max=s.Maximum,sampled_seconds=s.SampledSeconds})};
             File.WriteAllText(Path.Combine(output,"gaming-machine-receipt.json"),JsonSerializer.Serialize(data));
         }finally{savedHub=old;hardwareSaved=saved;reportDetails.IsExpanded=false;hubSection.IsExpanded=false;RenderHubHistory();RefreshSessionReport();}
+        Stage("complete");
+        }catch(Exception e){
+            code=e is InvalidDataException && e.Message.StartsWith("MACHINE_QA_",StringComparison.Ordinal) && e.Message.Length<=56 &&
+                e.Message.All(c=>c=='_'||c is >= 'A' and <= 'Z')?e.Message:e.GetType().Name;Stage("failed");throw;
+        }
     }
 }
 #endif
