@@ -1,0 +1,57 @@
+"""Recompute the bounded, own-WARP evidence without calling the C# collector or reading private fields."""
+import json
+import math
+import sys
+from pathlib import Path
+
+
+def close(got, expected):
+    if expected is None:
+        assert got is None, (got, expected)
+    else:
+        assert type(got) in (int, float) and math.isfinite(got) and math.isclose(got, expected, rel_tol=1e-8, abs_tol=1e-8), (got, expected)
+
+
+def audit(receipt_path, intervals_path):
+    receipt = json.loads(Path(receipt_path).read_text(encoding="utf-8-sig"))
+    raw = json.loads(Path(intervals_path).read_text(encoding="utf-8-sig"))
+    assert set(raw) == {"schema", "frequency", "accepted"} and raw["schema"] == 1
+    assert receipt["passed"] and receipt["positive"] == "measured-window"
+    freq, rows, summary = raw["frequency"], raw["accepted"], receipt["summary"]
+    assert type(freq) is int and 0 < freq <= 10**12
+    assert 2 <= len(rows) == summary["Frames"] <= 65536
+    trend = []
+    grouped, ms, prev_q, prev_group = [], [], -1, -1
+    for row in rows:
+        assert set(row) == {"RelativeQpc", "PresentMs", "Run"}
+        current, frame, group = row["RelativeQpc"], row["PresentMs"], row["Run"]
+        assert type(current) is int and current > prev_q and 0 <= current <= freq * 60
+        assert type(group) is int and group >= max(0, prev_group)
+        assert type(frame) in (int, float) and math.isfinite(frame) and frame > 0
+        if group != prev_group:
+            grouped.clear()
+        elif abs((current - prev_q) * 1000 / freq - frame) > 0.25000001:
+            raise ValueError("unaccounted frame interval inside contiguous run")
+        ms.append(frame)
+        grouped.append(frame)
+        if sum(grouped) >= 1000:
+            dt = sum(grouped) / len(grouped)
+            trend.append((current / freq, 1000 / dt, dt))
+            grouped.clear()
+        prev_q, prev_group = current, group
+    close(summary["AverageFps"], 1000 * len(ms) / math.fsum(ms))
+    close(summary["CoveredSeconds"], math.fsum(ms) / 1000)
+    for field, gate, divisor in [("Low1Fps", 300, 100), ("Low01Fps", 5000, 1000)]:
+        n = math.ceil(len(ms)/divisor)
+        tail = sorted(ms, reverse=True)[:n]
+        close(summary[field], 1000*n/math.fsum(tail) if len(ms)>=gate else None)
+    close(summary["PeakWindowFps"], max((x[1] for x in trend), default=None))
+    assert len(summary["Trend"]) == len(trend)
+    for point, calculated in zip(summary["Trend"], trend):
+        for key, value in zip(("SecondsFromStart", "Fps", "MeanFrameMs"), calculated):
+            close(point[key], value)
+    print(f"OWNED_WARP_RECEIPT_MATCH: {len(ms)} intervals, {len(trend)} windows; mean/peak/coverage/1%/0.1% independently recomputed")
+
+
+if __name__ == "__main__":
+    audit(*sys.argv[1:])

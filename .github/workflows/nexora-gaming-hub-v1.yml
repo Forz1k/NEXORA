@@ -1,7 +1,7 @@
 name: Gaming Hub V1 - isolated Windows qualification
 on:
   push:
-    branches: [feature/gaming-hub-v1-core]
+    branches: [feature/gaming-hub-v1-core, feature/gaming-hub-v1-island-snapshot]
 permissions:
   contents: read
 jobs:
@@ -76,7 +76,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: GamingHub-Hosted-PresentMon
-          path: ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
+          path: |
+            ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
+            ${{ runner.temp }}/GamingHub-Hosted-Intervals.json
           retention-days: 1
           if-no-files-found: warn
   restored-native-regression:
@@ -100,3 +102,40 @@ jobs:
             cargo +1.100.1 test --locked --manifest-path $m -p $p -- --test-threads=1
             if($LASTEXITCODE){throw "Tests failed $p"}
           }
+  verified-studio-island-link:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+      NEXORA_ISLAND_PACKAGE_EXPECT_AUTH: '1'
+      NEXORA_GAMING_ISLAND_LINK_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Ephemeral pinned WPF and native packages; no distribution
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if($LASTEXITCODE){throw 'No pinned toolchain'}
+          cargo +1.100.1 build --locked --release --manifest-path native/media-experiment/Cargo.toml
+          if($LASTEXITCODE){throw 'Island build'}
+          cargo +1.100.1 build --locked --release --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native runtime build'}
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island native/media-experiment/target/release/nexora-host.exe -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/gh-island-first" -Final "$env:RUNNER_TEMP/gh-island-final" -Manifest "$env:RUNNER_TEMP/gh-island.sha256"
+      - name: Actual owned pair and restricted live display route
+        run: |
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
+          $exe=(Resolve-Path "$env:RUNNER_TEMP/gh-island-final/Nexora.exe").Path
+          $p=Start-Process $exe -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Owned gaming-link Studio QA failed'}
+            $proof=Get-Content (Join-Path $dir 'gaming-island-link.txt') -Raw
+            if($proof -cne 'VERIFIED_PAIR V2_HELLO APPLIED_PRINT_DENIED EXPIRED_RESTORED REVOKED_RESTORED EOF_RESTORED OWNED_EXIT'){throw 'Missing exact receipt'}
+            Write-Host $proof
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}

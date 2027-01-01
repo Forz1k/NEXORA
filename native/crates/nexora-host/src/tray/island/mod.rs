@@ -18,6 +18,7 @@ mod media;
 #[cfg(feature = "gsmtc-media")]
 mod lyrics_pick;
 mod paint;
+pub(in crate::tray) use paint::gaming::run as run_gaming_preview;
 mod typography;
 mod pc;
 mod scene;
@@ -457,6 +458,7 @@ struct Data {
     system_reduced: Cell<bool>,
     suppressed: Cell<bool>,
     game: Cell<bool>,
+    live_gaming: Cell<Option<(u32,Option<u16>,Instant)>>,
     suspended: Cell<bool>,
     position: Cell<u8>,
     page: Cell<Page>,
@@ -611,7 +613,7 @@ impl Data {
     }
     fn private_pixel_surface(&self)->bool {
         #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return true}
-        self.page.get()==Page::Clipboard||self.has_clipboard_toast_payload()
+        self.live_gaming.get().is_some()||self.page.get()==Page::Clipboard||self.has_clipboard_toast_payload()
     }
     fn has_privacy_pill(&self)->bool {
         #[cfg(feature="gsmtc-media")] { self.privacy.enabled() && matches!(self.privacy.view(),privacy::View::Active(..)|privacy::View::Unavailable) }
@@ -2305,6 +2307,7 @@ impl Island {
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
             game: Cell::new(false),
+            live_gaming:Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
             page: Cell::new(Page::Home),
@@ -2450,6 +2453,17 @@ impl Island {
     pub(in crate::tray) fn toggle_media(&self) {
         self.data.toggle_media();
     }
+    /// Authenticated read-only route, UI thread only. No exposure of game name or PID,
+    /// changing window visibility/size/focus, driver access, or enabling any profile.
+    pub(in crate::tray) fn set_live_gaming(&self, sample: Option<(u32, Option<u16>)>) {
+        let next=sample.filter(|(sec,_)|*sec<=31_536_000).map(|(sec,fps)|(sec,fps,Instant::now()));
+        let prior=self.data.live_gaming.replace(next);
+        if prior.map(|(s,f,_)|(s,f))!=next.map(|(s,f,_)|(s,f)) ||
+            prior.is_some_and(|(_,_,at)|at.elapsed().as_secs()>=6) {
+            self.data.prepared.borrow_mut().take();
+            self.data.redraw();
+        }
+    }
     pub(in crate::tray) fn hide_for_game(&self, value: bool) {
         self.data.game.set(value);
         self.data.visibility();
@@ -2538,7 +2552,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             // Refuse both print messages before WM_PRINT flag dispatch; do not
             // fall through to default nonclient/owned printing for a private page.
-            0x317 | 0x318 if d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload() => Some(0),
+            0x317 | 0x318 if d.live_gaming.get().is_some()||d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload() => Some(0),
             0x317 if b & 4 != 0 => {
                 if a != 0 {
                     paint::render(a as Raw, w, d);

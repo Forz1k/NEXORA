@@ -64,7 +64,15 @@ try {
     Get-Content -Raw -LiteralPath $report | Write-Host
     Copy-Item -LiteralPath $report -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Hosted-PresentMon.json')
   }
+  $raw=Join-Path $work 'intervals.json'
+  if(Test-Path -LiteralPath $raw){
+    $f=Get-Item -LiteralPath $raw
+    if($f.Length -le 0 -or $f.Length -gt 6MB -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid receipt size or type'}
+    Copy-Item -LiteralPath $raw -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Hosted-Intervals.json')
+  }
   if($code -ne 0){throw "Hosted ETW/WARP measurement NOT QUALIFIED (exit $code)"}
+  python -B (Join-Path $PSScriptRoot 'verify_receipt.py') $report $raw
+  if($LASTEXITCODE -ne 0){throw "Raw accepted interval reconciliation failed"}
 } finally {
   if($owned -and (Test-Path -LiteralPath $expected) -and (ConfirmExact $expected)){[IO.File]::Delete($expected)}
   if($owned -and @(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0){[IO.Directory]::Delete($folder,$false)}

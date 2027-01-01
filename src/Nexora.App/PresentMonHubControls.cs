@@ -19,7 +19,7 @@ public partial class MainWindow
 
     partial void InstallFrameReportImport(StackPanel target)
     {
-        if(frameControlsInstalled)return;frameControlsInstalled=true;
+        if(frameControlsInstalled)return;frameControlsInstalled=true;InstallGamingIslandSource(target);
         target.Children.Add(new TextBlock{Text="Измерение PresentMon · только выбранная игра, без записи экрана. После запуска вернись в игру. Результат относится к этой выборке, а не ко всей сессии.",TextWrapping=TextWrapping.Wrap});
         target.Children.Add(frameTarget);target.Children.Add(frameMeasure);target.Children.Add(frameReceipt);
         frameTarget.SelectionChanged+=(_,_)=>frameMeasure.IsEnabled=measureToken!=null || frameTarget.SelectedItem is FrameChoice;
@@ -66,7 +66,7 @@ public partial class MainWindow
 
     partial void SyncFrameCaptureTargets()
     {
-        if(!frameControlsInstalled)return;
+        if(!frameControlsInstalled)return;PublishGamingIslandContext();
         if(measuring!=null && !FrameChoiceIsCurrent(measuring))measureToken?.Cancel();
         var previous=frameTarget.SelectedItem as FrameChoice;
         var now=activeHub.Where(s=>s.MatchedExecutable!=null).Select(s=>new FrameChoice(s.Id,s.Game+" · PID "+s.Generation.Pid,

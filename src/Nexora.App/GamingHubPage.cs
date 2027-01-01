@@ -20,6 +20,11 @@ public partial class MainWindow
     private readonly TextBlock hubLive=new(){TextWrapping=TextWrapping.Wrap},hubNotice=new(){TextWrapping=TextWrapping.Wrap};
     private readonly ListBox hubPast=new(){MaxHeight=180};
     private readonly List<HubRecord> unsavedHub=[];
+    private readonly List<Button> hubActions=[];
+    private static void BuildGamingHubHeading(StackPanel parent,string title){
+        var t=new TextBlock{Text=title,Margin=new(0,12,0,4)};
+        t.SetResourceReference(StyleProperty,"WorkspaceHeading");parent.Children.Add(t);
+    }
     private readonly Expander hubSection=new(){Header="Gaming Hub · игровые сессии",Margin=new(0,8,0,8)};
     private readonly CheckBox hubSensors=new(){Content="Показывать показатели компьютера в этой панели"};
     private readonly TextBlock hubSystem=new(){TextWrapping=TextWrapping.Wrap},hubDevice=new(){TextWrapping=TextWrapping.Wrap};
@@ -39,23 +44,29 @@ public partial class MainWindow
             ConfigureGameLibrary(gameLibrary.Put(p with {RecordSessions=recordHub.IsChecked==true}),p.Executable);
         };
         GameRuleContents.Children.Add(recordHub);
-        var panel=new StackPanel();
+        var panel=new StackPanel{Margin=new(12,2,12,12)};
+        BuildGamingHubHeading(panel,"Сейчас");
         panel.Children.Add(new TextBlock{Text="Сессия сохраняется отдельно от интервалов Gaming Boost. Alt + Tab не завершает запись. Наблюдение работает, пока открыта Studio.",TextWrapping=TextWrapping.Wrap});
-        panel.Children.Add(hubLive);panel.Children.Add(hubPast);
+        hubLive.Margin=new(0,6,0,5);hubLive.FontWeight=FontWeights.SemiBold;
+        panel.Children.Add(hubLive);BuildGamingHubHeading(panel,"История на этом ПК");
+        hubPast.SelectionChanged+=(_,_)=>UpdateHubActions();panel.Children.Add(hubPast);
         var actions=new WrapPanel();
         foreach(var (label,doIt) in new (string,Action)[]{
             ("CSV",()=>ExportHub(true)),("JSON",()=>ExportHub(false)),
             ("Удалить выбранную",()=>RemoveHub(false)),("Очистить историю",()=>RemoveHub(true))})
         {
-            var b=new Button{Content=label,Margin=new(0,4,6,2)};b.Click+=(_,_)=>doIt();actions.Children.Add(b);
+            var b=new Button{Content=label,Margin=new(0,4,6,2)};b.Click+=(_,_)=>doIt();actions.Children.Add(b);hubActions.Add(b);
         }
         panel.Children.Add(actions);panel.Children.Add(hubNotice);
+        BuildGamingHubHeading(panel,"Датчики и измерения");
         hubSensors.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         panel.Children.Add(hubSensors);panel.Children.Add(hubSystem);panel.Children.Add(hubDevice);
-        hubSection.Content=panel;
+        var card=new Border{Child=panel,Padding=new(4),Margin=new(0,6,0,4)};
+        card.SetResourceReference(StyleProperty,"WorkspaceCard");hubSection.Content=card;
         hubSection.Expanded+=(_,_)=>RefreshHubHardware();hubSection.Collapsed+=(_,_)=>RefreshHubHardware();
         hubSection.IsVisibleChanged+=(_,_)=>RefreshHubHardware();hubSensors.Click+=(_,_)=>RefreshHubHardware();
         InstallFrameReportImport(panel);
+        InstallGamingIslandPreview(panel);
         // Shared overview on the existing Gaming routes, not nested in legacy Boost parameters.
         GamingPage.Children.Insert(1,hubSection);
         if(CanEditGames) try { savedHub=GameLibrary.LoadHubHistory(); }
@@ -98,7 +109,7 @@ public partial class MainWindow
         syncingHub=true;
         try {
             var p=SelectedGame;recordHub.IsEnabled=CanEditGames && !hubHistoryDamaged && p!=null && GamingHubSessions.IsSupported(p);
-            recordHub.IsChecked=p?.RecordSessions==true;hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;
+            recordHub.IsChecked=p?.RecordSessions==true;hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
         }finally{syncingHub=false;}
     }
     private void ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)
@@ -137,14 +148,25 @@ public partial class MainWindow
     }
     private static string EndLabel(HubEnd why)=>why switch{
         HubEnd.NoLongerRunning=>"игра больше не обнаружена", HubEnd.GenerationChanged=>"сменился процесс",_=>"наблюдение остановлено"};
-    private void RenderHubHistory()=>hubPast.ItemsSource=savedHub.Select(s=>
-        $"{s.StartUtc.ToLocalTime():dd.MM HH:mm} · {s.Game} · {TimeSpan.FromSeconds(s.ElapsedSeconds):g} · {EndLabel(s.End)}").ToArray();
+    private void UpdateHubActions()
+    {
+        if(hubActions.Count!=4)return;
+        bool editable=CanEditGames && !hubHistoryDamaged,any=savedHub.Length>0;
+        hubPast.Visibility=any?Visibility.Visible:Visibility.Collapsed;
+        hubActions[0].IsEnabled=hubActions[1].IsEnabled=editable && any;
+        hubActions[2].IsEnabled=editable && hubPast.SelectedIndex>=0 && hubPast.SelectedIndex<savedHub.Length;
+        hubActions[3].IsEnabled=editable && (any || unsavedHub.Count>0);
+    }
+    private void RenderHubHistory(){
+        hubPast.ItemsSource=savedHub.Select(s=>
+        $"{s.StartUtc.ToLocalTime():dd.MM HH:mm} · {s.Game} · {TimeSpan.FromSeconds(s.ElapsedSeconds):g} · {EndLabel(s.End)}").ToArray();UpdateHubActions();
+    }
     private void AppendHubSessions(HubRecord[] ended)
     {
         if(!CanEditGames || hubHistoryDamaged)return;
         unsavedHub.AddRange(ended);
         if(unsavedHub.Count>GameLibraryData.HistoryLimit)unsavedHub.RemoveRange(0,unsavedHub.Count-GameLibraryData.HistoryLimit);
-        if(unsavedHub.Count==0)return;
+        UpdateHubActions();if(unsavedHub.Count==0)return;
         try {
             var next=unsavedHub.AsEnumerable().Reverse().Concat(GameLibrary.LoadHubHistory()).DistinctBy(r=>r.Id)
                 .Take(GameLibraryData.HistoryLimit).ToArray();
