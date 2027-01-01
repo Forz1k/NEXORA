@@ -60,22 +60,34 @@ def run(exe, out):
         bm=dib(dc,bi,0,C.byref(ptr),None,0); assert bm and ptr.value
         old=select(dc,bm); assert old and old!=P(-1).value
         try:
-            assert printw(w,dc,1); flush()
-            buf=C.string_at(ptr,width*height*4)
+            # Only an owned, freshly started public Island. A layered HWND may not
+            # produce client pixels with plain PrintWindow; a blank/sentinel is never evidence.
+            buf=None
+            for flags in (1,3):  # PW_CLIENTONLY; additionally PW_RENDERFULLCONTENT
+                assert owned(w,p) and visible(w)
+                C.memset(ptr,0xA7,width*height*4)
+                ok=bool(printw(w,dc,flags)); flush()
+                current=C.string_at(ptr,width*height*4)
+                colors=set(zip(current[2::4],current[1::4],current[0::4]))
+                if ok and len(colors)>=5:
+                    buf=current
+                    break
+            if buf is None:
+                raise AssertionError(f"owned public client did not print five colors: {name} {width}x{height}")
         finally:
             select(dc,old);delete(bm);delete_dc(dc)
         rgb=bytearray(width*height*3)
         rgb[0::3]=buf[2::4];rgb[1::3]=buf[1::4];rgb[2::3]=buf[0::4]
-        assert len(set(zip(rgb[0::3],rgb[1::3],rgb[2::3])))>=5,"blank client capture"
         scan=b"".join(b"\0"+rgb[i:i+width*3] for i in range(0,len(rgb),width*3))
         def chunk(name,payload):
             return struct.pack(">I",len(payload))+name+payload+struct.pack(">I",zlib.crc32(name+payload)&0xffffffff)
         png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(scan))+chunk(b"IEND",b"")
         (out/name).write_bytes(png)
-        return {"surface":"owned PrintWindow client, no desktop read","name":name,"size":[width,height],"sha256":hashlib.sha256(png).hexdigest()}
+        return {"surface":"owned PrintWindow client, no desktop read","print_flags":flags,"name":name,"size":[width,height],"sha256":hashlib.sha256(png).hexdigest()}
     checks=[]; images=[]; traces=[]
     def check(name,condition):
         if not condition: raise AssertionError(name)
+        print("ISLAND_STAGE="+name,flush=True)
         checks.append(name)
     class_name="NEXORA.IntelligentDesktop.Island.1"
     if find(class_name,None): raise RuntimeError("Existing Island; refuse touching it")
@@ -96,35 +108,58 @@ def run(exe, out):
         check("own_visible_native_window",poll(located,10)); first_ms=(time.monotonic()-started)*1000
         d=dpi(w); check("actual_dpi",48<=d<=768)
         dp=lambda n:(n*d+48)//96
-        width=lambda:bounds(w)[2];compact,expanded=dp(178),dp(332)
-        check("compact_initial",abs(width()-compact)<=1)
+        # Exact restored-K public baseline, independently captured at 96 DPI:
+        # 604x36 with opaque core x=208..396; Home 640x552, Timer 408x132.
+        # Startup width alone is insufficient: the first morph step already has the destination width.
+        compact=(604,36);home=(640,552);timer=(408,132)
+        redraww=fn(u,"RedrawWindow",I,P,P,P,U)
+        def paint():
+            assert owned(w,p) and visible(w) and redraww(w,None,None,0x101)  # invalidate + synchronously paint owner
+        def settle(wanted):
+            start=time.monotonic(); samples=[]; since=None
+            def enough():
+                nonlocal since
+                now=time.monotonic();x,y=bounds(w)[2:];samples.append([round((now-start)*1000,1),x,y])
+                if abs(x-dp(wanted[0]))>1 or abs(y-dp(wanted[1]))>1:
+                    since=None;return False
+                if since is None: since=now
+                return now-since>=.08
+            ok=poll(enough)
+            traces.append({"target_dip":wanted,"geometry_ms_px":samples})
+            if not ok: print("ISLAND_GEOMETRY_MISS="+json.dumps({"expected_dip":wanted,"observed_px":samples[-3:],"dpi":d}),flush=True)
+            if ok: paint()
+            return ok
+        check("compact_initial",settle(compact))
         check("noactivate_toolwindow_style",style(w,-20)&0x08000080==0x08000080)
         check("no_focus_on_launch",fg()==before and fg()!=w)
         check("refuses_mouse_activation",send_owned(p,w,0x21)==3)
         images.append(capture(p,w,"01-compact.png"))
-        def click(x,y):
-            pt=(dp(y)<<16)|dp(x)
+        def click_px(x,y):
+            width,height=bounds(w)[2:];assert 0<=x<width and 0<=y<height
+            pt=(y<<16)|x
             send_owned(p,w,0x201,1,pt)
             send_owned(p,w,0x202,0,pt)
-        def wait_width(target):
-            t=time.monotonic(); samples=[]
-            def enough():
-                x=width();samples.append([round((time.monotonic()-t)*1000,1),x]);return abs(x-target)<=1
-            r=poll(enough);traces.append(samples);return r
-        click(52,19);check("real_hwnd_expands",wait_width(expanded))
+        def click(x,y): click_px(dp(x),dp(y))
+        def core(): click_px(bounds(w)[2]//2,dp(18))
+        core();check("real_hwnd_expands",settle(home))
         images.append(capture(p,w,"02-expanded.png"))
-        click(101,108);check("visible_timer_started",label(w).endswith("Таймер запущен"))
-        images.append(capture(p,w,"03-timer.png"))
+        # Restored-K home_bottom: four buttons in --island-session (no installed Studio route).
+        # Enter Timer through the third visible Home button; never touch Power or outside the own HWND.
+        click(400,519);check("real_timer_management_opens",settle(timer))
+        click(211,93);check("visible_timer_started",poll(lambda:label(w).endswith("Таймер запущен")))
+        paint();images.append(capture(p,w,"03-timer.png"))
         check("timer_changes_visible_scene",images[-1]["sha256"]!=images[-2]["sha256"])
-        click(101,108);check("visible_timer_paused",label(w).endswith("Таймер на паузе"))
-        images.append(capture(p,w,"03b-paused.png"))
-        click(101,108);check("visible_timer_resumed",label(w).endswith("Таймер запущен"))
-        click(180,108);check("timer_cancelled",label(w)=="NEXORA Island")
-        click(52,19);check("actual_hwnd_collapses",wait_width(compact))
+        click(211,93);check("visible_timer_paused",poll(lambda:label(w).endswith("Таймер на паузе")))
+        paint();images.append(capture(p,w,"03b-paused.png"))
+        check("same_page_timer_paused_scene_changes",images[-1]["size"]==images[-2]["size"] and images[-1]["sha256"]!=images[-2]["sha256"])
+        click(211,93);check("visible_timer_resumed",poll(lambda:label(w).endswith("Таймер запущен")))
+        click(317,93);check("timer_cancelled",poll(lambda:label(w)=="NEXORA Island"))
+        click(382,93);check("timer_back_to_home",settle(home))
+        core();check("actual_hwnd_collapses",settle(compact))
         # Interrupt an active transition repeatedly (native, fixed-target messages).
         for _ in range(7):
-            click(52,19);time.sleep(.020);click(52,19);time.sleep(.012)
-        check("interruptions_settle_compact",wait_width(compact))
+            core();time.sleep(.020);core();time.sleep(.012)
+        check("interruptions_settle_compact",settle(compact))
         check("no_focus_after_actions",fg()==before and fg()!=w)
         sample=cpu(p); a=time.monotonic();time.sleep(2); idle_wall=time.monotonic()-a;idle_cpu=cpu(p)-sample
         real_handle=P(int(p._handle)); mem=Memory();mem.cb=C.sizeof(mem);hc=U()
@@ -137,7 +172,7 @@ def run(exe, out):
         send_owned(p,w,0x218,18); check("synthetic_resume_restores",poll(lambda:visible(w)))
         send_owned(p,w,0x10);check("normal_exit_zero",p.wait(5)==0)
         check("owned_hwnd_gone",not iswin(w) or not owned(w,p))
-        data={"checks":checks,"count":len(checks),"head":os.getenv("GITHUB_SHA"),"exe_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"backend":"GDI native Win32 / hosted only","input":"targeted real HWND messages, not physical input","dpi":d,"first_window_ms":first_ms,"idle":resources,"width_trace_ms_px":traces,"images":images,"not_run":["physical Win10/11, iPhone","GSMTC/media playback","voice/Connect","mixed-DPI layouts, actual games, actual suspend, manual keyboard/UIA","true compositor frametimes, full tree/VRAM benchmarks"]}
+        data={"checks":checks,"count":len(checks),"head":os.getenv("GITHUB_SHA"),"exe_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"backend":"GDI native Win32 / hosted only","input":"targeted real HWND messages, not physical input","dpi":d,"first_window_ms":first_ms,"idle":resources,"geometry_traces":traces,"images":images,"not_run":["physical Win10/11, iPhone","GSMTC/media playback","voice/Connect","mixed-DPI layouts, actual games, actual suspend, manual keyboard/UIA","true compositor frametimes, full tree/VRAM benchmarks"]}
         (out/"result.json").write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8")
         print("ISLAND_HOSTED_RESULT="+json.dumps(data,ensure_ascii=True))
     finally:

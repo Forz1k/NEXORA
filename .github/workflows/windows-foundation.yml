@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   push:
-    branches: [main, feature/v22-installer-validation]
+    branches: [main, feature/v22-installer-validation, feature/gaming-hub-v14-integration-qualification]
   workflow_dispatch:
 
 permissions:
