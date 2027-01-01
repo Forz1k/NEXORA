@@ -8,9 +8,9 @@ pub(crate) const CONTEXT_TTL:u64=6000;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Alert {pub kind:u8,pub baseline10:u16,pub observed10:u16}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct View {pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
+pub(crate) struct View {pub priority:u16,pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct Snapshot {context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
+pub(crate) struct Snapshot {priority:u16,context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
 pub(in crate::tray) const RECHECK:u32=0x8000+0x3b1;
 #[cfg(windows)]
 #[link(name="kernel32")]
@@ -26,7 +26,7 @@ impl Snapshot{
     pub(super) fn has_cue(self)->bool{self.cue.is_some()}
     pub(crate) fn project(self,now:u64)->Option<(View,u64)>{
         if now<self.context || now-self.context>=CONTEXT_TTL{return None}
-        let mut view=View{seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
+        let mut view=View{priority:self.priority,seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
         let mut left=CONTEXT_TTL-(now-self.context);
         if let Some(c)=self.cue{
             let ceiling=if c.phase==2{3000}else{60000};
@@ -48,10 +48,24 @@ impl Snapshot{
     }
 }
 pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
-    let mut b=[0;gaming_chart::BYTES];r.read_exact(&mut b[..8])?;
-    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=4){return Err(io::ErrorKind::InvalidData.into())}
+    let mut b=[0;gaming_chart::BYTES+2];r.read_exact(&mut b[..8])?;
+    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=5){return Err(io::ErrorKind::InvalidData.into())}
+    if b[4]==5{
+        let inner=b[7];let n=match inner{1=>32,2=>56,3=>gaming_chart::BYTES,_=>return Err(io::ErrorKind::InvalidData.into())};
+        r.read_exact(&mut b[8..n+2])?;
+        let p=u16::from_le_bytes([b[n],b[n+1]]);if !valid_compact(p)||b[5]!=1||(inner==1 && b[28..30]!=MISSING.to_le_bytes()){
+            return Err(io::ErrorKind::InvalidData.into())
+        }
+        b[4]=inner;b[7]=0;let(seq,mut sample)=decode(&b[..n],prior,clock()).ok_or(io::ErrorKind::InvalidData)?;
+        if let Some(ref mut s)=sample{s.priority=p;}return Ok((seq,sample))
+    }
     let len=match b[4]{1=>32,2=>56,4=>64,_=>gaming_chart::BYTES};r.read_exact(&mut b[8..len])?;
     decode(&b[..len],prior,clock()).ok_or(io::ErrorKind::InvalidData.into())
+}
+pub(super) fn valid_compact(p:u16)->bool{
+    if !(1..=511).contains(&p){return false}
+    let(mut used,mut empty)=(0u8,false);for i in [0,3,6]{let d=(p>>i)&7;if d==0{empty=true;continue}
+        if d>4||empty||used&(1<<d)!=0{return false}used|=1<<d;}true
 }
 pub(super) fn compatible(fps:u16,mean:u32)->bool{
     let f=u64::from(fps)*2;let ms=u64::from(mean)*2;
@@ -63,7 +77,7 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
     let seconds=u32::from_le_bytes(b[24..28].try_into().ok()?);
     let fps=u16::from_le_bytes(b[28..30].try_into().ok()?);
     if seq<=prior || context>now || seconds>SESSION_LIMIT{return None}
-    let mut s=Snapshot{context,seconds,meter:None,alert:None,chart:None,cue:None};
+    let mut s=Snapshot{priority:0,context,seconds,meter:None,alert:None,chart:None,cue:None};
     if b[4]==4{
         s.cue=Some(gaming_notice::parse(b,context,seconds)?);return Some((seq,s.project(now).map(|_|s)))
     }
@@ -140,5 +154,19 @@ mod tests{
         let mut b=a.clone();b[52..56].fill(255);assert!(parse(&b,4,1800).is_err());
         let mut c=packet(1,6);c[7]=3;assert!(parse(&c,5,1800).is_err());c[7]=0;c[5]=0;assert!(parse(&c,5,1800).is_err());
         assert_eq!(parse(&a,4,9000).unwrap().1,None);
+    }
+}
+#[cfg(test)]mod priority_tests{
+    use super::*;
+    #[test] fn packed_orders_do_not_grant_values_or_extend_source_time(){
+        for n in 1u16..512{let a=[n&7,(n>>3)&7,(n>>6)&7];let count=a.iter().filter(|v|**v!=0).count();
+            let canonical=count>0&&a[..count].iter().all(|v|(1..=4).contains(v))&&a[count..].iter().all(|v|*v==0)
+                &&(0..count).all(|i|a[..i].iter().all(|v|*v!=a[i]));assert_eq!(valid_compact(n),canonical);}
+        let mut b=[0u8;34];b[..4].copy_from_slice(b"NXG1");b[4]=5;b[5]=1;b[7]=1;b[8]=1;b[16..24].copy_from_slice(&2000u64.to_le_bytes());b[24]=9;
+        b[28..30].copy_from_slice(&MISSING.to_le_bytes());b[32..34].copy_from_slice(&209u16.to_le_bytes()); // FPS, frame time, duration.
+        let s=read_one(&mut &b[..],0,||2300).unwrap().1.unwrap();let v=s.project(7999).unwrap().0;
+        assert_eq!((v.priority,v.fps10,v.mean100,v.seconds),(209,None,None,9));assert!(s.project(8000).is_none());
+        for(i,x)in [(5,0),(7,4),(28,1),(32,0),(33,9)]{let mut bad=b;bad[i]=x;assert!(read_one(&mut &bad[..],0,||2300).is_err());}
+        for n in 0..b.len(){assert!(read_one(&mut &b[..n],0,||2300).is_err());}
     }
 }

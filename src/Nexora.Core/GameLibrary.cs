@@ -17,6 +17,10 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RecordSessions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort CompactPriority {get;init;}
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HideGamingContext {get;init;}
     // A separate optional grant for retaining an interrupted endpoint, never a live source capability.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Guid RecoveryGrant {get; init;}
@@ -198,7 +202,7 @@ public sealed partial class GameLibraryStore(string profile)
     private static void Validate(GameLibraryData data)
     {
         if (data.Games == null || data.Games.Length > GameLibraryData.Limit ||
-            data.Games.Any(game => game == null || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
+            data.Games.Any(game => game == null || !GamingCompactProfile.Valid(game.CompactPriority) || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
                 game.AlternateExecutable != null && !Valid(game.AlternateExecutable,350)) ||
             data.Games.Any(g=>g.RecoveryGrant!=Guid.Empty&&!g.RecordSessions || g.WorkerGrant!=Guid.Empty&&(!g.RecordSessions||g.RecoveryGrant!=Guid.Empty)) ||
             data.Games.Where(g=>g.WorkerGrant!=Guid.Empty).GroupBy(g=>g.WorkerGrant).Any(g=>g.Count()!=1) ||

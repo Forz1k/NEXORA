@@ -1,4 +1,8 @@
 ## Gaming Hub E4 candidate · interrupted duration checkpoints
+
+### Gaming Hub E9 · isolated candidate, not a release
+
+Per-profile compact field priority and hidden gaming context use existing session-bound data. Local measured comparisons and explanations can prepare a reviewable Aurora draft; they do not send it. New frame captures report a source-checked approximately one-second peak; old saved reports keep their prior semantics. Hardware history now uses the selected-row theme and measured report viewport.
 - Separate per-profile recovery opt-in, coalesced local writing, last-confirmed endpoint replay, immediate revoke and idempotent metadata history. No restart of game/ETW/profiles.
 - Physical four-arm planning and raw report analysis (requires actual hardware/game measurements).
 

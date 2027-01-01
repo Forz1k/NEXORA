@@ -1,7 +1,7 @@
 name: Gaming Hub measured native chart
 on:
   push:
-    branches: [feature/gaming-hub-v7-frame-chart]
+    branches: [feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v9-profile-insights]
 permissions:
   contents: read
 jobs:
@@ -58,6 +58,31 @@ jobs:
             python -B tests/gaming-island/chart_images.py "$env:RUNNER_TEMP/gaming-measured-chart"
             if($LASTEXITCODE){throw 'Measured source or PNG QA failed'}
           }finally{if(!$probe.HasExited){$probe.Kill($false);[void]$probe.WaitForExit(3500)};$probe.Dispose()}
+      - name: Measured report and non-sending local Aurora review
+        if: github.ref == 'refs/heads/feature/gaming-hub-v9-profile-insights'
+        shell: pwsh
+        env:
+          NEXORA_GAMING_REPORT_SCREENSHOT: '1'
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP ('hub-report-ui-'+[Guid]::NewGuid().ToString('N'))
+          $exe=(Get-Item "$env:RUNNER_TEMP/short-final/Nexora.exe").FullName
+          $p=Start-Process $exe -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            $done=$p.WaitForExit(120000)
+            $names=@('smoke-gaming-measured-report.png','smoke-gaming-measured-dark.png','smoke-gaming-measured-compact.png','gaming-measured-report.json','gaming-measured-stages.json','smoke-gaming-reviewed-insight.png')
+            foreach($n in $names){
+              $file=Join-Path $dir $n
+              if(Test-Path -LiteralPath $file -PathType Leaf){$f=Get-Item -LiteralPath $file
+                if($f.Length -le 0 -or $f.Length -gt 12MB -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid own-window evidence'}
+                Copy-Item -LiteralPath $file -Destination (Join-Path $env:RUNNER_TEMP $n) -ErrorAction Stop}
+            }
+            $log=Join-Path $dir 'nexora.log';$known=@()
+            if(Test-Path -LiteralPath $log){foreach($line in (Get-Content -LiteralPath $log -Tail 48)){
+              if($line -cmatch '^\S+ (smoke_started|gaming_hub_empty_and_safe_controls_verified|startup_window_exceeds_work_area|smoke_passed|smoke_failed_(?:InvalidOperationException|IOException|InvalidDataException|JsonException|ArgumentException|ArgumentOutOfRangeException|NullReferenceException|XamlParseException|InvalidCastException))$'){$known+=$Matches[1]}}}
+            [ordered]@{completed=$done;exit_code=if($done){$p.ExitCode}else{$null};known_stages=$known;emitted=@($names|Where-Object{Test-Path -LiteralPath (Join-Path $dir $_)})}|ConvertTo-Json -Depth 3|Set-Content "$env:RUNNER_TEMP/GamingHub-Report-Smoke.json"
+            if(!$done -or $p.ExitCode -ne 0){throw 'Measured Studio smoke failed; see stage and own-window geometry'}
+            foreach($n in $names){if(!(Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP $n))){throw 'Incomplete measured report evidence'}}
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
       - name: Preserve already captured source rasters when a later validation fails
         if: failure()
         run: |
@@ -68,6 +93,14 @@ jobs:
         with:
           name: GamingHub-Real-Chart-HWND
           path: |
+            ${{ runner.temp }}/smoke-gaming-reviewed-insight.png
+            ${{ runner.temp }}/smoke-gaming-measured-report.png
+            ${{ runner.temp }}/smoke-gaming-measured-dark.png
+            ${{ runner.temp }}/smoke-gaming-measured-compact.png
+            ${{ runner.temp }}/gaming-measured-report.json
+            ${{ runner.temp }}/GamingHub-Report-Smoke.json
+            ${{ runner.temp }}/gaming-measured-stages.json
+            ${{ runner.temp }}/gaming-measured-chart/compact-measured.png
             ${{ runner.temp }}/gaming-measured-chart/pc-before.png
             ${{ runner.temp }}/gaming-measured-chart/fps-wide.png
             ${{ runner.temp }}/gaming-measured-chart/frametime-wide.png

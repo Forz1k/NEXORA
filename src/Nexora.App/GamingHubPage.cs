@@ -62,12 +62,14 @@ public partial class MainWindow
             if(syncingHub || !CanEditGames || SelectedGame is not {} p || !GamingHubSessions.IsSupported(p))return;
             ConfigureGameLibrary(gameLibrary.Put(p with {RecordSessions=recordHub.IsChecked==true, RecoveryGrant=recordHub.IsChecked==true?p.RecoveryGrant:Guid.Empty,WorkerGrant=recordHub.IsChecked==true?p.WorkerGrant:Guid.Empty}),p.Executable);
         };
-        GameRuleContents.Children.Add(recordHub);InstallHubRecoveryControl();InstallWorkerControl();
+        GameRuleContents.Children.Add(recordHub);InstallHubRecoveryControl();InstallWorkerControl();InstallCompactSettings();
         var panel=new StackPanel{Margin=new(12,2,12,12)};
         BuildGamingHubHeading(panel,"Сейчас");
         panel.Children.Add(new TextBlock{Text="Сессия сохраняется отдельно от интервалов Gaming Boost. Alt + Tab не завершает запись. По умолчанию запись работает только в Studio. Отдельно можно поручить историю уже включённому фоновому процессу.",TextWrapping=TextWrapping.Wrap});
         hubLive.Margin=new(0,6,0,5);hubLive.FontWeight=FontWeights.SemiBold;
         panel.Children.Add(hubLive);BuildGamingHubHeading(panel,"История на этом ПК");
+        hubPast.SetResourceReference(Control.BackgroundProperty,"Ground");hubPast.SetResourceReference(Control.ForegroundProperty,"Ink");
+        hubPast.SetResourceReference(Control.BorderBrushProperty,"Divider");hubPast.SetResourceReference(ItemsControl.ItemContainerStyleProperty,"ReferenceListRow");
         hubPast.SelectionChanged+=(_,_)=>UpdateHubActions();panel.Children.Add(hubPast);
         var actions=new WrapPanel();
         foreach(var (label,doIt) in new (string,Action)[]{
@@ -128,7 +130,7 @@ public partial class MainWindow
         syncingHub=true;
         try {
             var p=SelectedGame;recordHub.IsEnabled=CanEditGames && !hubHistoryDamaged && p!=null && GamingHubSessions.IsSupported(p);
-            recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);SyncWorkerControl(p);hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
+            recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);SyncWorkerControl(p);SyncCompactSettings(p);hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
         }finally{syncingHub=false;}
     }
     private HubRecord[] ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)

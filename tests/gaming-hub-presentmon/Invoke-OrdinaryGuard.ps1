@@ -1,6 +1,6 @@
 [CmdletBinding()]param([string]$Renderer)
 $ErrorActionPreference='Stop'
-if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/gaming-hub-v6-guarded-capture','refs/heads/feature/gaming-hub-v7-frame-chart') -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:RUSTFLAGS){throw 'Ordinary guarded run scope only'}
+if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/gaming-hub-v6-guarded-capture','refs/heads/feature/gaming-hub-v7-frame-chart','refs/heads/feature/gaming-hub-v9-profile-insights') -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:RUSTFLAGS){throw 'Ordinary guarded run scope only'}
 $root=Join-Path $env:RUNNER_TEMP 'NX-Gaming-Short-QA'
 if(Test-Path $root){throw 'Need fresh isolated workload'}
 [void](New-Item $root -ItemType Directory)
@@ -63,7 +63,7 @@ function Stage([string]$step,$fact=$null){
 }
 Stage 'starting' @{foreign_parent_controls=$invalid}
 NoTrace
-$modes=if($env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v7-frame-chart'){@('positive')}else{@('without-anchor','positive','cancel','crash')}
+$modes=if($env:GITHUB_REF -cin @('refs/heads/feature/gaming-hub-v7-frame-chart','refs/heads/feature/gaming-hub-v9-profile-insights')){@('positive')}else{@('without-anchor','positive','cancel','crash')}
 foreach($mode in $modes){
  $script:guardMode=$mode;Stage 'arm-begin'
  $env:NX_GH_SHORT_ARM=$mode;$held=$null;$run=if($mode -ceq 'without-anchor'){$noAnchor}else{$studio}

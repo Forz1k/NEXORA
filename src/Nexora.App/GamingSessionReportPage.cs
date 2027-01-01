@@ -43,29 +43,53 @@ public partial class MainWindow
         if(!safeMode || CanEditGames || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
            Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
-           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts" or "refs/heads/feature/gaming-hub-v6-guarded-capture"))
+           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts" or "refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v9-profile-insights"))
             throw new InvalidOperationException("Isolated report smoke only");
         var temp=Environment.GetEnvironmentVariable("RUNNER_TEMP")??throw new InvalidOperationException();
         var source=new GameLibraryStore(Path.Combine(temp,"nx-gh-measured-report"));var before=savedHub;var prior=storedWindows;
+        var stages=new List<string>();
+        void Stage(string step){
+            stages.Add(step);
+            File.WriteAllText(Path.Combine(output,"gaming-measured-stages.json"),System.Text.Json.JsonSerializer.Serialize(new{schema=1,stages,
+                own_window=new{width=ActualWidth,height=ActualHeight,client_width=StudioClientWidth,grid_width=reportGrid.ActualWidth,
+                    columns=reportGrid.Columns,chart_width=reportChart.ActualWidth,chart_visible=reportChart.IsVisible,chart_nodes=reportChart.Children.Count,
+                    values=reportMetricValues.Count,selected_window=reportWindowChoice.SelectedIndex,events=eventList.Children.Count,
+                    exposed_actions=hubActions.Count(b=>b.IsEnabled)},history_rows=savedHub.Length,report_rows=storedWindows.Length}));
+        }
         try{
-            savedHub=source.LoadHubHistory();storedWindows=source.LoadFrameReports();
+            Stage("read-session-source");savedHub=source.LoadHubHistory();Stage("read-frame-source");storedWindows=source.LoadFrameReports();Stage("validate-closed-source");
             if(savedHub.Length!=1 || storedWindows.Length!=1 || savedHub[0].Game!="Стенд DirectX 11 · WARP" ||
                storedWindows[0].Session!=savedHub[0].Id || storedWindows[0].Windows.Length!=1 || storedWindows[0].Windows[0].Frames<100)
                 throw new InvalidDataException("Owned report evidence mismatch");
-            RenderHubHistory();hubPast.SelectedIndex=0;reportDetails.IsExpanded=true;RefreshSessionReport();UpdateLayout();
+            Stage("open-selected-real-report");RenderHubHistory();hubPast.SelectedIndex=0;reportDetails.IsExpanded=true;RefreshSessionReport();UpdateLayout();
             PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+reportDetails.TranslatePoint(new Point(),PageScroll).Y-8);UpdateLayout();
             DrawFrameHistory(SelectedWindow);
-            if(!reportChart.IsVisible || reportChart.Children.Count<1 || !reportText.Text.Contains("Стенд DirectX 11") ||
+            Stage("verify-real-scene");if(!reportChart.IsVisible || reportChart.Children.Count<1 || !reportText.Text.Contains("Стенд DirectX 11") ||
                !reportMetricLabels.Contains("1% Low") || hubActions.Any(b=>b.IsEnabled))throw new InvalidOperationException("Measured report UI missing or unsafe");
-            if(reportMetricValues.Count!=4||reportMetricValues[0].Text!=SelectedWindow!.MeanFps.ToString("0.#")||eventList.Children.Count==0)
+            Stage("verify-measured-cards");if(reportMetricValues.Count!=4||reportMetricValues[0].Text!=SelectedWindow!.MeanFps.ToString("0.#")||eventList.Children.Count==0)
                 throw new InvalidOperationException("Real metric cards, chart or event list missing");
             var oldWidth=Width;var oldHeight=Height;bool dark=DarkTheme.IsChecked==true;
             void Shot(string filename){UpdateLayout();PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+reportDetails.TranslatePoint(new Point(),PageScroll).Y-8);UpdateLayout();DrawFrameHistory(SelectedWindow);CaptureWindow(Path.Combine(output,filename));}
-            try{LightTheme.IsChecked=true;Shot("smoke-gaming-measured-report.png");DarkTheme.IsChecked=true;Shot("smoke-gaming-measured-dark.png");
-                Width=760;Height=620;Shot("smoke-gaming-measured-compact.png");
-                if(reportGrid.Columns>2||reportGrid.ActualWidth<=0||reportChart.ActualWidth<=108)throw new InvalidOperationException("Compact measured layout unavailable");
+            try{Stage("capture-light");LightTheme.IsChecked=true;Shot("smoke-gaming-measured-report.png");Stage("capture-dark");DarkTheme.IsChecked=true;Shot("smoke-gaming-measured-dark.png");
+                Stage("capture-compact");Width=760;Height=620;Shot("smoke-gaming-measured-compact.png");Stage("verify-760x620");
+                if(Math.Abs(ActualWidth-760)>1||Math.Abs(ActualHeight-620)>1||reportGrid.Columns>2||reportGrid.ActualWidth<=0||reportChart.ActualWidth<=108)throw new InvalidOperationException("Compact measured layout unavailable");
             }finally{Width=oldWidth;Height=oldHeight;if(dark)DarkTheme.IsChecked=true;else LightTheme.IsChecked=true;UpdateLayout();}
-            File.WriteAllText(Path.Combine(output,"gaming-measured-report.json"),FormatHubExport(false));
+            if(Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v9-profile-insights"){
+                Stage("review-selected-local-insight");
+                bool was=insightPanel.IsExpanded;try{
+                    insightPanel.IsExpanded=true;RefreshGamingInsight(SelectedReport);UpdateLayout();
+                    if(SelectedWindow is not {} actual || draftInsight.IsEnabled || !insightEvidence.IsVisible ||
+                       !insightEvidence.Text.Contains($"{actual.Frames} интервалов") || !insightEvidence.Text.Contains("не доказывают") ||
+                       AuroraProposalInput.Text.Length!=0)throw new InvalidDataException("Unsafe or unrelated insight");
+                    draftInsight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(!GamingPage.IsVisible||AuroraProposalInput.Text.Length!=0)throw new InvalidOperationException("Safe smoke must never stage or send a draft");
+                    PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+insightEvidence.TranslatePoint(new Point(),PageScroll).Y-35);UpdateLayout();
+                    double y=insightEvidence.TranslatePoint(new Point(),PageScroll).Y;
+                    if(y<0||y+insightEvidence.ActualHeight>PageScroll.ActualHeight)throw new InvalidOperationException("Insight text clipped");
+                    CaptureWindow(Path.Combine(output,"smoke-gaming-reviewed-insight.png"));
+                }finally{insightPanel.IsExpanded=was;}
+            }
+            Stage("write-real-export");File.WriteAllText(Path.Combine(output,"gaming-measured-report.json"),FormatHubExport(false));Stage("report-complete");
         }finally{reportDetails.IsExpanded=false;savedHub=before;storedWindows=prior;RenderHubHistory();RefreshSessionReport();}
     }
 
@@ -137,7 +161,7 @@ public partial class MainWindow
     {
         if(loadingReport)return;loadingReport=true;
         try{
-            var entry=SelectedReport;
+            var entry=SelectedReport;RefreshGamingInsight(entry);
             var windows=storedWindows.FirstOrDefault(x=>x.Session==entry?.Id)?.Windows??[];
             if(fills){
                 reportWindowChoice.ItemsSource=windows.Select(x=>"Замер · "+x.EndUtc.ToLocalTime().ToString("HH:mm:ss")+" · "+x.Seconds.ToString("0.#")+" с").ToArray();

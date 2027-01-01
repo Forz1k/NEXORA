@@ -16,7 +16,8 @@ public partial class MainWindow
         if(IsHitTestVisible || ShowActivated || CanEditGames || Environment.GetEnvironmentVariable("NEXORA_GAMING_30S_PROOF")!="1" ||
            Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
-           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v7-frame-chart"))
+           Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
+           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v7-frame-chart" or "refs/heads/feature/gaming-hub-v9-profile-insights"))
             throw new InvalidDataException("ordinary-short-scope");
         string root=Environment.GetEnvironmentVariable("RUNNER_TEMP")??"";
         var dir=new DirectoryInfo(Path.Combine(root,"NX-Gaming-Short-QA"));
@@ -40,7 +41,8 @@ public partial class MainWindow
         if(stale.Status!="target-changed" || stale.Summary!=null)throw new InvalidDataException("stale-generation");
         using var stop=new CancellationTokenSource(mode=="cancel"?6500:50000);
         long origin=Stopwatch.GetTimestamp(),prev=origin,foreground=0;var started=DateTimeOffset.UtcNow;bool was=false;
-        bool graphRun=mode=="positive" && Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v7-frame-chart";
+        bool profileRun=Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v9-profile-insights";
+        bool graphRun=mode=="positive" && (profileRun || Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v7-frame-chart");
         ulong graphSeq=0;
         // E7 hosted source-only numeric mirror. A concurrent Rust fixture reads this bounded packet during
         // the REAL capture on the same runner. Never rebases timestamps or enables external print.
@@ -57,8 +59,9 @@ public partial class MainWindow
             if(graphRun && GamingIslandWire.MakeChart(v,Stopwatch.Frequency) is {} graph && graph.Bins.Length>0){
                 var lastBin=graph.Bins[^1];var now=(ulong)Environment.TickCount64;
                 ulong end=now-(ulong)Math.Ceiling(age*1000);
-                Mirror(GamingIslandWire.EncodeChart(++graphSeq,now,(int)Stopwatch.GetElapsedTime(origin).TotalSeconds,
-                    new(new(end,lastBin.Fps10,lastBin.Mean100),null),graph));
+                var packet=GamingIslandWire.EncodeChart(++graphSeq,now,(int)Stopwatch.GetElapsedTime(origin).TotalSeconds,
+                    new(new(end,lastBin.Fps10,lastBin.Mean100),null),graph);
+                Mirror(profileRun?GamingCompactProfile.Wrap(packet,GamingCompactProfile.Pack([1,2,3])):packet);
             }
         },stop.Token,null,default,graphRun?stop.Token:default);
         bool busy=true;
@@ -83,7 +86,7 @@ public partial class MainWindow
         if(!passed)throw new InvalidDataException("short-check-failed");
         if(summary!=null && mode=="positive"){
             long q=summary.CaptureOriginQpc;
-            Write("intervals.json",new{schema=2,frequency=summary.QpcFrequency,accepted=summary.Accepted,
+            Write("intervals.json",new{schema=3,frequency=summary.QpcFrequency,accepted=summary.Accepted,
                 online=bins.Select(x=>new{start=x.p.StartQpc-q,end=x.p.EndQpc-q,count=x.p.Frames,fps=x.p.PresentFps,mean=x.p.MeanMs,age_s=x.age})});
             Guid entry=Guid.NewGuid();
             var reportStore=new GameLibraryStore(destination);

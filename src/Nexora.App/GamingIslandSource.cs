@@ -34,6 +34,8 @@ public partial class MainWindow
         bool fresh=active.Length==1 && age is >=0 and <GamingIslandWire.MaxAgeMs;
         int? sec=null;
         if(allow && fresh && GameProcessProbe.IsSameForegroundGeneration(active[0].Generation))sec=active[0].ElapsedSeconds;
+        var profile=sec!=null?ArmedGames.SingleOrDefault(p=>p.RecordSessions&&p.Paths().Contains(active[0].MatchedExecutable!,StringComparer.OrdinalIgnoreCase)):null;
+        if(profile==null||profile.HideGamingContext)sec=null;
         GamingWireMeter? meter=null;GamingWireAlert? alert=null;GamingWireChart? chart=null;
         if(sec!=null && liveFrameOpt.IsChecked==true && visibleFrames is {} v && v.Choice==measuring && v.Capture==frameEpoch && measureToken is {IsCancellationRequested:false} &&
             active[0].Id==v.Choice.Session && active[0].Generation==v.Choice.Generation &&
@@ -64,7 +66,7 @@ public partial class MainWindow
             cue?.Phase==GamingCuePhase.Detected?"В острове: подтверждённое обнаружение игры.":cue?.Phase==GamingCuePhase.Finished?"Завершённая сессия доступна в острове.":
             sec==null?"Игровой контекст не подтверждён." : meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
         shareHubState.Text=state;
-        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null);
+        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,sec!=null?profile?.CompactPriority??0:(ushort)0);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
@@ -74,7 +76,7 @@ public partial class MainWindow
         private byte[]? pending;
         private ulong sequence;
         internal bool Closed { get{lock(gate)return closed;} }
-        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null)
+        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null,ushort priority=0)
         {
             lock(gate)
             {
@@ -82,7 +84,8 @@ public partial class MainWindow
                 var stamp=Math.Max(0,Environment.TickCount64-age);cleared=elapsed==null&&cue==null;
                 ulong next=++sequence;
                 try{pending=cue!=null&&heartbeat!=null?GamingIslandWire.EncodeCue(next,heartbeat.Value,cue):elapsed is {} e && detail is {} d ? chart is {} c ? GamingIslandWire.EncodeChart(next,(ulong)stamp,e,d,c):
-                    GamingIslandWire.EncodeDetails(next,(ulong)stamp,e,d):GamingIslandWire.Encode(next,(ulong)stamp,elapsed,fps);}
+                    GamingIslandWire.EncodeDetails(next,(ulong)stamp,e,d):GamingIslandWire.Encode(next,(ulong)stamp,elapsed,fps);
+                    if(priority!=0&&elapsed!=null&&cue==null)pending=GamingCompactProfile.Wrap(pending,priority); }
                 catch(ArgumentOutOfRangeException){pending=GamingIslandWire.Encode(next,(ulong)stamp,null);} // one latest, no growing backlog
                 if(writing)return;writing=true;
             }

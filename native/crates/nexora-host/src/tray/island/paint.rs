@@ -1309,6 +1309,19 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let mid=(c.t+c.b)/2;
             txt(title,left,c.t+2,end,mid+1,12,650,ink);
             txt(sub,left,mid,end,c.b-1,10,500,tint);
+        } else if let Some(v)=visible_game(d).filter(|v|v.priority!=0 && v.alert.is_none()){
+            let left=c.l+if c.r-c.l>=88&&!hc{37}else{5};let right=c.r-6;let mid=(c.t+c.b)/2;
+            let ids=[v.priority&7,(v.priority>>3)&7,(v.priority>>6)&7];
+            let slots=ids.iter().take_while(|id|**id!=0).count().min(((right-left)/46).clamp(1,3) as usize);
+            let width=(right-left)/slots as i32;
+            for (i,id) in ids.iter().take(slots).enumerate(){
+                let (title,value)=match *id{1=>("FPS",v.fps10.map(|n|((u32::from(n)+5)/10).to_string())),
+                    2=>("мс/кадр",v.mean100.map(|n|if n<10000{format!("{:.1}",n as f64/100.)}else{((n+50)/100).to_string()})),
+                    3=>("сессия",Some(live_game_caption(v.seconds,None))),4=>{let t=d.clock();("часы",Some(format!("{:02}:{:02}",t[4],t[5])))},_=>continue};
+                let x=left+(i as i32)*width;
+                label_center(dc,title,rect(x,c.t+1,x+width-1,mid-1),dp(10),550,low);
+                label_center(dc,value.as_deref().unwrap_or("—"),rect(x,mid-2,x+width-1,c.b-1),dp(12),650,ink);
+            }
         } else if let Some(sample)=visible_game(d) {
             let value=live_game_caption(sample.seconds,sample.fps10);
             let (left,start,end)=live_game_lanes(c,hc);
@@ -1974,12 +1987,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 if v.seconds!=0 && c.focus!=0{let pos=left+(i64::from(right-left)*i64::from(c.focus)/i64::from(v.seconds))as i32;
                     if pos>left{rounded(dc,rect(left,282,pos,286),dp(4),tint);}}
                 if c.windows!=0{
-                    let report=[("Средний FPS",rate(c.mean)),("Пик окна",rate(c.peak)),("Просадки",c.dips.map_or_else(||"—".into(),|x|x.to_string())),
-                      ("1% Low",rate(c.low)),("0,1% Low",rate(c.tail)),("Покрытие",format!("{:.1} с",f64::from(c.coverage)/1000.).replace('.',","))];
+                    let report=[("Средний Present",rate(c.mean)),("Пик окна",rate(c.peak)),("Просадки",c.dips.map_or_else(||"—".into(),|x|x.to_string())),
+                      ("1% Low · FPS",rate(c.low)),("0,1% Low · FPS",rate(c.tail)),("Измерено",format!("{:.1} с",f64::from(c.coverage)/1000.).replace('.',","))];
                     let step=(w-40)/3;
                     for (i,(caption,n)) in report.into_iter().enumerate(){let l=22+(i%3)as i32*step;let t=311+(i/3)as i32*45;
                         public_txt(caption,l,t,l+step-2,t+19,11,500,low);txt(&n,l,t+18,l+step-2,t+43,17,600,ink);}
-                    txt(&format!("Present · окон: {} · интервалов: {}",c.windows,c.frames),22,407,w-22,433,12,550,ink);
+                    txt(&format!("Измеренный участок · окон: {} · интервалов: {}",c.windows,c.frames),22,407,w-22,433,12,550,ink);
                 }else if started{
                     public_txt("Началось локальное наблюдение",22,321,w-20,350,18,600,ink);
                     public_txt("Кадровые метрики требуют отдельного замера.",22,354,w-20,382,12,400,low);
@@ -1998,7 +2011,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let points=&g.bins[..usize::from(g.count)];
                 let last=points[points.len()-1];
                 let axis=if ms{"Время кадра"}else{"Present FPS"};
-                let unit=if ms{"мс"}else{"FPS"};
+                let graph_title=if ms{"Время кадра · мс"}else{"Частота Present · FPS"};
                 let panel_rect=rect(16,190,w-16,347);
                 wash(panel_rect,17,panel,card);primary_crown(panel_rect,17,tint);
                 public_txt("ИГРОВОЙ МОНИТОР",24,105,w-160,123,11,650,tint);
@@ -2012,7 +2025,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let max=points.iter().map(measured).fold(0.,f64::max);
                 let step=10f64.powf(max.max(0.1).log10().floor());
                 let ceiling=((max/step).ceil()*step).max(0.1);
-                txt(&format!("{axis} · {unit}"),30,193,w-160,219,13,600,ink);
+                txt(graph_title,30,193,w-160,219,13,600,ink);
                 label_right(dc,"Шкала · 60 с",rect(w-150,194,w-31,219),dp(11),500,low);
                 let y=|v:f64|ybottom-((v/ceiling).clamp(0.,1.)*f64::from(ybottom-ytop)).round()as i32;
                 let x=|age:u32|right-(i64::from(right-left)*i64::from(age)/60000)as i32;
@@ -2037,7 +2050,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 label_right(dc,"последний замер",rect(w-164,315,right,338),dp(10),400,low);
                 let stat=|n:Option<u16>|n.map(|v|format!("{:.1}",f64::from(v)/10.)).unwrap_or_else(||"—".into());
                 let stride=(w-32)/3;
-                for (i,(title,val)) in [("Среднее",Some(g.avg)),("1% Low",g.low),("0,1% Low",g.low01)].into_iter().enumerate(){
+                for (i,(title,val)) in [("Средний FPS",Some(g.avg)),("1% Low · FPS",g.low),("0,1% Low · FPS",g.low01)].into_iter().enumerate(){
                     let dx=20+i as i32*stride;
                     public_txt(title,dx,359,dx+stride-4,382,12,500,low);
                     let needed=match i{1=>300,2=>5000,_=>0};

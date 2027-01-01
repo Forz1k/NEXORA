@@ -1,7 +1,7 @@
 name: Gaming lifecycle native visuals (separate synthetic inputs)
 on:
   push:
-    branches: [feature/gaming-hub-v8-lifecycle]
+    branches: [feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights]
 permissions:
   contents: read
 jobs:

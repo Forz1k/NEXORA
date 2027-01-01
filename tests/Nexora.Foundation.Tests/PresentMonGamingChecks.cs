@@ -22,6 +22,14 @@ internal static class PresentMonGamingChecks
         var simple=Set(1000).Finish(Focus(10000),1000);
         Check(simple.Frames==1000 && simple.AverageFps==100 && simple.PeakWindowFps==100 && simple.Low01Fps==null && simple.ActualSourceColumns.Contains("QPCTime") &&
             simple.Low1Fps==100 && simple.Trend.Count==10 && simple.ExcludedIntervals==0,"constant cadence");
+        // Long, real foreground stalls remain genuine raw intervals, but cannot be projected as ~1 s peak bins.
+        var stall=Set(5000,2);stall.ReadLine(Row(13750,2750));var stalled=stall.Finish(Focus(12800),1000);
+        Check(stalled.Frames==5001 && stalled.CoveredSeconds==12.75 && stalled.Trend.Count==10 && stalled.PeakWindowFps==500 &&
+            Math.Abs(stalled.AverageFps-5001000d/12750)<1e-10 && Math.Abs(stalled.Low1Fps!.Value-51000d/2850)<1e-10 &&
+            Math.Abs(stalled.Low01Fps!.Value-6000d/2760)<1e-10,"stall in weighted mean and both raw tails, not in new peak/trend");
+        var only=Set(2,2500).Finish(Focus(5000),1000);
+        Check(only.Frames==2 && only.CoveredSeconds==5 && only.AverageFps==.4 && only.PeakWindowFps==null && only.Trend.Count==0,
+            "no valid one-second exposure => unavailable peak rather than 0 or a 2.5s peak");
         var fewer=Set(99,20).Finish(Focus(2000),1000);
         Check(fewer.Low1Fps==null && fewer.Low01Fps==null && fewer.Frames==99,"short tails unavailable, not zero");
         var noPermille=Set(999).Finish(Focus(10000),1000);
