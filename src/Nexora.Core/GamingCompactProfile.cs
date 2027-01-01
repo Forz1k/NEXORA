@@ -15,7 +15,7 @@ internal static class GamingCompactProfile{
     // rendering authority and validation. No wrapper for clears, cues or legacy un-timed FPS.
     internal static byte[] Wrap(byte[] inner,ushort selection){
         if(!Valid(selection)||selection==0||inner.Length<32||!inner.AsSpan(0,4).SequenceEqual("NXG1"u8)||inner[5]!=1||inner[7]!=0||
-           inner.Length!=(inner[4] switch{1=>32,2=>56,3=>GamingIslandWire.ChartBytes,_=>-1})||
+           inner.Length!=(inner[4] switch{1=>32,2=>56,3 or 6=>GamingIslandWire.ChartBytes,_=>-1})||
            (inner[4]==1&&BinaryPrimitives.ReadUInt16LittleEndian(inner.AsSpan(28))!=ushort.MaxValue))throw new ArgumentOutOfRangeException(nameof(selection));
         var b=new byte[inner.Length+2];inner.CopyTo(b,0);b[7]=b[4];b[4]=5;BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(inner.Length),selection);return b;
     }

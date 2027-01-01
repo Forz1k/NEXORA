@@ -18,7 +18,7 @@ public partial class MainWindow
     private readonly ComboBox summaryAutoHide=new(){ItemsSource=new[]{"Скрывать итог через 5 с","Скрывать итог через 10 с","Скрывать итог через 20 с"},SelectedIndex=1};
     private readonly HashSet<string> emptyIslandGamePaths=new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlySet<string> IslandGamePaths()=>shareLifecycle.IsChecked==true&&CanEditGames?
-        ArmedGames.Where(p=>p.RecordSessions&&!p.HideGamingContext&&p.WorkerGrant==Guid.Empty).SelectMany(p=>p.Paths()).ToHashSet(StringComparer.OrdinalIgnoreCase):emptyIslandGamePaths;
+        ArmedGames.Where(p=>p.RecordSessions&&!p.HideGamingContext&&p.HudVisibility==0&&p.WorkerGrant==Guid.Empty).SelectMany(p=>p.Paths()).ToHashSet(StringComparer.OrdinalIgnoreCase):emptyIslandGamePaths;
     private bool LifecyclePermitted=>CanEditGames&&!gameWindowClosed&&!hubHistoryDamaged&&shareHubIsland.IsChecked==true&&
         shareLifecycle.IsChecked==true&&hubLink is {Closed:false};
     private void InstallLifecycleSettings(StackPanel panel){

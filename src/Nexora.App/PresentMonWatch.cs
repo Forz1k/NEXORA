@@ -13,6 +13,7 @@ public partial class MainWindow
     {
         internal readonly string Name=name;
         internal bool Alive=>!child.HasExited;
+        internal bool CleanupConfirmed {get;private set;}
         internal int Id=>child.Id;
         private int requested;
         internal void RequestStop(){
@@ -25,7 +26,7 @@ public partial class MainWindow
                 RequestStop();
                 using var bound=new CancellationTokenSource(5500);
                 await child.WaitForExitAsync(bound.Token).ConfigureAwait(false);
-                if(child.ExitCode!=0)throw new InvalidDataException("watchdog-cleanup-unverified");
+                if(child.ExitCode!=0)throw new InvalidDataException("watchdog-cleanup-unverified");CleanupConfirmed=true;
             }finally{pin.Dispose();child.Dispose();}
         }
     }
@@ -39,6 +40,8 @@ public partial class MainWindow
         return AcquireTraceWatchCore(ct,"--owned-gaming-trace-watch-qa-v1",1);
     }
 #endif
+    internal static Task<CaptureWatch> AcquireProfileTraceWatch(CancellationToken ct)=>
+        AcquireTraceWatchCore(ct,"--owned-gaming-profile-trace-v1",3);
     internal static Task<CaptureWatch> AcquireShortTraceWatch(CancellationToken ct)=>
         AcquireTraceWatchCore(ct,"--owned-gaming-trace-watch-v1",2);
     private static async Task<CaptureWatch> AcquireTraceWatchCore(CancellationToken ct,string flag,byte role)

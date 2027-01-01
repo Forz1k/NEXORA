@@ -130,14 +130,14 @@ public partial class MainWindow
         syncingHub=true;
         try {
             var p=SelectedGame;recordHub.IsEnabled=CanEditGames && !hubHistoryDamaged && p!=null && GamingHubSessions.IsSupported(p);
-            recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);SyncWorkerControl(p);SyncCompactSettings(p);hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
+            recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);SyncWorkerControl(p);SyncCompactSettings(p);RefreshProfileLeaseControl();hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
         }finally{syncingHub=false;}
     }
     private HubRecord[] ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)
     {
         if(hubHistoryDamaged)return [];
         var update=hubSessions.Advance(samples.Where(s=>s.Profile.WorkerGrant==Guid.Empty).ToArray(),consecutive,DateTimeOffset.UtcNow,tick);
-        activeHub=update.Live;SyncFrameCaptureTargets();RenderHubLive();AppendHubSessions(update.Ended);ReconcileHardware();RefreshHubHardware();SyncEndpointBatch();return update.Ended;
+        activeHub=update.Live;ObserveNextProfileFrameLease(samples,consecutive,tick);SyncFrameCaptureTargets();RenderHubLive();AppendHubSessions(update.Ended);ReconcileHardware();RefreshHubHardware();SyncEndpointBatch();return update.Ended;
     }
     private bool HubSensorDemand=>!gameWindowClosed && CanEditGames && !hubHistoryDamaged && hubSection.IsVisible && hubSection.IsExpanded &&
         hubSensors.IsChecked==true && activeHub.Any(s=>s.MatchedExecutable!=null) && profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Paused;

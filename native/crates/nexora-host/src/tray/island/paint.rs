@@ -1173,7 +1173,7 @@ impl PassiveStyle{
 #[link(name="kernel32")]
 unsafe extern "system" { fn GetTickCount64()->u64; }
 pub(super) fn visible_game(d:&Data)->Option<super::gaming_snapshot::View>{
-    d.live_gaming.get().and_then(|s|d.cue_projection(s,unsafe{GetTickCount64()})).map(|v|v.0)
+    d.live_gaming.get().and_then(|s|d.cue_projection(s,unsafe{GetTickCount64()})).map(|v|v.0).filter(|v|!v.hide_owned)
 }
 fn live_game_caption(seconds:u32,fps:Option<u16>)->String{
     match fps{

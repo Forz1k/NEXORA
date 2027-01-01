@@ -3,6 +3,9 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <cstdio>
+#ifdef NX_GH_PROFILE_QA
+#include "../gaming-hub-profile-v10/own_calls.h"
+#endif
 using Microsoft::WRL::ComPtr;
 static LRESULT CALLBACK Proc(HWND hwnd,UINT m,WPARAM w,LPARAM l) {
     if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
@@ -23,11 +26,24 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int){
         &sd,&swap,&d,nullptr,&ctx)))return 3;
     ComPtr<ID3D11Texture2D>back;ComPtr<ID3D11RenderTargetView>rt;
     if(FAILED(swap->GetBuffer(0,IID_PPV_ARGS(&back)))||FAILED(d->CreateRenderTargetView(back.Get(),nullptr,&rt)))return 4;
-    DWORD64 until=GetTickCount64()+65000;UINT tick=0;
+#ifdef NX_GH_PROFILE_QA
+    OwnCallProbe source;DWORD64 until=GetTickCount64()+655000;
+#else
+    DWORD64 until=GetTickCount64()+65000;
+#endif
+    UINT tick=0;
     while(GetTickCount64()<until){
         MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){if(m.message==WM_QUIT)return 0;TranslateMessage(&m);DispatchMessageW(&m);}
         float rgba[]={0.04f,float((++tick)%120)/600.f,0.28f,1};ctx->ClearRenderTargetView(rt.Get(),rgba);
-        if(FAILED(swap->Present(0,0)))return 5;Sleep(16);
+#ifdef NX_GH_PROFILE_QA
+        LARGE_INTEGER before{},after{};QueryPerformanceCounter(&before);
+        auto hr=swap->Present(0,0);QueryPerformanceCounter(&after);
+        if(!source.add(before.QuadPart,after.QuadPart,hr,GetForegroundWindow()==hwnd))return 6;
+        if(FAILED(hr))return 5;
+#else
+        if(FAILED(swap->Present(0,0)))return 5;
+#endif
+        Sleep(16);
     }
     return 0;
 }

@@ -158,6 +158,11 @@ fn main() -> ExitCode {
         return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
             .map_or(2,|(p,i)|tray::run_short_trace_watch(p,i)));
     }
+    #[cfg(windows)]
+    if let [flag,owner,identity]=&argv[..] && flag=="--owned-gaming-profile-trace-v1" {
+        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
+            .map_or(2,|(p,i)|tray::run_profile_trace_watch(p,i)));
+    }
     #[cfg(all(windows,nexora_pm_watch_qa))]
     if let [flag,owner,identity]=&argv[..] && flag=="--owned-gaming-trace-watch-qa-v1" {
         return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())

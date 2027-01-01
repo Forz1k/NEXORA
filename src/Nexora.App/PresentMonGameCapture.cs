@@ -136,6 +136,7 @@ internal static partial class PresentMonGameCapture
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045) || !generation.IsVerified || !GameProcessProbe.IsLocalGamePath(executable))
             return new("target-unavailable",null);
+        if(ProfileSourceQuarantined)return new("prior-cleanup-unconfirmed",null);
         if(!Single.Wait(0))return new("busy",null);
         try {return await Task.Run(()=>CaptureAsync(executable,generation,publish,cancel,alertScope,alertPermission,chartPermission)).ConfigureAwait(false);}
         catch(OperationCanceledException){return new(cancel.IsCancellationRequested?"cancelled":"deadline",null);}

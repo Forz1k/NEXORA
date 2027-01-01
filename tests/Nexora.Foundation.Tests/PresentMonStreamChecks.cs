@@ -3,6 +3,7 @@ internal static class PresentMonStreamChecks
 {
     internal static void Run()
     {
+        NextFrameLeaseChecks.Run();
         static void Need(bool b,string e){if(!b)throw new Exception("stream: "+e);}
         const long hz=1_000_000;
         var x=new PresentMonStreamWindow(hz);

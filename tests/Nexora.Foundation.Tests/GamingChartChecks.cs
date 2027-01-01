@@ -20,6 +20,13 @@ internal static class GamingChartChecks
         var b=GamingIslandWire.EncodeChart(99,69990,14,d,chart);
         Check(b.Length==680 && b[4]==3 && b[56]==chart.Bins.Length && BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(60))==chart.Frames);
         Check(GamingIslandWire.MakeChart(engine.View(19000,true),1000)==null);
+        var longChart=chart with{Frames=592000,CoveredMs=592000,ProfileLease=true};
+        var c=GamingIslandWire.EncodeChart(100,69990,592,d,longChart);
+        Check(c.Length==680 && c[4]==6 && BinaryPrimitives.ReadUInt32LittleEndian(c.AsSpan(64))==592000 &&
+            GamingCompactProfile.Wrap(c,GamingCompactProfile.Pack([1,2]))[7]==6);
+        foreach(var wrong in new[]{longChart with{ProfileLease=false},longChart with{Frames=600001,CoveredMs=600001}}){
+            try{GamingIslandWire.EncodeChart(101,69990,600,d,wrong);throw new Exception("long frame scope widened");}catch(ArgumentOutOfRangeException){}
+        }
         var badBin=chart.Bins[0] with{Joined=true};var bins=chart.Bins.ToArray();bins[0]=badBin;
         foreach(var bad in new[]{chart with{Frames=1},chart with{Average10=15000},chart with{Bins=bins},
             chart with{Low1=0},chart with{Low01=11000},chart with{CoveredMs=32000},chart with{Bins=[]}}){

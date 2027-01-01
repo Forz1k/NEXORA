@@ -1,5 +1,10 @@
 ## Gaming Hub · integration stages E5–E8 (not a release)
 
+### Gaming Hub E10 — isolated foreground measurement and native display control
+
+- Explicit [one future exact game generation](docs/GAMING_PROFILE_WINDOW_E10.md) and [profile visibility and shortcut](docs/gaming-hub/OVERLAY_POLICY.md). The ordinary guarded collector may observe a single bounded window of up to 600 s; no boot autorun, no background presents in foreground statistics, no automatic renewal.
+- Physical Win10, individual games, Vanguard/EAC/BattlEye, secondary-monitor behavior and the four-arm impact budget remain unqualified. The older short-frame archive and event cues must not be interpreted as a complete-game reconstruction.
+
 ### Gaming Hub E9 — isolated profile and interpretation candidate
 
 - [Profile presentation and local insights](docs/gaming-hub/PROFILE_INSIGHTS.md), [network source status](docs/GAMING_NETWORK_PROVENANCE.md). The closed-session report distinguishes actual captured segments from elapsed play. Optional local Aurora drafting does not call an AI, alter a profile or transmit data. No production merge.

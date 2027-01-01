@@ -17,7 +17,7 @@ public partial class MainWindow
     private FrameChoice? measuring;
     private CancellationTokenSource? measureToken;
     private bool frameControlsInstalled;
-    private readonly CheckBox liveFrameOpt=new(){Content="Показывать Present FPS во время замера (30 с)",Margin=new(0,6,0,2)};
+    private readonly CheckBox liveFrameOpt=new(){Content="Показывать Present FPS во время разрешённого замера",Margin=new(0,6,0,2)};
     private readonly CheckBox frameAdvisories=new(){Content="Сообщать о заметных изменениях ритма кадров",Margin=new(0,2,0,2)};
     private CancellationTokenSource? advisoryLease,chartLease;
     private readonly CheckBox shareFrameChart=new(){Content="Передавать график FPS и времени кадров в свой остров",Margin=new(0,2,0,2)};
@@ -49,7 +49,7 @@ public partial class MainWindow
 
     partial void InstallFrameReportImport(StackPanel target)
     {
-        if(frameControlsInstalled)return;frameControlsInstalled=true;InstallGamingIslandSource(target);
+        if(frameControlsInstalled)return;frameControlsInstalled=true;InstallGamingIslandSource(target);InstallProfileLeaseSettings(target);
         target.Children.Add(new TextBlock{Text="Измерение PresentMon · только выбранная игра, без записи экрана. После запуска вернись в игру. Результат относится к этой выборке, а не ко всей сессии.",TextWrapping=TextWrapping.Wrap});
         liveFrameOpt.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         target.Children.Add(frameTarget);target.Children.Add(liveFrameOpt);frameAdvisories.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
@@ -144,7 +144,7 @@ public partial class MainWindow
 
     partial void SyncFrameCaptureTargets()
     {
-        if(!frameControlsInstalled)return;PublishGamingIslandContext();
+        if(!frameControlsInstalled)return;RefreshProfileLeaseControl();PublishGamingIslandContext();
         if(measuring!=null && !FrameChoiceIsCurrent(measuring)){
             measureToken?.Cancel();visibleFrames=null;frameReceipt.Text="Целевой процесс изменился. Текущее значение FPS скрыто.";
         }

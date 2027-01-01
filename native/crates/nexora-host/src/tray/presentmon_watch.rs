@@ -1,4 +1,4 @@
-//! Packaged 30s capture guard; longer role compiled only for the isolated diagnostic build. This watchdog never opens a game or starts a provider.
+//! Package-anchored 30s manual / maximum 600s profile guards. The trial role remains diagnostic-only. This watchdog never opens a game or starts a provider.
 //! The sole logger name it can control is generated here and was verified absent before acknowledgement.
 use super::{clipboard_worker,package::{self,StudioPackage},Raw};
 use std::io::{self,Read,Write};
@@ -35,6 +35,7 @@ fn wait_input(parent:Raw,n:u32,limit:Duration)->io::Result<()>{
         if available>=n{return Ok(())}std::thread::sleep(Duration::from_millis(40));
     }
 }
+pub(super) fn run_profile(owner:u32,identity:&str)->u8{inner(owner,identity,3,615).map_or(2,|_|0)}
 pub(super) fn run_short(owner:u32,identity:&str)->u8{inner(owner,identity,2,45).map_or(2,|_|0)}
 #[cfg(nexora_pm_watch_qa)]
 pub(super) fn run_qa(owner:u32,identity:&str)->u8{inner(owner,identity,1,615).map_or(2,|_|0)}

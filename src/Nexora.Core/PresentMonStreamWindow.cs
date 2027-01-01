@@ -22,6 +22,9 @@ internal sealed class PresentMonStreamWindow
     private readonly Queue<StreamFramePoint> recent=new(62);
     // Exact largest ceil(MaxFrames/100); enough for both worst tails, without keeping an unbounded full trace.
     private readonly PriorityQueue<double,double> slow=new();
+    // A long chart may query tails every second. Reuse one <=80kB sort scratch rather than
+    // materialising fresh 10k-entry LINQ sort arrays on each completed meter bucket.
+    private double[]? tailScratch;
     private PresentMonFrame? rawPrevious;
     private long blockStart,blockEnd,runEnd,latestEnd,seen,count,excluded;
     private int inBlock,run,windows;
@@ -136,13 +139,18 @@ internal sealed class PresentMonStreamWindow
     internal StreamFrameTotals Finish()
     {
         CheckOpen();Drain();excluded+=pending.Count;pending.Clear();finished=true;advisories?.SourceLost();notice=null;focus.Clear();recent.Clear();
-        var totals=Totals();slow.Clear();chart=null;return totals;
+        var totals=Totals();slow.Clear();tailScratch=null;chart=null;return totals;
     }
     private StreamFrameTotals Totals()
     {
-        var worst=slow.UnorderedItems.Select(x=>x.Element).OrderDescending().ToArray();
+        if(count<300)return new(count,excluded,totalMs/1000,totalMs>=1000?1000*count/totalMs:null,null,null,windows>0?maxFps:null,windows);
+        var worst=tailScratch??=new double[MaxFrames/100];
+        int used=0;foreach(var slot in slow.UnorderedItems)worst[used++]=slot.Element;
+        Array.Sort(worst,0,used);
         double? Tail(int divisor,int min){if(count<min)return null;
-            int k=checked((int)((count+divisor-1)/divisor));return 1000*k/worst.AsSpan(0,k).ToArray().Sum();}
+            int k=checked((int)((count+divisor-1)/divisor));double sum=0;
+            for(int i=used-1;i>=used-k;i--)sum+=worst[i];
+            return 1000*k/sum;}
         return new(count,excluded,totalMs/1000,totalMs>=1000?1000*count/totalMs:null,Tail(100,300),Tail(1000,5000),
             windows>0?maxFps:null,windows);
     }

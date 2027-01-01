@@ -41,6 +41,8 @@ internal sealed class PresentMonAtomicChild : IDisposable
         try{return new StreamReader(new FileStream(owned,FileAccess.Read,4096,false),new UTF8Encoding(false,true));}
         catch{owned.Dispose();throw;}
     }
+    internal static PresentMonAtomicChild LaunchProfileWindow(string pinned,int pid,string ownedTrace,Func<bool> valid)=>
+        LaunchFixed(pinned,pid,ownedTrace,valid,600);
     internal static PresentMonAtomicChild LaunchShort(string pinned,int pid,string ownedTrace,Func<bool> valid)=>
         LaunchFixed(pinned,pid,ownedTrace,valid,30);
 #if NEXORA_PM_WATCH_QA

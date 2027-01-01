@@ -14,7 +14,7 @@ pub(super) fn decode(b:&[u8],meter:Option<(u64,u64,u16,Option<u32>)>)->Option<Ch
     let mut c=Chart{bins:[Bin::default();60],count:n,frames:u32at(60),coverage:u32at(64),
         avg:u16at(68),low:level(u16at(70)),low01:level(u16at(72))};
     let (a,t,expected)=(u64::from(c.avg)*2,u64::from(c.coverage)*2,u64::from(c.frames)*40_000);
-    if !(1..=1_000_000).contains(&c.frames) || c.frames<u32::from(n) || c.coverage+1<1000*u32::from(n) || !(949..=31000).contains(&c.coverage) ||
+    if !(1..=1_000_000).contains(&c.frames) || c.frames<u32::from(n) || u64::from(c.coverage)+1<1000*u64::from(n) || !(949..=if b[4]==6{600000}else{31000}).contains(&c.coverage) ||
        c.avg==0 || c.avg==u16::MAX || (a-1)*(t-1)>expected || (a+1)*(t+1)<expected ||
        c.low==Some(0)||c.low01==Some(0) || c.frames<300&&c.low.is_some() || c.frames<5000&&c.low01.is_some() ||
        c.low.is_some_and(|v|v>c.avg.saturating_add(1)) ||
@@ -60,6 +60,14 @@ mod tests{
         for i in [8,9,10]{let (q,s)=read_one(&mut r,i,||12000).unwrap();assert_eq!(q,i+1);
             if i==9{assert!(s.unwrap().project(12000).unwrap().0.chart.is_none());}else if i==10{assert!(s.is_none());}}
         assert!(r.is_empty());
+    }
+    #[test]fn separate_long_version_without_loosening_v3(){
+        let mut b=packet();b[4]=6;b[60..64].copy_from_slice(&29600u32.to_le_bytes());b[64..68].copy_from_slice(&592000u32.to_le_bytes());
+        assert_eq!(read_one(&mut &b[..],8,||12000).unwrap().1.unwrap().project(12000).unwrap().0.chart.unwrap().coverage,592000);
+        let mut wrapped=b.clone();wrapped[4]=5;wrapped[7]=6;wrapped.extend_from_slice(&17u16.to_le_bytes());
+        assert_eq!(read_one(&mut &wrapped[..],8,||12000).unwrap().1.unwrap().project(12000).unwrap().0.priority,17);
+        b[4]=3;assert!(read_one(&mut &b[..],8,||12000).is_err());
+        b[4]=6;for ms in [600001,u32::MAX]{b[64..68].copy_from_slice(&ms.to_le_bytes());assert!(read_one(&mut &b[..],8,||12000).is_err());}
     }
     #[test]fn reject_stubs_impossible_stats_impossible_connections_truncation_or_replay(){
         let b=packet();for n in 0..BYTES{assert!(read_one(&mut &b[..n],8,||12000).is_err());}

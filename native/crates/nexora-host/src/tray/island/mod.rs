@@ -463,6 +463,7 @@ struct Data {
     suppressed: Cell<bool>,
     game: Cell<bool>,
     live_gaming: Cell<Option<gaming_snapshot::Snapshot>>,
+    hide_owned_gaming:Cell<bool>,
     game_cue_gate:Cell<gaming_notice::Gate>,game_cue_open:Cell<Option<u64>>,
     game_chart_axis:Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
     suspended: Cell<bool>,
@@ -2137,7 +2138,7 @@ impl Data {
     fn visibility(&self) {
         self.watch_foreground();
         let w = self.window.get();
-        let hide = self.suspended.get() || self.game.get() || full_foreground(w, self.mon.get());
+        let hide = self.suspended.get() || self.game.get() || self.hide_owned_gaming.get() || full_foreground(w, self.mon.get());
         let changed = self.suppressed.replace(hide) != hide;
         if changed {
             self.next_volume_revision();
@@ -2345,7 +2346,7 @@ impl Island {
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
             game: Cell::new(false),
-            live_gaming:Cell::new(None),game_cue_gate:Cell::default(),game_cue_open:Cell::new(None),game_chart_axis:Cell::new(None),
+            live_gaming:Cell::new(None),hide_owned_gaming:Cell::new(false),game_cue_gate:Cell::default(),game_cue_open:Cell::new(None),game_chart_axis:Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
             page: Cell::new(Page::Home),
@@ -2492,7 +2493,7 @@ impl Island {
         self.data.toggle_media();
     }
     /// Authenticated read-only route, UI thread only. No exposure of game name or PID,
-    /// changing window visibility/size/focus, driver access, or enabling any profile.
+    /// an external window operation, focus claim, driver access, or enabling any profile.
     #[cfg(nexora_gaming_pair_probe)]
     pub(in crate::tray) fn qualify_owned_gaming_paint(&self)->std::io::Result<()>{gaming_pair_proof::write(self)}
     pub(in crate::tray) fn projected_game(&self,s:gaming_snapshot::Snapshot,now:u64)->Option<(gaming_snapshot::View,u64)>{
@@ -2500,6 +2501,11 @@ impl Island {
     }
     pub(in crate::tray) fn set_live_gaming(&self, sample: Option<gaming_snapshot::Snapshot>,pixels_changed:bool) {
         let prior=self.data.live_gaming.replace(sample);
+        let hide=sample.and_then(|s|s.project(gaming_snapshot::now())).is_some_and(|(v,_)|v.hide_owned);
+        let can_hide=self.data.hide_owned_gaming.get()||self.data.suppressed.get()||unsafe{IsWindowVisible(self.data.window.get())}!=0;
+        let hide=hide&&can_hide; // if already invisible for unknown reasons never acquire ownership of a future restore
+        if self.data.hide_owned_gaming.replace(hide)!=hide{self.data.visibility();} // only this HWND; global hides still win
+
         if prior.is_some_and(|s|s.has_cue()) && sample.is_none_or(|s|!s.has_cue()){
             let mut gate=self.data.game_cue_gate.get();gate.retire();self.data.game_cue_gate.set(gate);
         }

@@ -1,5 +1,9 @@
 ## Gaming Hub E4 candidate · interrupted duration checkpoints
 
+### Gaming Hub E10 · candidate, not a release
+
+One explicitly authorized foreground generation, one bounded measurement window; the gaming context can use adaptive windowed presentation, a chosen temporary system chord, or transient suppression of only the verified NEXORA Island. Losing focus cannot end the monitored game session or change a game setting.
+
 ### Gaming Hub E9 · isolated candidate, not a release
 
 Per-profile compact field priority and hidden gaming context use existing session-bound data. Local measured comparisons and explanations can prepare a reviewable Aurora draft; they do not send it. New frame captures report a source-checked approximately one-second peak; old saved reports keep their prior semantics. Hardware history now uses the selected-row theme and measured report viewport.
