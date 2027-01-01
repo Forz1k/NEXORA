@@ -32,6 +32,27 @@ internal static class PresentMonStreamChecks
         g.Observe(new(1400,2));g.Frame(new(1400,100));g.Observe(new(2000,2));g.Frame(new(2000,600));
         g.Observe(new(2100,2));g.Frame(new(2100,1));g.Frame(new(2200,100));
         var e=g.Finish();Need(e.Frames==3 && e.Excluded==5 && e.AveragePresentFps==null && e.Low1PresentFps==null,"focus/gap/inconsistent/late exclusions");
+        var stall=new PresentMonStreamWindow(1000);stall.Observe(new(1000,1));stall.Frame(new(1000,0));
+        for(int tick=1100;tick<=2000;tick+=100){stall.Observe(new(tick,1));stall.Frame(new(tick,100));}
+        Need(stall.View(2000).Current!=null,"baseline is real"); // 1s, 10 frames
+        for(int tick=2100;tick<=3500;tick+=100)stall.Observe(new(tick,1));
+        stall.Frame(new(3500,1500)); // overlong even though the previous window is still <2 seconds old
+        Need(stall.View(3500).Current==null && stall.View(3500).Recent.Length==1,"overlong stall cannot masquerade as current FPS");
+        for(int tick=3600;tick<=4500;tick+=100){stall.Observe(new(tick,1));stall.Frame(new(tick,100));}
+        Need(stall.View(4500).Current is {Frames:10},"fresh window recovers without bridging stall");
+        var all=stall.Finish();
+        Need(all.Frames==21 && Math.Abs(all.CoveredSeconds-3.5)<1e-8 && all.CompletedWindows==2 &&
+             Math.Abs(all.AveragePresentFps!.Value-6)<1e-8,"stall preserved in full raw aggregate");
+        var jam=new PresentMonStreamWindow(1000);jam.Observe(new(1000,1));jam.Frame(new(1000,0));
+        for(int tick=1100;tick<=2000;tick+=100){jam.Observe(new(tick,1));jam.Frame(new(tick,100));}
+        for(int tick=2100;tick<=4200;tick+=100)jam.Observe(new(tick,1));
+        Need(jam.View(4200).Current==null,"no FPS held when source is more than two seconds stale");
+        for(int tick=4300;tick<=4700;tick+=100)jam.Observe(new(tick,1));
+        jam.Frame(new(4700,2700));
+        Need(jam.View(4700).Current==null && jam.View(4700).Recent.Length==1,
+             "fresh delivery of a captured 2.7s gap cannot restore stale current");
+        var jamTotals=jam.Finish();Need(jamTotals.Frames==11 && Math.Abs(jamTotals.CoveredSeconds-3.7)<1e-8,
+             "genuine 2.7s interval remains in raw totals");
         var ring=new PresentMonStreamWindow(1000);ring.Observe(new(1000,1));ring.Frame(new(1000,0));ring.Observe(new(1100,1));
         try{ring.Frame(new(999,10));throw new Exception("timestamp accepted");}catch(InvalidDataException){}
     }

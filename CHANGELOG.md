@@ -1,3 +1,7 @@
+## Gaming Hub E4 candidate · interrupted duration checkpoints
+- Separate per-profile recovery opt-in, coalesced local writing, last-confirmed endpoint replay, immediate revoke and idempotent metadata history. No restart of game/ETW/profiles.
+- Physical four-arm planning and raw report analysis (requires actual hardware/game measurements).
+
 ## Gaming Hub E3 · scoped measured report candidate, not a release (2027-01-01)
 
 - Added optional source-timed online FPS during a user-started 30-second PresentMon capture. Publication requires a fresh confirmed target and independent opt-in; watching games is not an implicit authorization to capture them.

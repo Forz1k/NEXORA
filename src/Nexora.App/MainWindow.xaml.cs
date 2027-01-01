@@ -726,7 +726,7 @@ public partial class MainWindow : Window
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
         GamingNav.IsChecked=true;hubSection.IsExpanded=true;UpdateLayout();
         if(!hubSection.IsVisible || !hubLive.IsVisible || !hubLive.Text.Contains("Нет подтверждённых") ||
-            recordHub.IsEnabled || hubSensors.IsEnabled || frameMeasure.IsEnabled || frameTarget.Items.Count!=0 ||
+            recordHub.IsEnabled || hubRecoveryChoice.IsEnabled || endpointWriter!=null || hubSensors.IsEnabled || frameMeasure.IsEnabled || frameTarget.Items.Count!=0 ||
             hubActions.Any(x=>x.IsEnabled) || hubPast.Visibility!=Visibility.Collapsed || gameProbeTimer.IsEnabled || hubDevice.Text.Length!=0 || hubSystem.Text.Length!=0)
             throw new InvalidOperationException("Gaming Hub exposed capture or hardware in safe mode.");
         hubSection.BringIntoView();UpdateLayout();CaptureWindow(Path.Combine(store.DirectoryPath,"smoke-gaming-hub.png"));
@@ -735,6 +735,7 @@ public partial class MainWindow : Window
         UpdateLayout();CaptureWindow(Path.Combine(store.DirectoryPath,"smoke-gaming-hub-dark.png"));
         LightTheme.IsChecked=true;UpdateLayout();
         log.Write("gaming_hub_empty_and_safe_controls_verified");
+        VerifyFrameMeterRevocationSmoke();
         VerifyMeasuredReportForSmoke(store.DirectoryPath);
         hubSection.IsExpanded=false;
         VerifyCompactGamingProfileForSmoke(store.DirectoryPath);

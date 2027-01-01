@@ -5,7 +5,8 @@ namespace Nexora.Core;
 
 internal enum HubEnd { NoLongerRunning=1, GenerationChanged, ObservationStopped }
 internal sealed record HubRecord(Guid Id,string Game,DateTimeOffset StartUtc,int ElapsedSeconds,int ForegroundSeconds,HubEnd End);
-internal sealed record HubLive(Guid Id,string Game,GameProcessGeneration Generation,GameFocusState Focus,string? MatchedExecutable,int ElapsedSeconds,int ForegroundSeconds,DateTimeOffset LastConfirmedUtc,long LastConfirmedTick);
+internal sealed record HubLive(Guid Id,string Game,GameProcessGeneration Generation,GameFocusState Focus,string? MatchedExecutable,int ElapsedSeconds,int ForegroundSeconds,DateTimeOffset LastConfirmedUtc,long LastConfirmedTick)
+{ internal DateTimeOffset StartUtc {get;init;} internal Guid RecoveryGrant {get;init;} }
 internal sealed record HubUpdate(HubLive[] Live, HubRecord[] Ended);
 
 // Session observations are independent of whether NEXORA currently owns a Boost hold.
@@ -15,7 +16,7 @@ internal sealed class GamingHubSessions
     private sealed class Slot
     {
         internal GameProcessGeneration Confirming, Active;
-        internal Guid Id;
+        internal Guid Id,Grant;
         internal string Name="";
         internal string? Matched;
         internal DateTimeOffset PendingUtc, Start, LastConfirmedUtc;
@@ -66,7 +67,7 @@ internal sealed class GamingHubSessions
                 if(s.PreviousObserved && s.Focus==GameFocusState.Foreground && sample.Focus==s.Focus &&
                     tick>=s.LastVerified && Stopwatch.GetElapsedTime(s.LastVerified,tick)<=TimeSpan.FromSeconds(9))
                     s.FocusTicks+=tick-s.LastVerified;
-                s.Matched=sample.MatchedExecutable;s.Focus=sample.Focus;s.LastConfirmedUtc=utc;s.LastVerified=tick;s.PreviousObserved=true;
+                s.Grant=p.RecoveryGrant;s.Matched=sample.MatchedExecutable;s.Focus=sample.Focus;s.LastConfirmedUtc=utc;s.LastVerified=tick;s.PreviousObserved=true;
             }
             else
             {
@@ -93,7 +94,7 @@ internal sealed class GamingHubSessions
         var ended=new List<HubRecord>();foreach(var s in slots.Values)End(s,HubEnd.ObservationStopped,ended);
         slots.Clear();return ended.ToArray();
     }
-    private static HubLive Snapshot(Slot s)=>new(s.Id,s.Name,s.Active,s.Focus,s.PreviousObserved?s.Matched:null,Seconds(s.StartTick,s.LastVerified),Seconds(0,s.FocusTicks),s.LastConfirmedUtc,s.LastVerified);
+    private static HubLive Snapshot(Slot s)=>new(s.Id,s.Name,s.Active,s.Focus,s.PreviousObserved?s.Matched:null,Seconds(s.StartTick,s.LastVerified),Seconds(0,s.FocusTicks),s.LastConfirmedUtc,s.LastVerified){StartUtc=s.Start,RecoveryGrant=s.Grant};
     private static void End(Slot s,HubEnd why,List<HubRecord> ended)
     {
         if(!s.Active.IsVerified)return;
