@@ -21,6 +21,7 @@ try{
  for($i=0;$i -lt 120 -and !$s.HasExited;$i++){$s.Refresh();if($s.MainWindowHandle -ne 0){break};Start-Sleep -Milliseconds 100}
  if($s.HasExited -or !$s.MainWindowHandle -or $s.Path -ine $Studio){throw 'No exact ordinary Studio HWND'}
  $root=$ui::FromHandle($s.MainWindowHandle);if($root.Current.ProcessId -ne $s.Id){throw 'Changed owner'}
+ $more=WithId $root 'NavMoreToggle';$more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
  $nav=WithId $root 'GamingNav'
  $nav.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
  $hub=WithId $root 'GamingHubExpander';$hub.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()

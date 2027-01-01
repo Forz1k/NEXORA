@@ -54,9 +54,10 @@ function Witness($owner,$ownTarget){
  throw 'No exact live source'
 }
 Step 'begin' @{fixture_sha=(Get-FileHash $target).Hash;studio_sha=(Get-FileHash $studio).Hash;guard_sha=(Get-FileHash $guard).Hash;provider_sha=(Get-FileHash $provider).Hash}
+$ordinaryScopePassed=$false
 if($race){
  & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -STA -NoProfile -File "$PSScriptRoot/../gaming-hub-profile-v12/Read-OrdinaryControl.ps1" -Studio $studio -Target $target
- if($LASTEXITCODE){throw 'Ordinary UI scope probe failed'}
+ $ordinaryScopePassed=($LASTEXITCODE -eq 0);Step 'ordinary-visible-control' @{success=$ordinaryScopePassed;proceed_with_independent_collector_arms=$true}
 }
 $env:NEXORA_GAMING_PROFILE_LEASE_PROOF='1';$env:NEXORA_ISOLATED_CLIPBOARD_QA='1'
 $arms=if($race){,'race'}elseif($history){,'history'}else{@('crash','cycles')}
@@ -127,6 +128,7 @@ if($race){
  $cycles=@(1,4 | ForEach-Object {Get-Content -Raw "$env:RUNNER_TEMP/GamingHub-e10-cycle-$_.json"|ConvertFrom-Json})
  if($cycles.Count -ne 2 -or @($cycles | Where-Object { !$_.quiet -or !$_.passed -or $_.hard_cancel -or $_.terminal_clear -ne 1}).Count -ne 0){throw 'Terminal handling failed'}
  if(@($cycles|Where-Object {$_.dispatcher_terminal_seen}).Count -eq 0){throw 'No concurrent dispatcher/collector closing callbacks witnessed'}
+ if(!$ordinaryScopePassed){throw 'Separate actual ordinary UI scope probe did not qualify; source receipts retained'}
  return
 }
 if($history){return}
