@@ -61,7 +61,7 @@ jobs:
             ${{ runner.temp }}/smoke-gaming-measured-dark.png
             ${{ runner.temp }}/smoke-gaming-measured-compact.png
             ${{ runner.temp }}/gaming-measured-report.json
-            ${{ runner.temp }}/GamingHub-Guarded-30s.json
+            ${{ runner.temp }}/GamingHub-Guarded-30s*.json
             ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
             ${{ runner.temp }}/GamingHub-Hosted-Intervals.json
           retention-days: 1

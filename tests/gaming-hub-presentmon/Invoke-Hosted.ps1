@@ -13,12 +13,12 @@ function ConfirmExact($path) {
   $f=Get-Item -LiteralPath $path
   return $f.Length -eq 980320 -and !($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ieq $sha
 }
+. (Join-Path $PSScriptRoot 'Trace-ReadOnly.ps1')
 function AssertNoCollectors {
   $ps=@(Get-Process -Name 'PresentMon-2.6.1-x64' -ErrorAction SilentlyContinue)
   if($ps.Count){throw 'A collector is already active or did not terminate. No foreign process was killed.'}
-  $sessions=& "$env:SystemRoot/System32/logman.exe" query -ets 2>&1
-  if($LASTEXITCODE -ne 0){throw 'Cannot independently check ETW cleanup'}
-  if($sessions -match 'NEXORA-(?:GH|LIVE)-[a-fA-F0-9]{32}'){throw 'A Gaming Hub ETW logger still exists. No session was force-stopped.'}
+  $audit=Get-ProjectLoggers
+  if(!$audit.success -or $audit.project_count -ne 0){throw ("Unconfirmed global visible logger pre/postcondition: "+($audit|ConvertTo-Json -Compress))}
 }
 [void][IO.Directory]::CreateDirectory($work)
 if(Test-Path -LiteralPath $folder){throw 'Tool directory already exists; no files modified.'}
