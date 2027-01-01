@@ -55,7 +55,12 @@ internal static class GameProcessProbe
     private static bool IsPreferred(int pid,int preferredPid)=>preferredPid!=0 && pid==preferredPid;
 
     internal static (GamePresence State, GameProcessGeneration Generation, bool PreferredUnconfirmed) Observe(string executable,int preferredPid)
+        =>Observe(executable,preferredPid,findAmbiguity:false,out _);
+    private static (GamePresence State, GameProcessGeneration Generation, bool PreferredUnconfirmed) Observe(
+        string executable,int preferredPid,bool findAmbiguity,out bool ambiguous)
     {
+        ambiguous=false;
+        (GamePresence State, GameProcessGeneration Generation, bool PreferredUnconfirmed)? first=null;
         Process[] candidates;
         try { candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException)
@@ -95,7 +100,9 @@ internal static class GameProcessProbe
                     liveness = WaitForSingleObject(handle, 0);
                     if (liveness == 0) continue;
                     if (liveness != StillRunning) { uncertain = true; preferredUnconfirmed|=IsPreferred(candidate.Id,preferredPid); continue; }
-                    return (GamePresence.Running, new(candidate.Id, born), preferredUnconfirmed);
+                    if(first!=null){ambiguous=true;return first.Value;}
+                    first=(GamePresence.Running,new(candidate.Id,born),preferredUnconfirmed);
+                    if(!findAmbiguity)return first.Value;
                 }
                 catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException or UnauthorizedAccessException or System.Security.SecurityException)
                 { uncertain = true; preferredUnconfirmed|=IsPreferred(candidate.Id,preferredPid); }
@@ -104,14 +111,15 @@ internal static class GameProcessProbe
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException)
         { return (GamePresence.Unknown, default, preferredPid!=0); }
         finally { foreach (var candidate in candidates) candidate.Dispose(); }
-        return (uncertain ? GamePresence.Unknown : GamePresence.NotRunning, default, preferredUnconfirmed);
+        ambiguous|=uncertain;
+        return first ?? (uncertain ? GamePresence.Unknown : GamePresence.NotRunning, default, preferredUnconfirmed);
     }
 
     // Used by both Studio and the explicitly started desktop worker. No process mutation.
     internal static (GameProfileObservation[] Observations, (IntPtr Window, int Pid) Foreground) ReadBatch(
-        GameProfile[] watched, long started)
+        GameProfile[] watched, long started,bool hub=false)
     {
-        bool observeFocus=watched.Any(game=>game.ForegroundOnly);
+        bool observeFocus=watched.Any(game=>game.ForegroundOnly || (hub && game.RecordSessions));
         var foreground=observeFocus?GameProcessProbe.Foreground():default;
         var observations = new GameProfileObservation[watched.Length];
         for (int i = 0; i < watched.Length; i++)
@@ -121,47 +129,61 @@ internal static class GameProcessProbe
             var game=watched[i];
             var state=GamePresence.NotRunning;
             GameProcessGeneration generation=default;
+            string? matched=null;
             int preferredPid=game.ForegroundOnly?foreground.Pid:0;
-            bool preferredUnconfirmed=false;
+            bool preferredUnconfirmed=false,ambiguous=false,legacyComplete=false;
+            bool inspectAll=hub && game.RecordSessions;
+            GameProcessGeneration firstVerified=default;
             foreach (var path in game.Paths())
             {
                 if (!GameProcessProbe.IsLocalGamePath(path))
                 {
+                    ambiguous=true;
                     if (state!=GamePresence.Running) state=GamePresence.Unknown;
                     continue;
                 }
-                var probe=GameProcessProbe.Observe(path,preferredPid);
+                var probe=Observe(path,preferredPid,inspectAll,out bool ambiguousPath);
+                ambiguous|=ambiguousPath || probe.State==GamePresence.Unknown;
+                if(probe.State==GamePresence.Running){
+                    if(firstVerified.IsVerified && firstVerified!=probe.Generation)ambiguous=true;
+                    firstVerified=probe.Generation;
+                }
+                if(legacyComplete)continue; // Extra Hub evidence must never change existing Boost selection.
                 preferredUnconfirmed |= probe.PreferredUnconfirmed;
                 if (probe.State==GamePresence.Running)
                 {
                     state=GamePresence.Running;
-                    generation=probe.Generation;
+                    generation=probe.Generation;matched=path;
                     // An alternate EXE, or a later instance of the same EXE,
                     // can own the foreground while the first is in the background.
-                    if (preferredPid==0 || generation.Pid==preferredPid) break;
+                    if (preferredPid==0 || generation.Pid==preferredPid){
+                        if(!inspectAll)break;
+                        legacyComplete=true;
+                    }
                 }
                 else if (probe.State==GamePresence.Unknown && state!=GamePresence.Running)
                     state=GamePresence.Unknown;
             }
-            var focus=preferredPid==0 ? GameFocusState.Unknown :
-                generation.Pid==preferredPid ? GameFocusState.Foreground :
+            var focusPid=game.ForegroundOnly || (hub && game.RecordSessions) ? foreground.Pid : 0;
+            var focus=focusPid==0 ? GameFocusState.Unknown :
+                generation.Pid==focusPid ? GameFocusState.Foreground :
                 preferredUnconfirmed ? GameFocusState.Unknown : GameFocusState.Background;
-            observations[i]=new(game,state,generation,focus);
+            observations[i]=new(game,state,generation,focus,inspectAll && !ambiguous ? matched : null,inspectAll && ambiguous);
         }
         return (observations,foreground);
     }
 
     internal static void ValidateFreshness(GameProfileObservation[] observations,
-        (IntPtr Window,int Pid) foreground,long started)
+        (IntPtr Window,int Pid) foreground,long started,bool hub=false)
     {
         bool stale=Stopwatch.GetElapsedTime(started)>TimeSpan.FromSeconds(4);
-        bool crossedFocus=observations.Any(item=>item.Profile.ForegroundOnly) &&
+        bool crossedFocus=observations.Any(item=>item.Profile.ForegroundOnly || (hub && item.Profile.RecordSessions)) &&
             (foreground.Pid==0 || Foreground()!=foreground);
         for (int i=0;i<observations.Length;i++)
         {
             if (stale) observations[i]=observations[i] with {
-                Presence=GamePresence.Unknown,Generation=default,Focus=GameFocusState.Unknown };
-            else if (crossedFocus && observations[i].Profile.ForegroundOnly)
+                Presence=GamePresence.Unknown,Generation=default,Focus=GameFocusState.Unknown,MatchedExecutable=null };
+            else if (crossedFocus && (observations[i].Profile.ForegroundOnly || (hub && observations[i].Profile.RecordSessions)))
                 observations[i]=observations[i] with { Focus=GameFocusState.Unknown };
         }
     }
@@ -200,7 +222,7 @@ public partial class MainWindow
     private GameProfile? SelectedGame => GamePicker.SelectedItem as GameProfile;
     private bool CanEditGames => desktopAllowed && !gameLibraryReadOnly;
     private GameProfile[] ArmedGames => CanEditGames
-        ? gameLibrary.Games.Where(game => game.Auto).ToArray()
+        ? gameLibrary.Games.Where(game => game.Auto || (game.RecordSessions && GamingHubSessions.IsSupported(game))).ToArray()
         : [];
 
     private GameSessionRestrictions profileRestrictions;
@@ -273,6 +295,7 @@ public partial class MainWindow
         pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions; foregroundOnlyProfile.Click+=EditProfileRestrictions; cpuRamProfile.Click+=EditProfileRestrictions;
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
+        InitializeGamingHub();
         var historyPanel = (StackPanel)GameHistory.Parent;
         historyPanel.Children.Insert(historyPanel.Children.IndexOf(GameHistory),gameHistoryWriteStatus);
         gameProbeTimer.Tick += (_, _) => ProbeSelectedGame();
@@ -283,6 +306,8 @@ public partial class MainWindow
             gameProbeTimer.Stop();
             gameHistoryRetryTimer.Stop();
             gameProbeRevision++;
+            var ended=hubSessions.Stop();activeHub=[];SyncFrameCaptureTargets();RefreshHubHardware();
+            AppendHubSessions(ended);
             FinishGameHistory();
             FlushCompletedGameHistory();
         };
@@ -333,20 +358,29 @@ public partial class MainWindow
         }
         finally { gameControlsSyncing = false; }
 
+        RefreshGamingHubControls();
         RenderGameCards();
-        bool hasArmed=ArmedGames.Length>0;
+        var armed=ArmedGames;
+        var retained=hubSessions.Retain(armed); // Synchronous revoke on edit, not on the next timer.
+        activeHub=activeHub.Where(s=>retained.Contains(s.Id)).ToArray();SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();
+        bool hasArmed=armed.Length>0,hasAuto=armed.Any(g=>g.Auto);
+        if(!hasAuto && hasArmed){
+            SaveCompletedGameHistory(gameTimeline.Advance([],false,false,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp()).Finished);
+            if(gameBoost.Disarm(gaming)==GameBoostAction.Exit)SetGamingMode(false);
+        }
         RefreshProfileRestrictions(syncConsumers:hasArmed || !gameBoost.OwnsSession || !gaming);
         if (hasArmed)
         {
             if (!gameProbeTimer.IsEnabled)
             {
-                GameDetectionStatus.Text = "Ожидаем запуск игр с включённым авто-режимом.";
+                GameDetectionStatus.Text = hasAuto ? "Ожидаем запуск игр с включённым авто-режимом." : "Gaming Hub ожидает игру. Авто-режим выключен.";
                 gameProbeTimer.Start();
             }
         }
         else
         {
             gameProbeTimer.Stop();
+            ObserveHub([],false,Stopwatch.GetTimestamp());
             SaveCompletedGameHistory(gameTimeline.Advance([],false,false,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp()).Finished);
             if (gameBoost.Disarm(gaming) == GameBoostAction.Exit) SetGamingMode(false);
             GameDetectionStatus.Text = gameLibraryReadOnly
@@ -540,11 +574,14 @@ public partial class MainWindow
         try
         {
             bool observeFocus=watched.Any(game=>game.ForegroundOnly);
-            var (observation,focusSample)=await Task.Run(()=>GameProcessProbe.ReadBatch(watched,started));
+            var (observation,focusSample)=await Task.Run(()=>GameProcessProbe.ReadBatch(watched,started,hub:true));
             if (revision != gameProbeRevision || ArmedGames.Length == 0 || Dispatcher.HasShutdownStarted) return;
             bool consecutive = lastGameProbe is long prior && Stopwatch.GetElapsedTime(prior, started) <= TimeSpan.FromSeconds(9);
             lastGameProbe = started;
-            GameProcessProbe.ValidateFreshness(observation, focusSample, started);
+            GameProcessProbe.ValidateFreshness(observation, focusSample, started,hub:true);
+            ObserveHub(observation,consecutive,started);
+            observation=observation.Where(o=>o.Profile.Auto).ToArray();
+            if(observation.Length==0){GameDetectionStatus.Text="Авто-режим выключен. Наблюдение Gaming Hub не включает Boost.";return;}
             var actualState=GameLibraryData.MergePresence(observation.Select(o=>o.Presence));
             var state=GameLibraryData.MergePresence(observation.Select(o=>o.Eligible));
             var generations=observation.Where(o=>o.Eligible==GamePresence.Running).Select(o=>o.Generation).ToArray();

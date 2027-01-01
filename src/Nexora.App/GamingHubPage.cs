@@ -1,0 +1,190 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private readonly GamingHubSessions hubSessions=new();
+    private readonly CheckBox recordHub=new(){Content="Записывать игровые сессии этого профиля в Gaming Hub"};
+    private readonly TextBlock hubLive=new(){TextWrapping=TextWrapping.Wrap},hubNotice=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly ListBox hubPast=new(){MaxHeight=180};
+    private readonly List<HubRecord> unsavedHub=[];
+    private readonly Expander hubSection=new(){Header="Gaming Hub · игровые сессии",Margin=new(0,8,0,8)};
+    private readonly CheckBox hubSensors=new(){Content="Показывать показатели компьютера в этой панели"};
+    private readonly TextBlock hubSystem=new(){TextWrapping=TextWrapping.Wrap},hubDevice=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly WidgetCpuObservation hubCpu=new();
+    private const string Missing="Недоступно";
+    private bool hubReadingGpu;
+    private long hubHardwareRevision;
+    private bool syncingHub,hubHistoryDamaged;
+    private HubRecord[] savedHub=[];
+    private HubLive[] activeHub=[];
+
+    private void InitializeGamingHub()
+    {
+        recordHub.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
+        recordHub.Click+=(_,_)=>{
+            if(syncingHub || !CanEditGames || SelectedGame is not {} p || !GamingHubSessions.IsSupported(p))return;
+            ConfigureGameLibrary(gameLibrary.Put(p with {RecordSessions=recordHub.IsChecked==true}),p.Executable);
+        };
+        GameRuleContents.Children.Add(recordHub);
+        var panel=new StackPanel();
+        panel.Children.Add(new TextBlock{Text="Сессия сохраняется отдельно от интервалов Gaming Boost. Alt + Tab не завершает запись. Наблюдение работает, пока открыта Studio.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(hubLive);panel.Children.Add(hubPast);
+        var actions=new WrapPanel();
+        foreach(var (label,doIt) in new (string,Action)[]{
+            ("CSV",()=>ExportHub(true)),("JSON",()=>ExportHub(false)),
+            ("Удалить выбранную",()=>RemoveHub(false)),("Очистить историю",()=>RemoveHub(true))})
+        {
+            var b=new Button{Content=label,Margin=new(0,4,6,2)};b.Click+=(_,_)=>doIt();actions.Children.Add(b);
+        }
+        panel.Children.Add(actions);panel.Children.Add(hubNotice);
+        hubSensors.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
+        panel.Children.Add(hubSensors);panel.Children.Add(hubSystem);panel.Children.Add(hubDevice);
+        hubSection.Content=panel;
+        hubSection.Expanded+=(_,_)=>RefreshHubHardware();hubSection.Collapsed+=(_,_)=>RefreshHubHardware();
+        hubSection.IsVisibleChanged+=(_,_)=>RefreshHubHardware();hubSensors.Click+=(_,_)=>RefreshHubHardware();
+        InstallFrameReportImport(panel);
+        // Shared overview on the existing Gaming routes, not nested in legacy Boost parameters.
+        GamingPage.Children.Insert(1,hubSection);
+        if(CanEditGames) try { savedHub=GameLibrary.LoadHubHistory(); }
+        catch(Exception ex) when(HubError(ex)){hubHistoryDamaged=true;hubNotice.Text="История недоступна. Исходный файл оставлен без изменений.";}
+        RenderHubHistory();RenderHubLive();
+    }
+
+    // Actual isolated smoke window, not a rescaled preview. No desktop capture and no real game.
+    private void VerifyCompactGamingProfileForSmoke(string directory)
+    {
+        double oldWidth=Width,oldHeight=Height;
+        try
+        {
+            Width=760;Height=620;UpdateLayout();
+            GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            var grid=(Grid)GameLibraryCard.Parent;
+            var top=GamingHeroCard.TranslatePoint(new Point(),grid);
+            var bottom=GameLibraryCard.TranslatePoint(new Point(),grid);
+            var data=new{windowWidth=ActualWidth,windowHeight=ActualHeight,clientWidth=StudioRoot.ActualWidth,
+                viewportWidth=PageScroll.ViewportWidth,commonParentWidth=grid.ActualWidth,
+                row=Grid.GetRow(GameLibraryCard),col=Grid.GetColumn(GameLibraryCard),
+                heroTop=top.Y,heroHeight=GamingHeroCard.ActualHeight,heroWidth=GamingHeroCard.ActualWidth,
+                libraryTop=bottom.Y,libraryHeight=GameLibraryCard.ActualHeight,libraryWidth=GameLibraryCard.ActualWidth,
+                profileVisible=GameProfilePane.IsVisible,expanded=GameAdditionalOptions.IsExpanded,
+                heroVisible=GamingHeroCard.IsVisible,libraryVisible=GameLibraryCard.IsVisible};
+            File.WriteAllText(Path.Combine(directory,"smoke-gaming-compact.json"),JsonSerializer.Serialize(data));
+            GamingHeroCard.BringIntoView(new Rect(0,0,1,1));UpdateLayout();CaptureWindow(Path.Combine(directory,"smoke-gaming-compact.png"));
+            if(grid!=GamingHeroCard.Parent || !data.profileVisible || !data.expanded || !data.heroVisible || !data.libraryVisible ||
+                data.row!=1 || data.col!=0 || data.heroHeight<=0 || data.libraryHeight<=0 || data.heroWidth<=0 || data.libraryWidth<=0 ||
+                data.libraryTop<data.heroTop+data.heroHeight-0.01 || StudioClientWidth>=1190)
+                throw new InvalidOperationException("GAMING_COMPACT_PROFILE_GEOMETRY");
+        }
+        finally{Width=oldWidth;Height=oldHeight;GameTab25.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();}
+    }
+
+    private static bool HubError(Exception e)=>IsWallpaperError(e) || e is JsonException or System.Security.SecurityException;
+    private void RefreshGamingHubControls()
+    {
+        syncingHub=true;
+        try {
+            var p=SelectedGame;recordHub.IsEnabled=CanEditGames && !hubHistoryDamaged && p!=null && GamingHubSessions.IsSupported(p);
+            recordHub.IsChecked=p?.RecordSessions==true;hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;
+        }finally{syncingHub=false;}
+    }
+    private void ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)
+    {
+        if(hubHistoryDamaged)return;
+        var update=hubSessions.Advance(samples,consecutive,DateTimeOffset.UtcNow,tick);
+        activeHub=update.Live;SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();AppendHubSessions(update.Ended);
+    }
+    private bool HubSensorDemand=>!gameWindowClosed && CanEditGames && !hubHistoryDamaged && hubSection.IsVisible && hubSection.IsExpanded &&
+        hubSensors.IsChecked==true && activeHub.Any(s=>s.MatchedExecutable!=null) && profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Paused;
+    private async void RefreshHubHardware()
+    {
+        long revision=++hubHardwareRevision;
+        if(!HubSensorDemand){hubCpu.Reset();hubSystem.Text="";hubDevice.Text="";return;}
+        var shared=NamedRuntimePilot.ReadV14SystemOnDemand();var before=ReadOnlySystemCounters.Cpu(shared);
+        double? cpu=hubCpu.Observe(before);var ram=ReadOnlySystemCounters.Memory(shared);
+        hubSystem.Text="Весь компьютер · CPU "+(cpu is {} c?$"{c:0.#} %":Missing)+"  ·  RAM "+
+            (ram is {} m?$"{(m.Total-m.Available)/1073741824d:0.0} / {m.Total/1073741824d:0.0} ГиБ":Missing);
+        hubDevice.Text="GPU устройства · "+Missing;
+        if(profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Full || hubReadingGpu)return;
+        long started=Environment.TickCount64;hubReadingGpu=true;
+        try{
+            var sample=await ProcessLoad.SharedGpu.Read();
+            long now=Environment.TickCount64;
+            if(revision==hubHardwareRevision && HubSensorDemand && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full &&
+                now-started is >=0 and <=4000 && now-sample.Tick is >=0 and <=6000)
+                hubDevice.Text="NVIDIA #0 · показатели всей видеокарты, не процесса игры\n"+sample.Value.Text;
+        }catch(Exception e) when(e is Win32Exception or InvalidOperationException or NotSupportedException){}
+        finally{hubReadingGpu=false;}
+    }
+    private void RenderHubLive()
+    {
+        hubLive.Text=activeHub.Length==0?"Нет подтверждённых игровых сессий.":
+            string.Join("\n",activeHub.Select(s=>$"{s.Game} · {TimeSpan.FromSeconds(s.ElapsedSeconds):g} · "+
+                (s.MatchedExecutable==null?$"последнее подтверждение в {s.LastConfirmedUtc.ToLocalTime():HH:mm:ss}":s.Focus switch {GameFocusState.Foreground=>"активное окно",GameFocusState.Background=>"в фоне",_=>"фокус не подтверждён"})));
+    }
+    private static string EndLabel(HubEnd why)=>why switch{
+        HubEnd.NoLongerRunning=>"игра больше не обнаружена", HubEnd.GenerationChanged=>"сменился процесс",_=>"наблюдение остановлено"};
+    private void RenderHubHistory()=>hubPast.ItemsSource=savedHub.Select(s=>
+        $"{s.StartUtc.ToLocalTime():dd.MM HH:mm} · {s.Game} · {TimeSpan.FromSeconds(s.ElapsedSeconds):g} · {EndLabel(s.End)}").ToArray();
+    private void AppendHubSessions(HubRecord[] ended)
+    {
+        if(!CanEditGames || hubHistoryDamaged)return;
+        unsavedHub.AddRange(ended);
+        if(unsavedHub.Count>GameLibraryData.HistoryLimit)unsavedHub.RemoveRange(0,unsavedHub.Count-GameLibraryData.HistoryLimit);
+        if(unsavedHub.Count==0)return;
+        try {
+            var next=unsavedHub.AsEnumerable().Reverse().Concat(GameLibrary.LoadHubHistory()).DistinctBy(r=>r.Id)
+                .Take(GameLibraryData.HistoryLimit).ToArray();
+            GameLibrary.SaveHubHistory(next);savedHub=next;unsavedHub.Clear();RenderHubHistory();hubNotice.Text="";
+        }catch(Exception e) when(HubError(e)){hubNotice.Text="Запись не подтверждена. История не заменена.";log.Write("gaming_hub_history_write_failed");}
+    }
+    private void RemoveHub(bool all)
+    {
+        int i=hubPast.SelectedIndex;
+        if(!CanEditGames || hubHistoryDamaged || (savedHub.Length==0 && (!all || unsavedHub.Count==0)) || (!all && (i<0 || i>=savedHub.Length)))return;
+        if(MessageBox.Show(this,all?"Очистить историю Gaming Hub?":"Удалить выбранную сессию?","Gaming Hub",
+            MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        try{
+            var expected=savedHub;var current=GameLibrary.LoadHubHistory();
+            if(!expected.SequenceEqual(current)){savedHub=current;RenderHubHistory();hubNotice.Text="История изменилась. Выбери запись ещё раз.";return;}
+            var next=all?Array.Empty<HubRecord>():current.Where(r=>r.Id!=expected[i].Id).ToArray();
+            GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
+        }catch(Exception e) when(HubError(e)){hubNotice.Text="Удаление не подтверждено.";}
+    }
+    private void ExportHub(bool csv)
+    {
+        if(!CanEditGames || hubHistoryDamaged || savedHub.Length==0)return;
+        var dlg=new SaveFileDialog{FileName="NEXORA-Gaming-Hub",Filter=csv?"CSV (*.csv)|*.csv":"JSON (*.json)|*.json",OverwritePrompt=false};
+        if(dlg.ShowDialog(this)!=true)return;
+        try{
+            if(!string.Equals(Path.GetExtension(dlg.FileName),csv?".csv":".json",StringComparison.OrdinalIgnoreCase))return;
+            WallpaperLibrary.RequireLocal(dlg.FileName,false);
+            var contents=csv? "game,start_utc,observed_seconds,confirmed_foreground_seconds,end\r\n"+
+                string.Join("\r\n",savedHub.Select(s=>string.Create(CultureInfo.InvariantCulture,
+                    $"{Quote(s.Game)},{s.StartUtc:O},{s.ElapsedSeconds},{s.ForegroundSeconds},{s.End}"))):
+                JsonSerializer.Serialize(new{schema=1,kind="nexora_observed_game_sessions",sessions=savedHub},new JsonSerializerOptions{WriteIndented=true});
+            using var f=new FileStream(dlg.FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            f.Write(Encoding.UTF8.GetBytes(contents));f.Flush(true);hubNotice.Text="История экспортирована.";
+        }catch(Exception e) when(HubError(e)){hubNotice.Text="Экспорт не выполнен. Выбери новое имя на локальном диске.";}
+    }
+    private static string Quote(string s){
+        var trimmed=s.TrimStart();
+        if(trimmed.Length>0 && "=+-@".Contains(trimmed[0]))s="'"+s;
+        return "\""+s.Replace("\"","\"\"")+"\"";
+    }
+    partial void SyncFrameCaptureTargets();
+    partial void InstallFrameReportImport(StackPanel target);
+}

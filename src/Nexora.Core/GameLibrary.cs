@@ -15,6 +15,9 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CpuRamSummary { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RecordSessions { get; init; }
+
     internal IEnumerable<string> Paths()
     { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }
 }
@@ -103,7 +106,7 @@ internal sealed class GameHistoryOutbox
     }
 }
 
-public sealed class GameLibraryStore(string profile)
+public sealed partial class GameLibraryStore(string profile)
 {
     private readonly string path = Path.Combine(profile, "gaming-library-v1.json");
     private readonly string journal = Path.Combine(profile, "gaming-history-pending-v1.json");
