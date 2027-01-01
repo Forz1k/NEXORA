@@ -1,4 +1,3 @@
-#if NEXORA_PM_WATCH_QA
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -30,12 +29,21 @@ public partial class MainWindow
             }finally{pin.Dispose();child.Dispose();}
         }
     }
-    internal static async Task<CaptureWatch> AcquireTraceWatchQa(CancellationToken ct)
+#if NEXORA_PM_WATCH_QA
+    internal static Task<CaptureWatch> AcquireTraceWatchQa(CancellationToken ct)
     {
         if(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
             !NamedRuntimePilot.HasIslandPortableAnchor || IslandDigest==null)throw new InvalidDataException("unqualified-long-stream");
+        return AcquireTraceWatchCore(ct,"--owned-gaming-trace-watch-qa-v1",1);
+    }
+#endif
+    internal static Task<CaptureWatch> AcquireShortTraceWatch(CancellationToken ct)=>
+        AcquireTraceWatchCore(ct,"--owned-gaming-trace-watch-v1",2);
+    private static async Task<CaptureWatch> AcquireTraceWatchCore(CancellationToken ct,string flag,byte role)
+    {
+        if(!NamedRuntimePilot.HasIslandPortableAnchor || IslandDigest==null)throw new InvalidDataException("verified-package-required");
         string identity=NamedRuntimePilot.IslandLaunchIdentity();
         var pin=new FileStream(IslandFile,FileMode.Open,FileAccess.Read,FileShare.Read);
         Process? child=null;
@@ -43,17 +51,17 @@ public partial class MainWindow
             if(!Convert.ToHexString(await SHA256.HashDataAsync(pin,ct).ConfigureAwait(false)).Equals(IslandDigest,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("watchdog-pin");
             var psi=new ProcessStartInfo(IslandFile){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,WorkingDirectory=Environment.SystemDirectory};
-            psi.ArgumentList.Add("--owned-gaming-trace-watch-qa-v1");psi.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));psi.ArgumentList.Add(identity);
+            psi.ArgumentList.Add(flag);psi.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));psi.ArgumentList.Add(identity);
             psi.Environment.Clear();psi.Environment["SystemRoot"]=Path.GetDirectoryName(Environment.SystemDirectory);psi.Environment["PATH"]=Environment.SystemDirectory;
             child=Process.Start(psi)??throw new InvalidDataException("watchdog-launch");
             using var self=Process.GetCurrentProcess();var nonce=RandomNumberGenerator.GetBytes(16);
             var msg=IslandHello(1,(uint)self.Id,(ulong)self.StartTime.ToFileTimeUtc(),(ulong)child.StartTime.ToFileTimeUtc(),nonce);
-            "NXWG"u8.CopyTo(msg);
+            "NXWG"u8.CopyTo(msg);msg[5]=role;
             using var fence=CancellationTokenSource.CreateLinkedTokenSource(ct);fence.CancelAfter(9000);
             await child.StandardInput.BaseStream.WriteAsync(msg,fence.Token).ConfigureAwait(false);
             await child.StandardInput.BaseStream.FlushAsync(fence.Token).ConfigureAwait(false);
             byte[] answer=new byte[64];await child.StandardOutput.BaseStream.ReadExactlyAsync(answer,fence.Token).ConfigureAwait(false);
-            msg[5]=0x81;
+            msg[5]=(byte)(0x80|role);
             if(!CryptographicOperations.FixedTimeEquals(msg,answer.AsSpan(0,48)) || answer.AsSpan(48).IndexOfAnyExcept((byte)0)<0 || child.HasExited)throw new InvalidDataException("watchdog-origin");
             return new(child,pin,"NEXORA-LIVE-"+Convert.ToHexStringLower(answer.AsSpan(48)));
         }catch{
@@ -62,4 +70,3 @@ public partial class MainWindow
         }
     }
 }
-#endif

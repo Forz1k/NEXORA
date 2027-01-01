@@ -1,4 +1,4 @@
-//! Hosted long-stream qualification first. This watchdog never opens a game or starts a provider.
+//! Packaged 30s capture guard; longer role compiled only for the isolated diagnostic build. This watchdog never opens a game or starts a provider.
 //! The sole logger name it can control is generated here and was verified absent before acknowledgement.
 use super::{clipboard_worker,package::{self,StudioPackage},Raw};
 use std::io::{self,Read,Write};
@@ -35,8 +35,10 @@ fn wait_input(parent:Raw,n:u32,limit:Duration)->io::Result<()>{
         if available>=n{return Ok(())}std::thread::sleep(Duration::from_millis(40));
     }
 }
-pub(super) fn run(owner:u32,identity:&str)->u8{inner(owner,identity).map_or(2,|_|0)}
-fn inner(owner:u32,identity:&str)->io::Result<()>{
+pub(super) fn run_short(owner:u32,identity:&str)->u8{inner(owner,identity,2,45).map_or(2,|_|0)}
+#[cfg(nexora_pm_watch_qa)]
+pub(super) fn run_qa(owner:u32,identity:&str)->u8{inner(owner,identity,1,615).map_or(2,|_|0)}
+fn inner(owner:u32,identity:&str,role:u8,limit:u64)->io::Result<()>{
     if usize::BITS!=64 || owner==0 || owner!=package::parent_pid()? || !clipboard_worker::pipe_origin(owner){return Err(bad())}
     let raw=unsafe{OpenProcess(0x0010_1000,0,owner)};if raw.is_null() || raw.addr()==usize::MAX{return Err(bad())}
     let parent=unsafe{OwnedHandle::from_raw_handle(raw)};let ph=parent.as_raw_handle();
@@ -44,22 +46,24 @@ fn inner(owner:u32,identity:&str)->io::Result<()>{
     let _hold=StudioPackage::from_island_parent(owner,identity)?;
     wait_input(ph,48,Duration::from_secs(8))?;
     let mut hello=[0u8;48];io::stdin().read_exact(&mut hello)?;
-    if hello[..8]!=*b"NXWG\x01\x01\0\0" || hello[8..12]!=owner.to_le_bytes() || hello[12..16]!=[0;4] ||
+    if hello[..5]!=*b"NXWG\x01" || hello[5]!=role || hello[6..8]!=[0;2] || hello[8..12]!=owner.to_le_bytes() || hello[12..16]!=[0;4] ||
         hello[16..24]!=pg.to_le_bytes() || hello[24..32]!=cg.to_le_bytes() || hello[32..]==[0;16] ||
         !clipboard_worker::pipe_origin(owner){return Err(bad())}
     let mut token=[0;16];
     if unsafe{BCryptGenRandom(null_mut(),token.as_mut_ptr(),16,2)}<0 || token==[0;16]{return Err(bad())}
     let label=format!("NEXORA-LIVE-{}",token.iter().map(|b|format!("{b:02x}")).collect::<String>());
     let name=super::wide(&label);if inspect(&name,0).0!=ABSENT{return Err(bad())}
-    hello[5]=0x81;let mut output=io::stdout().lock();output.write_all(&hello)?;output.write_all(&token)?;output.flush()?;
+    hello[5]=0x80|role;let mut output=io::stdout().lock();output.write_all(&hello)?;output.write_all(&token)?;output.flush()?;
     let start=Instant::now();let mut instance=None;let mut acquired=false;
     // A hard-killed parent cannot extend this scope. No CLI-supplied logger name, PID or command.
-    while start.elapsed()<Duration::from_secs(615){
+    while start.elapsed()<Duration::from_secs(limit){
         let(rc,guid)=inspect(&name,0);
         if rc==0{
             if guid==[0;16] || instance.is_some_and(|x|x!=guid){return Err(bad())}
             if !acquired{instance=Some(guid);acquired=true; /* do not exit without cleanup on pipe loss */}
-        }else if rc==ABSENT && acquired{break}else if rc!=ABSENT{return Err(bad())}
+        }else if rc==ABSENT && acquired && role==1{break}else if rc!=ABSENT{return Err(bad())}
+        // Ordinary short capture: remain the package-attested guard even after ETW naturally ends,
+        // until its owner finishes draining CLI output and closes the sole input writer.
         if !acquired && start.elapsed()>=Duration::from_secs(10){break}
         if wait_input(ph,1,Duration::from_millis(if acquired{700}else{120})).is_ok(){break}
         let mut available=0;

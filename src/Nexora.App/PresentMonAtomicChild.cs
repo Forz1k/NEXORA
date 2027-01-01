@@ -1,4 +1,3 @@
-#if NEXORA_PM_WATCH_QA
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -42,7 +41,13 @@ internal sealed class PresentMonAtomicChild : IDisposable
         try{return new StreamReader(new FileStream(owned,FileAccess.Read,4096,false),new UTF8Encoding(false,true));}
         catch{owned.Dispose();throw;}
     }
-    internal static PresentMonAtomicChild Launch(string pinned,int pid,string ownedTrace,Func<bool> valid)
+    internal static PresentMonAtomicChild LaunchShort(string pinned,int pid,string ownedTrace,Func<bool> valid)=>
+        LaunchFixed(pinned,pid,ownedTrace,valid,30);
+#if NEXORA_PM_WATCH_QA
+    internal static PresentMonAtomicChild Launch(string pinned,int pid,string ownedTrace,Func<bool> valid)=>
+        LaunchFixed(pinned,pid,ownedTrace,valid,600);
+#endif
+    private static PresentMonAtomicChild LaunchFixed(string pinned,int pid,string ownedTrace,Func<bool> valid,int seconds)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045) || !Environment.Is64BitProcess || pid<=0 ||
             !string.Equals(pinned,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"NEXORA-PresentMon",PresentMonGameCapture.Asset),StringComparison.OrdinalIgnoreCase) ||
@@ -55,7 +60,7 @@ internal sealed class PresentMonAtomicChild : IDisposable
             var limit=new ExtendedLimit{Basic=new BasicLimit{Flags=0x2008,ActiveProcesses=1}};
             if(result.job.IsInvalid || !SetInformationJobObject(result.job,9,ref limit,144))throw Fail();
             using var input=new Pipe(true);using var output=new Pipe(false);using var error=new Pipe(false);
-            using var childThread=result.Spawn(pinned,pid,ownedTrace,input.Read,output.Write,error.Write);
+            using var childThread=result.Spawn(pinned,pid,ownedTrace,input.Read,output.Write,error.Write,seconds);
             var actual=new StringBuilder(1024);uint len=1024;
             if(!IsProcessInJob(result.process!,result.job,out bool assigned)||!assigned ||
                 !QueryFullProcessImageNameW(result.process!,0,actual,ref len) ||
@@ -65,7 +70,7 @@ internal sealed class PresentMonAtomicChild : IDisposable
             return result;
         }catch{result.Dispose();throw;}
     }
-    private SafeFileHandle Spawn(string exe,int pid,string trace,SafeFileHandle stdin,SafeFileHandle stdout,SafeFileHandle stderr)
+    private SafeFileHandle Spawn(string exe,int pid,string trace,SafeFileHandle stdin,SafeFileHandle stdout,SafeFileHandle stderr,int seconds)
     {
         nuint bytes=0;_=InitializeProcThreadAttributeList(IntPtr.Zero,2,0,ref bytes);
         if(bytes is 0 or >65536)throw Fail();
@@ -80,7 +85,7 @@ internal sealed class PresentMonAtomicChild : IDisposable
             var startup=new StartupEx{Info=new Startup{Size=112,Flags=0x100,Input=stdin.DangerousGetHandle(),Output=stdout.DangerousGetHandle(),Error=stderr.DangerousGetHandle()},Attributes=attr};
             string windir=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             env=GCHandle.Alloc(($"PATH={Environment.SystemDirectory}\0SystemRoot={windir}\0WINDIR={windir}\0\0").ToCharArray(),GCHandleType.Pinned);
-            var cmd=new StringBuilder($"\"{exe}\" --process_id {pid.ToString(CultureInfo.InvariantCulture)} --session_name {trace} --v1_metrics --qpc_time --output_stdout --no_console_stats --no_track_display --no_track_input --no_track_gpu --timed 600 --terminate_after_timed --terminate_on_proc_exit");
+            var cmd=new StringBuilder($"\"{exe}\" --process_id {pid.ToString(CultureInfo.InvariantCulture)} --session_name {trace} --v1_metrics --qpc_time --output_stdout --no_console_stats --no_track_display --no_track_input --no_track_gpu --timed {seconds.ToString(CultureInfo.InvariantCulture)} --terminate_after_timed --terminate_on_proc_exit");
             if(!CreateProcessW(exe,cmd,0,0,true,0x08080404,env.AddrOfPinnedObject(),Environment.SystemDirectory,ref startup,out var c))throw Fail();
             process=new SafeProcessHandle(c.Process,true);return new SafeFileHandle(c.Thread,true);
         }finally{
@@ -146,5 +151,3 @@ internal sealed class PresentMonAtomicChild : IDisposable
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetExitCodeProcess(SafeProcessHandle process,out uint code);
 
 }
-
-#endif

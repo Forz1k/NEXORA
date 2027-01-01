@@ -16,7 +16,7 @@ public partial class MainWindow
     private HubFrameReport[] storedWindows=[];
     private bool reportDamaged;
     private readonly TextBlock reportText=new(){TextWrapping=TextWrapping.Wrap,Margin=new(0,6,0,6)};
-    private readonly Canvas reportChart=new(){Height=92,ClipToBounds=true,Margin=new(0,6,0,4)};
+    private readonly Canvas reportChart=new(){Height=124,ClipToBounds=true,Margin=new(0,6,0,4)};
     private readonly ComboBox reportWindowChoice=new(){MinWidth=150,HorizontalAlignment=HorizontalAlignment.Left};
     private readonly TextBlock chartLabel=new(){TextWrapping=TextWrapping.Wrap};
     private readonly CheckBox comparePrevious=new(){Content="Сравнить измеренные окна с прошлой сессией той же игры"};
@@ -25,7 +25,7 @@ public partial class MainWindow
     private void InstallSessionReport(StackPanel parent)
     {
         var controls=new StackPanel();
-        foreach(var c in new FrameworkElement[]{reportText,reportWindowChoice,chartLabel,reportChart,comparePrevious})controls.Children.Add(c);
+        BuildMeasuredReportLayout(controls);
         var section=reportDetails;section.Content=controls;
         parent.Children.Add(section);
         hubPast.SelectionChanged+=(_,_)=>RefreshSessionReport();
@@ -43,22 +43,38 @@ public partial class MainWindow
         if(!safeMode || CanEditGames || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
            Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
-           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts"))
+           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts" or "refs/heads/feature/gaming-hub-v6-guarded-capture"))
             throw new InvalidOperationException("Isolated report smoke only");
         var temp=Environment.GetEnvironmentVariable("RUNNER_TEMP")??throw new InvalidOperationException();
         var source=new GameLibraryStore(Path.Combine(temp,"nx-gh-measured-report"));var before=savedHub;var prior=storedWindows;
+        var stages=new List<string>();
+        void Stage(string step){
+            stages.Add(step);
+            File.WriteAllText(Path.Combine(output,"gaming-measured-stages.json"),System.Text.Json.JsonSerializer.Serialize(new{schema=1,stages,
+                own_window=new{width=ActualWidth,height=ActualHeight,client_width=StudioClientWidth,grid_width=reportGrid.ActualWidth,
+                    columns=reportGrid.Columns,chart_width=reportChart.ActualWidth,chart_visible=reportChart.IsVisible,chart_nodes=reportChart.Children.Count,
+                    values=reportMetricValues.Count,selected_window=reportWindowChoice.SelectedIndex,events=eventList.Children.Count,
+                    exposed_actions=hubActions.Count(b=>b.IsEnabled)},history_rows=savedHub.Length,report_rows=storedWindows.Length}));
+        }
         try{
-            savedHub=source.LoadHubHistory();storedWindows=source.LoadFrameReports();
+            Stage("read-session-source");savedHub=source.LoadHubHistory();Stage("read-frame-source");storedWindows=source.LoadFrameReports();Stage("validate-closed-source");
             if(savedHub.Length!=1 || storedWindows.Length!=1 || savedHub[0].Game!="Стенд DirectX 11 · WARP" ||
                storedWindows[0].Session!=savedHub[0].Id || storedWindows[0].Windows.Length!=1 || storedWindows[0].Windows[0].Frames<100)
                 throw new InvalidDataException("Owned report evidence mismatch");
-            RenderHubHistory();hubPast.SelectedIndex=0;reportDetails.IsExpanded=true;RefreshSessionReport();UpdateLayout();
+            Stage("open-selected-real-report");RenderHubHistory();hubPast.SelectedIndex=0;reportDetails.IsExpanded=true;RefreshSessionReport();UpdateLayout();
             PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+reportDetails.TranslatePoint(new Point(),PageScroll).Y-8);UpdateLayout();
             DrawFrameHistory(SelectedWindow);
-            if(!reportChart.IsVisible || reportChart.Children.Count<1 || !reportText.Text.Contains("Стенд DirectX 11") ||
-               !reportText.Text.Contains("1% Low") || hubActions.Any(b=>b.IsEnabled))throw new InvalidOperationException("Measured report UI missing or unsafe");
-            CaptureWindow(Path.Combine(output,"smoke-gaming-measured-report.png"));
-            File.WriteAllText(Path.Combine(output,"gaming-measured-report.json"),FormatHubExport(false));
+            Stage("verify-real-scene");if(!reportChart.IsVisible || reportChart.Children.Count<1 || !reportText.Text.Contains("Стенд DirectX 11") ||
+               !reportMetricLabels.Contains("1% Low") || hubActions.Any(b=>b.IsEnabled))throw new InvalidOperationException("Measured report UI missing or unsafe");
+            Stage("verify-measured-cards");if(reportMetricValues.Count!=4||reportMetricValues[0].Text!=SelectedWindow!.MeanFps.ToString("0.#")||eventList.Children.Count==0)
+                throw new InvalidOperationException("Real metric cards, chart or event list missing");
+            var oldWidth=Width;var oldHeight=Height;bool dark=DarkTheme.IsChecked==true;
+            void Shot(string filename){UpdateLayout();PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+reportDetails.TranslatePoint(new Point(),PageScroll).Y-8);UpdateLayout();DrawFrameHistory(SelectedWindow);CaptureWindow(Path.Combine(output,filename));}
+            try{Stage("capture-light");LightTheme.IsChecked=true;Shot("smoke-gaming-measured-report.png");Stage("capture-dark");DarkTheme.IsChecked=true;Shot("smoke-gaming-measured-dark.png");
+                Stage("capture-compact");Width=760;Height=620;Shot("smoke-gaming-measured-compact.png");Stage("verify-760x620");
+                if(Math.Abs(ActualWidth-760)>1||Math.Abs(ActualHeight-620)>1||reportGrid.Columns>2||reportGrid.ActualWidth<=0||reportChart.ActualWidth<=108)throw new InvalidOperationException("Compact measured layout unavailable");
+            }finally{Width=oldWidth;Height=oldHeight;if(dark)DarkTheme.IsChecked=true;else LightTheme.IsChecked=true;UpdateLayout();}
+            Stage("write-real-export");File.WriteAllText(Path.Combine(output,"gaming-measured-report.json"),FormatHubExport(false));Stage("report-complete");
         }finally{reportDetails.IsExpanded=false;savedHub=before;storedWindows=prior;RenderHubHistory();RefreshSessionReport();}
     }
 
@@ -113,7 +129,8 @@ public partial class MainWindow
         var reports=storedWindows.Where(x=>ids.Contains(x.Session)).ToDictionary(x=>x.Session);
         if(!csv)return System.Text.Json.JsonSerializer.Serialize(new{schema=2,kind="nexora_observed_game_sessions",
             fps_scope="Only retained measured foreground application-present windows; no whole-session or displayed FPS.",
-            sessions=savedHub,measured_windows=reports.Values.ToArray()},new System.Text.Json.JsonSerializerOptions{WriteIndented=true});
+            sessions=savedHub,measured_windows=reports.Values.ToArray(),
+            measured_event_offsets=reports.Values.SelectMany(r=>r.Windows.Where(w=>w.Marks!=null).Select(w=>new{session=r.Session,window=w.Key,events=w.Marks!.Select(e=>new{milliseconds=e.AtMs,kind=e.Kind.ToString()}).ToArray()})).ToArray()},new System.Text.Json.JsonSerializerOptions{WriteIndented=true});
         string head="game,start_utc,observed_span_seconds,sampled_foreground_seconds,end,window_count,measured_seconds,measured_present_fps";
         return head+"\r\n"+string.Join("\r\n",savedHub.Select(s=>{
             string prefix=string.Create(CultureInfo.InvariantCulture,$"{Quote(s.Game)},{s.StartUtc:O},{s.ElapsedSeconds},{s.ForegroundSeconds},{s.End},");
@@ -133,41 +150,27 @@ public partial class MainWindow
                 reportWindowChoice.SelectedIndex=windows.Length>0?0:-1;
             }
             reportWindowChoice.Visibility=comparePrevious.Visibility=windows.Length>0?Visibility.Visible:Visibility.Collapsed;
-            var w=SelectedWindow;DrawFrameHistory(w);
+            var w=SelectedWindow;ResetReportDetails(w);DrawFrameHistory(w);
             if(reportDamaged){reportText.Text="Файл измерений недоступен. Исходные данные не изменены.";return;}
             if(entry==null){reportText.Text="Выбери завершённую сессию в истории.";return;}
             var duration=TimeSpan.FromSeconds(entry.ElapsedSeconds);
-            string baseText=entry.Game+" · "+duration.ToString("g")+" между наблюдениями. Время в фокусе по выборке: "+TimeSpan.FromSeconds(entry.ForegroundSeconds).ToString("g")+".";
-            if(w==null){reportText.Text=baseText+"\nДля этой сессии нет сохранённых замеров кадров. Вывод о FPS или стабильности невозможен.";return;}
+            string details=$"{entry.StartUtc.ToLocalTime():dd.MM · HH:mm}   ·   {duration:g} между наблюдениями   ·   {TimeSpan.FromSeconds(entry.ForegroundSeconds):g} в фокусе по выборке";
+            reportText.Text=entry.Game;reportSub.Text=details;
+            reportSub.Visibility=Visibility.Visible;
+            if(w==null){reportCoverage.Text="Сохранённых измерений кадров нет. FPS и стабильность оценить нельзя.";reportCoverage.Visibility=Visibility.Visible;return;}
             var(allFps,total)=HubFrameAnalysis.Weighted(windows);
-            string metric(double? v)=>v?.ToString("0.#",CultureInfo.CurrentCulture)??"Недоступно";
-            string text=baseText+$"\n{windows.Length} сохр. замер(а), {total:0.#} с принятых интервалов. Среднее только по этим кадрам: {allFps:0.#} FPS.";
-            text+=$"\nВыбранный замер: {w.MeanFps:0.#} FPS в среднем, максимум на секундном окне: {metric(w.Max1s)}, 1% Low: {metric(w.Low1)}, 0,1% Low: {metric(w.Low01)}. Принято {w.Frames} интервалов, исключено {w.Excluded}.";
-            text+=$"\nЛокальная диагностика: устойчивых замедлений {w.SlowRuns} ({w.SlowSeconds:0.#} с), групп длинных кадров {w.RepeatedHitches}.";
-            if(w.SlowRuns+w.RepeatedHitches>0)text+=" Проверь, повторяется ли это в той же сцене. Без сопоставимых датчиков причины установить нельзя.";
-            else text+=" В выбранном окне пороги не превышены. Это не оценка всей игры.";
+            FillReportCards(w);
+            reportCoverage.Text=$"Принято {w.Frames} интервалов, исключено {w.Excluded}. {windows.Length} зам. · {total:0.#} с суммарно · {allFps:0.#} Present FPS только за измеренные интервалы. "+
+                (w.Low01 is {} lower?$"0,1% Low: {lower:0.#} FPS.":"0,1% Low недоступен: нужно ≥ 5 000 принятых интервалов.");
+            reportCoverage.Visibility=Visibility.Visible;
+            ShowReportEvents(w);
             if(comparePrevious.IsChecked==true){
                 var previous=savedHub.Where(x=>x.Id!=entry.Id&&x.StartUtc<entry.StartUtc&&string.Equals(x.Game,entry.Game,StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(x=>x.StartUtc).Select(x=>storedWindows.FirstOrDefault(v=>v.Session==x.Id)).FirstOrDefault(x=>x!=null);
-                if(previous==null)text+="\nПредыдущего замера с тем же названием игры нет.";
-                else{var(fps,seconds)=HubFrameAnalysis.Weighted(previous.Windows);text+=$"\nПрошлые измеренные окна с тем же названием: {fps:0.#} FPS за {seconds:0.#} с; выбранная сессия: {allFps:0.#} FPS за {total:0.#} с. Сцены и настройки могли отличаться.";}
+                reportComparison.Visibility=Visibility.Visible;
+                if(previous==null)reportComparisonText.Text="Для этого названия игры предыдущих замеров нет.";
+                else{var(fps,seconds)=HubFrameAnalysis.Weighted(previous.Windows);reportComparisonText.Text=$"Сейчас: {allFps:0.#} FPS за {total:0.#} с\nРанее: {fps:0.#} FPS за {seconds:0.#} с\nСцены и настройки могли различаться.";}
             }
-            reportText.Text=text;
         }finally{loadingReport=false;}
-    }
-    private void DrawFrameHistory(HubFrameWindow? w)
-    {
-        reportChart.Children.Clear();var trend=w?.Trend??[];reportChart.Visibility=trend.Length>0?Visibility.Visible:Visibility.Collapsed;
-        chartLabel.Visibility=reportChart.Visibility;
-        if(trend.Length==0 || reportChart.ActualWidth<20)return;
-        double max=trend.Max(p=>p.MeanMs),end=trend[^1].EndMs,wide=reportChart.ActualWidth-8;
-        chartLabel.Text=$"Время кадра · среднее в измеренных блоках ~1 с · шкала 0–{max:0.#} мс";
-        // Separate bars intentionally avoid drawing a line across missing / Alt+Tab intervals.
-        foreach(var point in trend){
-            var rect=new System.Windows.Shapes.Rectangle{Width=Math.Clamp(wide*700/end,2,12),Height=Math.Max(1,80*point.MeanMs/max),
-                ToolTip=$"{point.EndMs/1000d:0.#} с: {point.MeanMs:0.##} мс/кадр"};
-            rect.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Accent");
-            Canvas.SetLeft(rect,Math.Clamp((point.EndMs/end)*wide,0,Math.Max(0,wide-rect.Width)));Canvas.SetTop(rect,84-rect.Height);reportChart.Children.Add(rect);
-        }
     }
 }

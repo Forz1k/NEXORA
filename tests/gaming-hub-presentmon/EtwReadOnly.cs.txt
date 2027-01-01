@@ -1,0 +1,52 @@
+// Test-only external oracle. QPC/ETW data, inaccessible names and unrelated session identities are not logged.
+// https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-queryalltracesw
+// https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-controltracew
+using System;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+namespace NexoraHostedQA {
+public static class ReadOnlyEtw {
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint ControlTraceW(ulong handle,string name,IntPtr properties,uint operation);
+    [DllImport("advapi32.dll",ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint QueryAllTracesW([In,Out] IntPtr[] properties,uint capacity,out uint count);
+    // EVENT_TRACE_PROPERTIES x64: sizeof=120, WNODE_HEADER.BufferSize=0,
+    // LogFileNameOffset=112, LoggerNameOffset=116. Two independent 1024+ UTF16 buffers.
+    private const int Size=16504, Name=120, FileName=8312;
+    private static readonly byte[] seed=Seed();
+    private static byte[] Seed(){var b=new byte[Size];Array.Copy(BitConverter.GetBytes(Size),b,4);
+        Array.Copy(BitConverter.GetBytes(FileName),0,b,112,4);Array.Copy(BitConverter.GetBytes(Name),0,b,116,4);return b;}
+    public static uint Exact(string name) {
+        if(IntPtr.Size!=8 || !Regex.IsMatch(name,@"\ANEXORA-LIVE-[0-9a-f]{32}\z"))throw new ArgumentException("unexpected owned name");
+        var p=Marshal.AllocHGlobal(Size);
+        try{Marshal.Copy(seed,0,p,Size);return ControlTraceW(0,name,p,0);}finally{Marshal.FreeHGlobal(p);}
+    }
+    // Return only status, bounded count of visible sessions, and whether a project-scoped logger exists.
+    public static uint[] Inventory() {
+        if(IntPtr.Size!=8)return new uint[]{87,0,0};
+        for(int cap=64;cap<=512;cap*=2){
+            var ptr=new IntPtr[cap];
+            try{
+                for(int i=0;i<cap;i++){ptr[i]=Marshal.AllocHGlobal(Size);Marshal.Copy(seed,0,ptr[i],Size);}
+                uint count;uint status=QueryAllTracesW(ptr,(uint)cap,out count);
+                if(status==234 && count>cap && cap<512)continue;
+                if(status!=0 || count>cap)return new uint[]{status==0?234u:status,count,0};
+                uint matches=0;
+                for(int i=0;i<count;i++){
+                    int offset=Marshal.ReadInt32(ptr[i],116);
+                    if(offset<120 || offset>=Size-2 || offset%2!=0)return new uint[]{13,count,0};
+                    var addr=IntPtr.Add(ptr[i],offset);int n=0,limit=(Size-offset)/2;
+                    while(n<limit && Marshal.ReadInt16(addr,n*2)!=0)++n;
+                    if(n==limit)return new uint[]{13,count,0};
+                    // Unrelated names are never returned or written to disk.
+                    if(Regex.IsMatch(Marshal.PtrToStringUni(addr,n),@"\ANEXORA-(?:GH|LIVE)-[0-9a-fA-F]{32}\z"))matches++;
+                }
+                return new uint[]{0,count,matches};
+            }finally{foreach(var p in ptr)if(p!=IntPtr.Zero)Marshal.FreeHGlobal(p);}
+        }
+        return new uint[]{234,0,0};
+    }
+}
+}

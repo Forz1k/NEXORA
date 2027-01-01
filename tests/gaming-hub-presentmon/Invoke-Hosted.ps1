@@ -1,5 +1,5 @@
 # Only disposable GitHub-hosted runner; never install/alter a dependency on someone's PC.
-[CmdletBinding()]param([switch]$LongQualification)
+[CmdletBinding()]param([switch]$LongQualification,[switch]$GuardedQualification)
 $ErrorActionPreference='Stop'
 if(!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)){throw 'Hosted Windows only'}
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
@@ -13,12 +13,12 @@ function ConfirmExact($path) {
   $f=Get-Item -LiteralPath $path
   return $f.Length -eq 980320 -and !($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ieq $sha
 }
+. (Join-Path $PSScriptRoot 'Trace-ReadOnly.ps1')
 function AssertNoCollectors {
   $ps=@(Get-Process -Name 'PresentMon-2.6.1-x64' -ErrorAction SilentlyContinue)
   if($ps.Count){throw 'A collector is already active or did not terminate. No foreign process was killed.'}
-  $sessions=& "$env:SystemRoot/System32/logman.exe" query -ets 2>&1
-  if($LASTEXITCODE -ne 0){throw 'Cannot independently check ETW cleanup'}
-  if($sessions -match 'NEXORA-(?:GH|LIVE)-[a-fA-F0-9]{32}'){throw 'A Gaming Hub ETW logger still exists. No session was force-stopped.'}
+  $audit=Get-ProjectLoggers
+  if(!$audit.success -or $audit.project_count -ne 0){throw ("Unconfirmed global visible logger pre/postcondition: "+($audit|ConvertTo-Json -Compress))}
 }
 [void][IO.Directory]::CreateDirectory($work)
 if(Test-Path -LiteralPath $folder){throw 'Tool directory already exists; no files modified.'}
@@ -48,6 +48,7 @@ try {
   "@echo off`r`ncall `"$vc`" >nul || exit /b 1`r`ncl /nologo /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE `"$cpp`" /Fe:`"$renderer`" /link /SUBSYSTEM:WINDOWS d3d11.lib user32.lib dxgi.lib" | Set-Content -Encoding ascii -LiteralPath $bat
   Push-Location $work
   try {& $env:ComSpec /d /c $bat;if($LASTEXITCODE -ne 0){throw 'Synthetic D3D11 renderer compilation failed'}}finally{Pop-Location}
+  if($GuardedQualification){if($LongQualification){throw "Ambiguous scope"};& (Join-Path $PSScriptRoot 'Invoke-OrdinaryGuard.ps1') -Renderer $renderer;return}
   if($LongQualification){& (Join-Path $PSScriptRoot 'Invoke-LongScope.ps1') -Renderer $renderer;return}
   $project=Join-Path $PSScriptRoot 'HubFrameProbe.csproj'
   dotnet build $project -c Release --nologo -warnaserror
