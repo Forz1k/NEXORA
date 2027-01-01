@@ -35,7 +35,11 @@ public partial class MainWindow
             var card=new Border{Child=box,Padding=new(9,7,9,7),Margin=new(0,2,6,2),CornerRadius=new(8)};
             card.SetResourceReference(Border.BackgroundProperty,"Elevated");reportGrid.Children.Add(card);
         }
-        reportGrid.SizeChanged+=(_,_)=>{int cols=reportGrid.ActualWidth<265?1:reportGrid.ActualWidth<480?2:4;if(cols!=reportGrid.Columns)reportGrid.Columns=cols;};
+        // A 760-DIP shell is a two-column surface even if the inner card still exceeds 480 DIP.
+        // Changes to the host and the actual content can arrive in either measure/arrange order.
+        void Reflow(){double available=reportGrid.ActualWidth;int cols=available<265?1:(StudioClientWidth<900||available<520?2:4);
+            if(cols!=reportGrid.Columns)reportGrid.Columns=cols;}
+        reportGrid.SizeChanged+=(_,_)=>Reflow();StudioRoot.SizeChanged+=(_,_)=>Reflow();
         chartLabel.FontWeight=FontWeights.SemiBold;chartLabel.Margin=new(0,5,0,0);reportCoverage.FontSize=12;
         reportCoverage.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
         var compare=new StackPanel();compare.Children.Add(ReportLabel("Сравнение замеров",13,"Ink",true));compare.Children.Add(reportComparisonText);
