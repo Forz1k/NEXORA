@@ -164,7 +164,7 @@ pub(super) fn own_fixture(key: TrackKey, path: &std::path::Path) -> Option<Pendi
     );
     // Additional private artwork regression branch: accept only this process's exact
     // synthetic fixture in the hosted runner temp directory, never a user-picked file.
-    let art_fixture = matches!(
+    let art_opted_in = matches!(
         std::env::var("GITHUB_REF").as_deref(),
         Ok("refs/heads/design/island-31-media-art"
             | "refs/heads/design/island-3-1-liquid-motion"
@@ -176,16 +176,24 @@ pub(super) fn own_fixture(key: TrackKey, path: &std::path::Path) -> Option<Pendi
             | "refs/heads/design/island-3-1-6-final-readiness"
             | "refs/heads/design/island-3-1-7-visual-perfection"
             | "refs/heads/design/island-3-1-8-visual-performance")
-    ) && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("Forz1k/NEXORA")
+    ) && std::env::var("NEXORA_ISLAND_ART_QA").as_deref() == Ok("1");
+    // The full integration gate uses only the existing current-process create_new
+    // fixture. It does not enable private artwork QA or broaden a product file picker.
+    let integration_opted_in = std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var("GITHUB_REF").as_deref()
+            == Ok("refs/heads/feature/gaming-hub-v14-integration-qualification")
+        && std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref() == Ok("1")
+        && std::env::var("NEXORA_GAMING_INTEGRATION_LRC_QA").as_deref() == Ok("1");
+    let own_bounded_fixture = (art_opted_in || integration_opted_in)
+        && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("Forz1k/NEXORA")
         && std::env::var("GITHUB_EVENT_NAME").as_deref() == Ok("push")
-        && std::env::var("NEXORA_ISLAND_ART_QA").as_deref() == Ok("1")
         && std::env::var_os("RUNNER_TEMP").is_some_and(|v| {
             std::path::PathBuf::from(v)
                 .join(format!("nexora-island-lyrics-{}.lrc", std::process::id()))
                 == path
         });
     assert!(
-        art_fixture
+        own_bounded_fixture
             || matches!(
                 std::env::var("GITHUB_REF").as_deref(),
                 Ok("refs/heads/feature/island-media-ui-v2"

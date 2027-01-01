@@ -37,6 +37,7 @@ jobs:
       - name: Optional real GSMTC synthetic fixture (no music, no external session)
         env:
           NEXORA_ISLAND_HOSTED_HWND: '1'
+          NEXORA_GAMING_INTEGRATION_LRC_QA: ${{ github.ref == 'refs/heads/feature/gaming-hub-v14-integration-qualification' && github.event_name == 'push' && '1' || '0' }}
         run: cargo test --locked --offline --manifest-path media-experiment/Cargo.toml --bin nexora-host native_media_owned_fixture -- --ignored --test-threads=1 --nocapture
         working-directory: native
       - name: Two real synthetic SMTC sessions if exposed by hosted shell (no audio)
