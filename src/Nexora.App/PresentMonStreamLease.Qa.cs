@@ -12,10 +12,11 @@ namespace Nexora.App;
 internal static partial class PresentMonGameCapture
 {
     internal static async Task<(string Status,StreamFrameTotals? Totals)> StreamHostedLease(string executable,GameProcessGeneration gen,
-        Action<StreamFrameView?> publish,CancellationToken cancel,Action<string,int>? acquired=null)
+        Action<StreamFrameView?> publish,CancellationToken cancel,Action<string,int>? acquired=null,Action<PresentMonFrame>? raw=null,Action<PresentMonFocus>? observing=null)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045) || !gen.IsVerified || !GameProcessProbe.IsLocalGamePath(executable))return("target-unavailable",null);
         if(!Single.Wait(0))return("busy",null);
+        int ended=0;void Revoke(){if(Interlocked.Exchange(ref ended,1)==0)publish(null);}
         try{
             return await Task.Run(async () => {
                 using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(TimeSpan.FromSeconds(605));var ct=limit.Token;
@@ -29,7 +30,7 @@ internal static partial class PresentMonGameCapture
                     if(PrivateTrace(watchdog.Name,0)!=4201)throw new InvalidDataException("trace-preflight");
                 using var child=PresentMonAtomicChild.Launch(exe,gen.Pid,watchdog.Name,()=>Valid() && watchdog.Alive);
                 var online=new PresentMonStreamWindow(Stopwatch.Frequency);var gate=new object();
-                var parsed=new PresentMonFrames(Path.GetFileName(executable),gen.Pid,r=>{lock(gate)online.Frame(r);},false);
+                var parsed=new PresentMonFrames(Path.GetFileName(executable),gen.Pid,r=>{lock(gate){raw?.Invoke(r);online.Frame(r);}},false);
                 Task stdout=Task.Run(()=>ReadStdoutAsync(child.Output,parsed,ct,192*1024*1024));
                 Task<bool> stderr=Task.Run(()=>ReadStderrAsync(child.Error,ct));
                 long begin=Stopwatch.GetTimestamp(),last=0;bool bound=false;
@@ -42,7 +43,7 @@ internal static partial class PresentMonGameCapture
                         var (w,pid)=GameProcessProbe.Foreground();long tick=Stopwatch.GetTimestamp();
                         StreamFrameView? v=null;
                         lock(gate){
-                            online.Observe(new(tick,pid==gen.Pid?w:0));
+                            var f=new PresentMonFocus(tick,pid==gen.Pid?w:0);observing?.Invoke(f);online.Observe(f);
                             if(tick-last>=Stopwatch.Frequency/4){last=tick;v=online.View(tick);}
                         }
                         if(v!=null){
@@ -56,7 +57,7 @@ internal static partial class PresentMonGameCapture
                     if(!bound || child.Code!=0 || await stderr.ConfigureAwait(false))throw new InvalidDataException("etw-unavailable-or-warning");
                     return ("measured-lease",online.Finish());
                 }finally{
-                    publish(null);limit.Cancel();
+                    Revoke();limit.Cancel();
                     if(!child.Exited){
                         watchdog.RequestStop();
                         for(int i=0;i<15 && !child.Exited;i++)await Task.Delay(100).ConfigureAwait(false);
@@ -72,7 +73,7 @@ internal static partial class PresentMonGameCapture
         }catch(OperationCanceledException){return(cancel.IsCancellationRequested?"cancelled":"deadline",null);}
         catch(InvalidDataException e){return(e.Message,null);}
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or NotSupportedException or ArgumentException){return("source-unavailable",null);}
-        finally{try{publish(null);}finally{Single.Release();}}
+        finally{try{Revoke();}finally{Single.Release();}}
     }
 }
 #endif

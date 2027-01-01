@@ -3,12 +3,15 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <cstdio>
+#include <cwchar>
 using Microsoft::WRL::ComPtr;
 static LRESULT CALLBACK Proc(HWND hwnd,UINT m,WPARAM w,LPARAM l) {
     if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
     return DefWindowProcW(hwnd,m,w,l);
 }
-int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int){
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command,int){
+    // Separate test-only arm; manipulates ONLY this window, never injects Alt+Tab or global input.
+    bool fullLease=command!=nullptr && std::wcscmp(command,L"--owned-full-lease")==0;
     WNDCLASSW c{};c.lpfnWndProc=Proc;c.hInstance=h;c.lpszClassName=L"NexoraHostedPresentQA";
     if(!RegisterClassW(&c))return 1;
     HWND hwnd=CreateWindowExW(0,c.lpszClassName,L"NEXORA synthetic DXGI test",WS_OVERLAPPEDWINDOW,
@@ -23,9 +26,16 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int){
         &sd,&swap,&d,nullptr,&ctx)))return 3;
     ComPtr<ID3D11Texture2D>back;ComPtr<ID3D11RenderTargetView>rt;
     if(FAILED(swap->GetBuffer(0,IID_PPV_ARGS(&back)))||FAILED(d->CreateRenderTargetView(back.Get(),nullptr,&rt)))return 4;
-    DWORD64 until=GetTickCount64()+65000;UINT tick=0;
+    DWORD64 birth=GetTickCount64(),until=birth+(fullLease?640000:65000);UINT tick=0;
+    bool hid=false,restored=false,stalled=false;
     while(GetTickCount64()<until){
         MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){if(m.message==WM_QUIT)return 0;TranslateMessage(&m);DispatchMessageW(&m);}
+        if(fullLease){
+            DWORD64 elapsed=GetTickCount64()-birth;
+            if(elapsed>=100000 && !hid){ShowWindow(hwnd,SW_MINIMIZE);hid=true;}
+            if(elapsed>=116000 && !restored){ShowWindow(hwnd,SW_RESTORE);SetForegroundWindow(hwnd);restored=true;}
+            if(elapsed>=200000 && !stalled){Sleep(2750);stalled=true;}
+        }
         float rgba[]={0.04f,float((++tick)%120)/600.f,0.28f,1};ctx->ClearRenderTargetView(rt.Get(),rgba);
         if(FAILED(swap->Present(0,0)))return 5;Sleep(16);
     }
