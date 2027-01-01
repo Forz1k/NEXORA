@@ -1,0 +1,66 @@
+name: Gaming Hub V1.1 native visual qualification
+on:
+  push:
+    branches: [feature/gaming-hub-v1-1-physical-visual, feature/gaming-hub-v1-1-visual-qa]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Pinned Rust, strict native, isolated fixture inside own HWND only
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
+          cargo +1.100.1 clippy --locked --manifest-path native/media-experiment/Cargo.toml --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Strict Clippy failed'}
+          python -m pip install --only-binary=:all: Pillow==11.3.0
+          if($LASTEXITCODE){throw 'PNG encoder unavailable'}
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'GH1-1-visual-isolation'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA -ErrorAction Stop | Out-Null
+          $env:NX_GH11_REFINEMENT='1'
+          cargo +1.100.1 test --locked --manifest-path native/media-experiment/Cargo.toml --bin nexora-host -- --test-threads=1
+          if($LASTEXITCODE){throw 'Native suite failed'}
+          foreach($case in @(
+            @{n='cue';flag='NX_GH8_CUES';dir='gaming-owned-cues';check='notice_images.py'},
+            @{n='board';flag='NX_GH13_BOARD_FIXTURE';dir='gaming-board-fixture';check='board_images.py'},
+            @{n='alerts';flag='NX_GH5_OWNED';dir='gaming-owned-live-ui';check='live_artifacts.py'},
+            @{n='pressure';flag='NX_GH11_MEMORY_FIXTURE';dir='gaming-memory-fixture';check='pressure_images.py'},
+            @{n='chart';flag='NX_GH7_GRAPH';dir='gaming-v11-chart';check='v11_chart_images.py'})){
+            $target='tray::island::paint::gaming::live_qa::v11_'+$case.n
+            Set-Item -Path ('Env:'+$case.flag) -Value '1'
+            try{
+              cargo +1.100.1 test --locked --manifest-path native/media-experiment/Cargo.toml --bin nexora-host $target -- --exact --ignored --test-threads=1 --nocapture
+              if($LASTEXITCODE){throw "Native $($case.n) failed"}
+              $out=Join-Path $env:RUNNER_TEMP $case.dir
+              if(!(Test-Path -LiteralPath $out -PathType Container)){throw "No original $($case.n) captures"}
+              python -B (Join-Path 'tests/gaming-island' $case.check) $out
+              if($LASTEXITCODE){throw "Pixel audit $($case.n) failed"}
+            }finally{Remove-Item -LiteralPath ('Env:'+$case.flag)}
+          }
+      - name: Synthetic own-window evidence only (no executable, private desktop or game)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-V1-1-Native-Visual
+          path: |
+            ${{ runner.temp }}/gaming-owned-cues/*.png
+            ${{ runner.temp }}/gaming-owned-cues/*.json
+            ${{ runner.temp }}/gaming-board-fixture/*.png
+            ${{ runner.temp }}/gaming-board-fixture/*.json
+            ${{ runner.temp }}/gaming-owned-live-ui/*.png
+            ${{ runner.temp }}/gaming-owned-live-ui/*.json
+            ${{ runner.temp }}/gaming-memory-fixture/*.png
+            ${{ runner.temp }}/gaming-memory-fixture/*.json
+            ${{ runner.temp }}/gaming-memory-fixture/motion.csv
+            ${{ runner.temp }}/gaming-v11-chart/*.png
+            ${{ runner.temp }}/gaming-v11-chart/*.json
+          retention-days: 1
+          if-no-files-found: error

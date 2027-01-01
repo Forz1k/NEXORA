@@ -2461,8 +2461,28 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 _ => 0x09090e,
             })
         };
+        // One projection/time per frame: draw all private fields from the same
+        // source expiry boundary. Nothing escapes the current paint call.
+        let game = visible_game(d);
         let compact_accent = if hc {
             ink
+        } else if look.theme != 4
+            && let Some(view) = game.as_ref()
+        {
+            let semantic = if let Some(alert) = view.alert {
+                event_label(alert.kind).1
+            } else if let Some(pressure) = view.pressure {
+                if matches!(pressure.kind, 2 | 4) {
+                    0x78d5ba
+                } else {
+                    0xf3b772
+                }
+            } else if view.cue.is_some_and(|c| c.phase != 2) {
+                0x78d5ba
+            } else {
+                0xab91ea
+            };
+            theme(semantic, 8)
         } else {
             rgb(match look.theme {
                 1 => 0xaea4c3,
@@ -2512,7 +2532,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if c.r - c.l >= 88 && !hc {
             let _ = glass::mark(dc, dp(c.l + 12), dp((c.t + c.b) / 2 - 10), dp(20));
         }
-        if let Some(cue) = visible_game(d).and_then(|v| v.cue) {
+        if let Some(cue) = game.and_then(|v| v.cue) {
             let (left, _, end) = live_game_lanes(c, hc);
             let tint = if hc {
                 ink
@@ -2534,10 +2554,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let mid = (c.t + c.b) / 2;
             txt(title, left, c.t + 2, end, mid + 1, 12, 650, ink);
             txt(sub, left, mid, end, c.b - 1, 10, 500, tint);
-        } else if let Some(m) = visible_game(d)
-            .filter(|v| v.alert.is_none())
-            .and_then(|v| v.pressure)
-        {
+        } else if let Some(m) = game.filter(|v| v.alert.is_none()).and_then(|v| v.pressure) {
             let (left, _, end) = live_game_lanes(c, hc);
             let name = if m.kind <= 2 {
                 "VRAM платы"
@@ -2562,7 +2579,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let mid = (c.t + c.b) / 2;
             txt(name, left, c.t + 2, end, mid + 1, 12, 650, ink);
             txt(&sub, left, mid, end, c.b - 1, 10, 550, tint);
-        } else if let Some(v) = visible_game(d).filter(|v| v.priority != 0 && v.alert.is_none()) {
+        } else if let Some(v) = game.filter(|v| v.priority != 0 && v.alert.is_none()) {
             let left = c.l + if c.r - c.l >= 88 && !hc { 37 } else { 5 };
             let right = c.r - 6;
             let mid = (c.t + c.b) / 2;
@@ -2608,24 +2625,39 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     _ => continue,
                 };
                 let x = left + (i as i32) * width;
+                // Fixed-width graphic slots: figures lead, the unit stays in its own
+                // baseline. Never animate between measured values or resize with digits.
+                let short_value = value.as_deref().unwrap_or("—");
+                let weight = if i == 0 { 680 } else { 600 };
+                label_center(
+                    dc,
+                    short_value,
+                    rect(x + 1, c.t + 1, x + width - 1, mid + 5),
+                    dp(if short_value.chars().count() > 5 {
+                        12
+                    } else {
+                        15
+                    }),
+                    weight,
+                    ink,
+                );
                 label_center(
                     dc,
                     title,
-                    rect(x, c.t + 1, x + width - 1, mid - 1),
+                    rect(x + 1, mid + 2, x + width - 1, c.b - 1),
                     dp(10),
-                    550,
-                    low,
+                    500,
+                    if i == 0 && !hc {
+                        blend(low, compact_accent, 30)
+                    } else {
+                        low
+                    },
                 );
-                label_center(
-                    dc,
-                    value.as_deref().unwrap_or("—"),
-                    rect(x, mid - 2, x + width - 1, c.b - 1),
-                    dp(12),
-                    650,
-                    ink,
-                );
+                if i > 0 {
+                    rounded(dc, rect(x, mid - 1, x + 1, mid + 2), 1, low);
+                }
             }
-        } else if let Some(sample) = visible_game(d) {
+        } else if let Some(sample) = game {
             let value = live_game_caption(sample.seconds, sample.fps10);
             let (left, start, end) = live_game_lanes(c, hc);
             let (caption, color) = event_label(sample.alert.map_or(0, |a| a.kind));
@@ -4038,9 +4070,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 };
                 public_txt(
                     if started {
-                        "GAME HUB  /  ОБНАРУЖЕНИЕ"
+                        "GAMING HUB  /  СТАРТ"
                     } else {
-                        "GAME HUB  /  ИТОГ"
+                        "GAMING HUB  /  ИТОГИ СЕССИИ"
                     },
                     22,
                     106,
@@ -4086,39 +4118,40 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 }
                 if c.windows != 0 {
                     let report = [
-                        ("Средний Present", rate(c.mean)),
-                        ("Пик окна", rate(c.peak)),
+                        ("Средний FPS", rate(c.mean)),
+                        ("Пик окна · FPS", rate(c.peak)),
                         (
                             "Просадки",
                             c.dips.map_or_else(|| "—".into(), |x| x.to_string()),
                         ),
-                        ("1% Low · FPS", rate(c.low)),
-                        ("0,1% Low · FPS", rate(c.tail)),
+                        ("1% Low", rate(c.low)),
+                        ("0,1% Low", rate(c.tail)),
                         (
-                            "Измерено",
+                            "Замеры",
                             format!("{:.1} с", f64::from(c.coverage) / 1000.).replace('.', ","),
                         ),
                     ];
-                    let step = (w - 40) / 3;
+                    let step = (w - 32) / 3;
                     for (i, (caption, n)) in report.into_iter().enumerate() {
-                        let l = 22 + (i % 3) as i32 * step;
-                        let t = 311 + (i / 3) as i32 * 45;
-                        public_txt(caption, l, t, l + step - 2, t + 19, 11, 500, low);
-                        txt(&n, l, t + 18, l + step - 2, t + 43, 17, 600, ink);
+                        let l = 16 + (i % 3) as i32 * step;
+                        let t = 310 + (i / 3) as i32 * 46;
+                        let tile = rect(l, t, l + step - 4, t + 43);
+                        wash(
+                            tile,
+                            10,
+                            blend(card, tint, if i == 0 { 12 } else { 4 }),
+                            card,
+                        );
+                        public_txt(caption, l + 8, t + 2, l + step - 7, t + 19, 11, 500, low);
+                        txt(&n, l + 8, t + 17, l + step - 7, t + 42, 18, 650, ink);
                     }
-                    txt(
-                        &format!(
-                            "Измеренный участок · окон: {} · интервалов: {}",
-                            c.windows, c.frames
-                        ),
-                        22,
-                        407,
-                        w - 22,
-                        433,
-                        12,
-                        550,
-                        ink,
-                    );
+                    // More than one recorded section may not cover the whole game.
+                    let insight = match c.dips {
+                        Some(0) => "На измеренном участке просадок не зафиксировано.".to_string(),
+                        Some(n) => format!("Заметных просадок на измеренном участке: {n}."),
+                        None => "Оценка просадок недоступна.".to_string(),
+                    };
+                    txt(&insight, 22, 407, w - 22, 433, 12, 550, ink);
                 } else if started {
                     public_txt(
                         "Началось локальное наблюдение",
@@ -4199,39 +4232,46 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let panel_rect = rect(16, 190, w - 16, 347);
                 wash(panel_rect, 17, panel, card);
                 primary_crown(panel_rect, 17, tint);
-                public_txt("ИГРОВОЙ МОНИТОР", 24, 105, w - 160, 123, 11, 650, tint);
+                let detail = d.game_chart_details.get();
+                public_txt(
+                    "GAMING HUB  /  СЕССИЯ",
+                    24,
+                    105,
+                    w - 160,
+                    123,
+                    11,
+                    650,
+                    tint,
+                );
                 label_right(
                     dc,
-                    &format!("{:02}:{:02} · сессия", v.seconds / 60, v.seconds % 60),
+                    &format!("{} · сессия", live_game_caption(v.seconds, None)),
                     rect(w - 171, 104, w - 23, 124),
                     dp(12),
                     500,
                     low,
                 );
                 let main = if ms {
-                    format!("{:.1}", last.mean100 as f64 / 100.)
+                    format!("{:.1}", f64::from(last.mean100) / 100.)
                 } else {
                     format!("{:.1}", f64::from(last.fps10) / 10.)
-                };
-                txt(&main, 22, 126, w / 2, 179, 34, 650, ink);
-                txt(
-                    &format!("{axis} · ≈1 с"),
-                    w / 2,
-                    130,
-                    w - 22,
-                    156,
-                    15,
-                    600,
-                    tint,
-                );
+                }
+                .replace('.', ",");
+                let unit_left = if w >= 480 { 170 } else { 142 };
+                txt(&main, 21, 123, unit_left - 5, 184, 39, 650, ink);
+                txt(axis, unit_left, 132, w - 20, 158, 16, 620, tint);
                 public_txt(
-                    "Интервалы вызовов Present",
-                    w / 2,
-                    156,
+                    if ms {
+                        "мс на интервал Present"
+                    } else {
+                        "Вызовы Present в секунду"
+                    },
+                    unit_left,
+                    157,
                     w - 18,
-                    179,
+                    181,
                     11,
-                    400,
+                    500,
                     low,
                 );
                 let ytop = 226;
@@ -4276,6 +4316,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         lines.push(vec![at(sx, yy)]);
                     }
                     if let Some(path) = lines.last_mut() {
+                        // Each point is a window-average, not a sampled ramp.
+                        // Draw a step only if its predecessor explicitly joins.
+                        if p.joined {
+                            path.push(at(sx, yy));
+                        }
                         path.push(at(xx, yy));
                     }
                 }
@@ -4313,50 +4358,65 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 .enumerate()
                 {
                     let dx = 20 + i as i32 * stride;
-                    public_txt(title, dx, 359, dx + stride - 4, 382, 12, 500, low);
+                    let chip = rect(dx - 3, 355, dx + stride - 7, 423);
+                    wash(
+                        chip,
+                        12,
+                        blend(card, tint, if i == 0 { 12 } else { 4 }),
+                        card,
+                    );
+                    public_txt(title, dx + 5, 359, dx + stride - 10, 382, 11, 550, low);
                     let needed = match i {
                         1 => 300,
                         2 => 5000,
                         _ => 0,
                     };
                     if val.is_none() && g.frames < needed {
-                        txt(
-                            &format!("{} / {}", g.frames, needed),
-                            dx,
+                        public_txt(
+                            "Сбор данных",
+                            dx + 5,
                             384,
-                            dx + stride - 4,
-                            406,
-                            14,
-                            600,
+                            dx + stride - 9,
+                            414,
+                            12,
+                            550,
+                            low,
+                        );
+                    } else {
+                        txt(
+                            &stat(val).replace('.', ","),
+                            dx + 5,
+                            382,
+                            dx + stride - 10,
+                            414,
+                            21,
+                            650,
                             ink,
                         );
-                        public_txt("мало кадров", dx, 405, dx + stride - 4, 423, 10, 400, low);
-                    } else {
-                        txt(&stat(val), dx, 383, dx + stride - 4, 414, 21, 650, ink);
                     }
                 }
-                txt(
-                    &format!(
-                        "Выборка: {:.1} с · {} интервалов",
+                let description = if detail {
+                    format!(
+                        "Present · {:.1} с · {} интервалов",
                         f64::from(g.coverage) / 1000.,
                         g.frames
-                    ),
-                    20,
-                    425,
-                    w - 20,
-                    450,
-                    14,
-                    500,
-                    ink,
-                );
+                    )
+                } else {
+                    format!("Измерено {:.1} с", f64::from(g.coverage) / 1000.).replace('.', ",")
+                };
+                txt(&description, 21, 427, w - 145, 451, 12, 550, ink);
                 public_txt(
-                    "Пробелы не заполнены. Игровой пинг недоступен.",
-                    20,
-                    452,
+                    if detail {
+                        "1% Low: от 300 кадров. 0,1% Low: от 5000."
+                    } else {
+                        "Пустые участки графика не измерены."
+                    },
+                    21,
+                    451,
                     w - 20,
-                    474,
+                    476,
                     11,
-                    400,
+                    500,
                     low,
                 );
             }

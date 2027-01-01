@@ -145,6 +145,7 @@ pub(super) enum Target {
     WidgetEditor,
     NotesLanding,
     GameChart(Option<bool>),
+    GameChartDetails,
     ShowCue,
     DismissCue,
     Clipboard(super::clipboard_ui::Action),
@@ -1076,6 +1077,13 @@ pub(super) fn buttons_with_clipboard(
             }
             if super::paint::visible_game(d).is_some_and(|v| v.chart.is_some()) && w >= 340 {
                 if let Some(axis) = d.game_chart_axis.get() {
+                    add(
+                        rect(w - 135, 428, w - 20, 457),
+                        Target::GameChartDetails,
+                        "О замере",
+                        Some(Icon::Options),
+                        d.game_chart_details.get(),
+                    );
                     let bw = (w - 56) / 3;
                     for (i, (a, name)) in [
                         (Some(false), "Present FPS"),
