@@ -96,6 +96,8 @@ public partial class MainWindow
                         "FPS недоступен. Требуется оригинальный PresentMon 2.6.1 x64 в защищённом каталоге Program Files\\NEXORA-PresentMon. Приложение не устанавливает его самостоятельно.",
                     "ambiguous-swapchain"=>"FPS недоступен: несколько цепочек вывода. Они не объединены.",
                     "insufficient-foreground" or "focus-coverage"=>"FPS недоступен: недостаточно подтверждённых интервалов в окне игры.",
+                    "verified-package-required" or "watchdog-pin" or "watchdog-origin"=>"FPS недоступен: нужен проверенный комплект Studio с модулем безопасной остановки. Замер без него не запускается.",
+                    "watchdog-lost" or "trace-stop-unconfirmed" or "watchdog-cleanup-unverified"=>"Замер остановлен: работа защитного модуля или завершение сбора не подтверждены.",
                     "target-changed"=>"Игровой процесс завершён или изменился. Замер не сохранён.",
                     _=>"FPS недоступен: "+result.Status+". Права Windows и параметры античита не изменялись."
                 };

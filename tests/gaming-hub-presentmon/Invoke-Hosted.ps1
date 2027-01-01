@@ -1,5 +1,5 @@
 # Only disposable GitHub-hosted runner; never install/alter a dependency on someone's PC.
-[CmdletBinding()]param([switch]$LongQualification)
+[CmdletBinding()]param([switch]$LongQualification,[switch]$GuardedQualification)
 $ErrorActionPreference='Stop'
 if(!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)){throw 'Hosted Windows only'}
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
@@ -48,6 +48,7 @@ try {
   "@echo off`r`ncall `"$vc`" >nul || exit /b 1`r`ncl /nologo /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE `"$cpp`" /Fe:`"$renderer`" /link /SUBSYSTEM:WINDOWS d3d11.lib user32.lib dxgi.lib" | Set-Content -Encoding ascii -LiteralPath $bat
   Push-Location $work
   try {& $env:ComSpec /d /c $bat;if($LASTEXITCODE -ne 0){throw 'Synthetic D3D11 renderer compilation failed'}}finally{Pop-Location}
+  if($GuardedQualification){if($LongQualification){throw "Ambiguous scope"};& (Join-Path $PSScriptRoot 'Invoke-OrdinaryGuard.ps1') -Renderer $renderer;return}
   if($LongQualification){& (Join-Path $PSScriptRoot 'Invoke-LongScope.ps1') -Renderer $renderer;return}
   $project=Join-Path $PSScriptRoot 'HubFrameProbe.csproj'
   dotnet build $project -c Release --nologo -warnaserror

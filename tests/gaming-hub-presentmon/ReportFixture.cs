@@ -42,7 +42,13 @@ internal static class ReportFixture
         Directory.CreateDirectory(dir);Guid id=Guid.NewGuid();
         var fn=typeof(GameLibraryStore).Assembly.GetType("Nexora.Core.HubFrameAnalysis",true)!.GetMethod("From",BindingFlags.Static|BindingFlags.NonPublic)!;
         var window=fn.Invoke(null,[summary,DateTimeOffset.UtcNow])??throw new InvalidOperationException();
-        File.WriteAllText(Path.Combine(dir,"gaming-hub-frame-windows-v1.json"),JsonSerializer.Serialize(new{Schema=1,Reports=new[]{new{Session=id,Windows=new[]{window}}}}));
+        var arr=Array.CreateInstance(window.GetType(),1);arr.SetValue(window,0);
+        var reportType=typeof(GameLibraryStore).Assembly.GetType("Nexora.Core.HubFrameReport",true)!;
+        var report=Activator.CreateInstance(reportType,[id,arr])??throw new InvalidOperationException();
+        var reports=Array.CreateInstance(reportType,1);reports.SetValue(report,0);
+        var persist=typeof(GameLibraryStore).GetMethod("SaveFrameReports",BindingFlags.Instance|BindingFlags.NonPublic)!;
+        _=persist.Invoke(new GameLibraryStore(dir),[reports]);
+        if(!File.Exists(Path.Combine(dir,"gaming-hub-frame-events-v1.json")))throw new InvalidDataException("Actual measured timeline sidecar absent");
         File.WriteAllText(Path.Combine(dir,"gaming-hub-history-v1.json"),JsonSerializer.Serialize(new{Schema=1,Entries=new[]{new{Id=id,Game="Стенд DirectX 11 · WARP",StartUtc=span.Started,ElapsedSeconds=span.Elapsed,ForegroundSeconds=span.Foreground,End=3}}}));
     }
 }

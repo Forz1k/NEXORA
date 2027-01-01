@@ -11,6 +11,7 @@ internal static class GamingReportChecks
         Add(99,10,1);Add(1,100,1); // new focus region cannot inherit a baseline
         var f=new PresentMonFrameSummary(1000d*ms.Count/at,33.3,null,100,ms.Count,at/1000d,4,[],[]){Accepted=ms,QpcFrequency=1000};
         var a=HubFrameAnalysis.From(f,DateTimeOffset.UtcNow);
+        Check(a.Marks is {Length:2} marks && marks[0].Kind==FrameIncident.SlowBegan && marks[1].Kind==FrameIncident.SlowEnded && marks[1].AtMs>marks[0].AtMs,"raw change points");
         Check(a.SlowRuns==1&&a.SlowSeconds is >=3 and <=6&&a.RepeatedHitches==0,"sustained and recovered episode");
         var b=a with{Key=Guid.NewGuid(),Frames=a.Frames/2,Seconds=a.Seconds/3};
         var(mean,sec)=HubFrameAnalysis.Weighted([a,b]);
@@ -20,6 +21,15 @@ internal static class GamingReportChecks
         var store=new GameLibraryStore(root);var id=Guid.NewGuid();var rr=new HubFrameReport(id,[a]);
         Check(store.LoadFrameReports().Length==0,"unexpected report");store.SaveFrameReports([rr]);
         var read=store.LoadFrameReports();Check(read.Single().Session==id&&read[0].Windows[0].Trend.SequenceEqual(a.Trend),"report roundtrip");
+        Check(read[0].Windows[0].Marks!.SequenceEqual(a.Marks!),"numeric timeline persisted");
+        string timeline=Path.Combine(root,"gaming-hub-frame-events-v1.json");string good=File.ReadAllText(timeline);
+        var edit=System.Text.Json.Nodes.JsonNode.Parse(good)!;var changed=edit["Windows"]![0]!["Events"]![0]!;
+        changed["Kind"]=(int)FrameIncident.HitchCluster;File.WriteAllText(timeline,edit.ToJsonString());
+        var unavailable=store.LoadFrameReports().Single().Windows.Single();Check(unavailable.Marks==null&&unavailable.SlowRuns==a.SlowRuns,"incoherent optional sidecar substituted a real event");
+        File.WriteAllText(timeline,good);
+        Check(!HubFrameAnalysis.CoherentMarks(a,a.Marks!,1000),"event forced beyond observed endpoint");
+        var canonical=File.ReadAllText(Path.Combine(root,"gaming-hub-frame-windows-v1.json"));Check(!canonical.Contains("Marks")&&!canonical.Contains("AtMs"),"legacy v1 index accidentally expanded");
+        Check(!HubFrameAnalysis.Valid(a with{Marks=[new(7,FrameIncident.SlowBegan),new(6,FrameIncident.SlowEnded)]}),"chronology");
         bool denied=false;try{store.SaveFrameReports([rr,rr]);}catch(InvalidDataException){denied=true;}
         Check(denied&&store.LoadFrameReports().Single().Session==id,"duplicate or damaged prior");
         store.SaveFrameReports([]);Check(store.LoadFrameReports().Length==0,"report clear");

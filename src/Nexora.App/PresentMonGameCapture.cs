@@ -157,30 +157,26 @@ internal static partial class PresentMonGameCapture
         if(target.IsInvalid || !GetProcessTimes(target,out long born,out _,out _,out _) || born!=gen.CreationFileTime ||
            WaitForSingleObject(target,0)!=258)return new("target-changed",null);
         using var file=LockTool(out string exe);
-        string session="NEXORA-GH-"+Guid.NewGuid().ToString("N");
-        if(PrivateTrace(session,0)!=4201)return new("private-trace-preflight",null); // absent, never stop an existing logger
-        var info=new ProcessStartInfo(exe) {UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Environment.SystemDirectory,
-            RedirectStandardOutput=true,RedirectStandardError=true};
-        info.Environment.Clear();info.Environment["SystemRoot"]=Path.GetDirectoryName(Environment.SystemDirectory);
-        info.Environment["PATH"]=Environment.SystemDirectory;
-        foreach(string arg in new[]{"--process_id",gen.Pid.ToString(CultureInfo.InvariantCulture),"--session_name",session,
-            "--v1_metrics","--qpc_time","--output_stdout","--no_console_stats","--no_track_display","--no_track_input","--no_track_gpu",
-            "--timed","30","--terminate_after_timed","--terminate_on_proc_exit"})info.ArgumentList.Add(arg);
-        ct.ThrowIfCancellationRequested();
-        using var child=Process.Start(info) ?? throw new InvalidDataException("provider-start");
+        await using var watchdog=await MainWindow.AcquireShortTraceWatch(ct).ConfigureAwait(false);
+        string session=watchdog.Name;
+        if(PrivateTrace(session,0)!=4201)throw new InvalidDataException("private-trace-preflight");
+        bool Valid()=>!ct.IsCancellationRequested && WaitForSingleObject(target,0)==258 && watchdog.Alive &&
+            GetProcessTimes(target,out long created,out _,out _,out _) && created==gen.CreationFileTime;
+        using var child=PresentMonAtomicChild.LaunchShort(exe,gen.Pid,session,Valid);
         var online=publish==null?null:new PresentMonStreamWindow(Stopwatch.Frequency,alertScope?.Generation==gen?alertScope:null,alertPermission);
         var gate=new object();long lastReport=0;
         var focus=new List<PresentMonFocus>(360);var frames=new PresentMonFrames(Path.GetFileName(executable),gen.Pid,
             online==null?null:v=>{lock(gate)online.Frame(v);});
-        Task stdout=ReadStdoutAsync(child.StandardOutput,frames,ct);
-        Task<bool> stderr=ReadStderrAsync(child.StandardError,ct);
+        Task stdout=Task.Run(()=>ReadStdoutAsync(child.Output,frames,ct));
+        Task<bool> stderr=Task.Run(()=>ReadStderrAsync(child.Error,ct));
         try
         {
-            while(!child.HasExited)
+            while(!child.Exited)
             {
                 ct.ThrowIfCancellationRequested();
                 if(stdout.IsFaulted)await stdout.ConfigureAwait(false);if(stderr.IsFaulted)await stderr.ConfigureAwait(false);
                 // Closed/recycled target invalidates the entire short sample, even if delayed stdout was still arriving.
+                if(!watchdog.Alive)throw new InvalidDataException("watchdog-lost");
                 if(WaitForSingleObject(target,0)!=258) return new("target-changed",null);
                 var (window,pid)=GameProcessProbe.Foreground();long tick=Stopwatch.GetTimestamp();
                 var obs=new PresentMonFocus(tick,pid==gen.Pid?window:0);focus.Add(obs);
@@ -196,26 +192,23 @@ internal static partial class PresentMonGameCapture
                 await Task.Delay(100,ct).ConfigureAwait(false);
             }
             await Task.WhenAll(stdout,stderr).WaitAsync(ct).ConfigureAwait(false);
-            if(child.ExitCode!=0 || await stderr.ConfigureAwait(false))return new("etw-unavailable-or-warning",null);
+            if(child.Code!=0 || await stderr.ConfigureAwait(false))return new("etw-unavailable-or-warning",null);
             if(WaitForSingleObject(target,0)!=258)return new("target-changed",null);
             return new("measured-window",frames.Finish(focus,Stopwatch.Frequency));
         }
         finally
         {
             limit.Cancel();
-            // The PID-filtered ETW capture is temporary. Avoid killing an ETW producer before requesting a clean stop.
-            if(!child.HasExited)
-            {
-                _=PrivateTrace(session,1);
-                using var grace=new CancellationTokenSource(1500);
-                try {await child.WaitForExitAsync(grace.Token).ConfigureAwait(false);}
-                catch(OperationCanceledException)
-                {
-                    if(!child.HasExited)child.Kill(entireProcessTree:false); // held child only; never terminate the game
-                    if(!child.WaitForExit(2000))throw new InvalidDataException("provider-stop-unconfirmed");
-                }
+            // Stop only this NEXORA-owned trace. Explicit controller death is handled by the separate
+            // authenticated watchdog; the atomic job ensures no resumed collector escapes Studio's lifetime.
+            if(!child.Exited){
+                watchdog.RequestStop();
+                for(int i=0;i<15 && !child.Exited;i++)await Task.Delay(100).ConfigureAwait(false);
             }
-            bool stopped=PrivateTrace(session,0)==4201; // read-only postcondition on normal exit; never stop a pre-existing logger
+            if(!child.Stop())throw new InvalidDataException("provider-stop-unconfirmed");
+            watchdog.RequestStop();
+            for(int i=0;i<20 && PrivateTrace(session,0)!=4201;i++)await Task.Delay(100).ConfigureAwait(false);
+            bool stopped=PrivateTrace(session,0)==4201;
             try {await Task.WhenAll(stdout,stderr).WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);}
             catch(Exception ex) when(ex is OperationCanceledException or IOException or TimeoutException or InvalidDataException) {}
             if(!stopped)throw new InvalidDataException("trace-stop-unconfirmed");

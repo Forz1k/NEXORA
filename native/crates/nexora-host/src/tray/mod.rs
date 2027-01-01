@@ -5,8 +5,9 @@ mod clipboard_worker;
 mod clipboard_broker;
 mod clipboard_session;
 mod island_package_route;
-#[cfg(nexora_pm_watch_qa)] mod presentmon_watch;
-#[cfg(nexora_pm_watch_qa)] pub(crate) fn run_trace_watch_qa(owner:u32,identity:&str)->u8{presentmon_watch::run(owner,identity)}
+mod presentmon_watch;
+pub(crate) fn run_short_trace_watch(owner:u32,identity:&str)->u8{presentmon_watch::run_short(owner,identity)}
+#[cfg(nexora_pm_watch_qa)] pub(crate) fn run_trace_watch_qa(owner:u32,identity:&str)->u8{presentmon_watch::run_qa(owner,identity)}
 pub(crate) fn run_verified_island_session(owner:u32,identity:&str)->u8{island_package_route::run(owner,identity)}
 pub(crate) fn run_verified_island_gaming_session(owner:u32,identity:&str)->u8{island_package_route::run_gaming(owner,identity)}
 pub(crate) fn run_gaming_preview()->u8{island::run_gaming_preview()}
