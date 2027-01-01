@@ -223,7 +223,10 @@ public partial class MainWindow
         bool expect = Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_AUTH")=="1";
         if (expect!=NamedRuntimePilot.HasIslandPortableAnchor)
             throw new InvalidOperationException("Expected package anchor state differs.");
+        bool gamingFixture=Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LINK_QA")=="1";
+        if(gamingFixture)File.WriteAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"ANCHORED_FIXTURE_VALIDATED\n");
         string? failure = await StartIslandAsync();
+        if(gamingFixture && failure==null)File.AppendAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"BASELINE_LAUNCH_RETURNED\n");
         if (Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_REJECT")=="1")
         {
             if(!expect || failure is null || startedIslandPid!=0 || IslandWindow!=IntPtr.Zero)throw new InvalidOperationException("Tampered anchored package did not reject.");
@@ -259,8 +262,10 @@ public partial class MainWindow
             // QA process only, exact handle once verified above.
             if(!exact.HasExited){exact.Kill();exact.WaitForExit(3000);}
         }
-        if(expect && Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LINK_QA")=="1")
+        if(expect && gamingFixture){
+            File.AppendAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"BASELINE_OWNED_EXIT\n");
             await VerifyGamingIslandSourceHosted(fixtureDirectory);
+        }
         File.WriteAllText(Path.Combine(fixtureDirectory,"clipboard-island-package-route.txt"),
             expect?"AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED":"LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED");
         File.WriteAllText(Path.Combine(fixtureDirectory,"clipboard-island-close-identity.txt"),"UNKNOWN_AND_WRONG_GENERATION_CLOSE_REJECTED");

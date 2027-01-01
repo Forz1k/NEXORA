@@ -147,25 +147,35 @@ unsafe extern "system" fn wnd(w:Raw,msg:u32,a:usize,b:isize)->isize{
 fn write_gallery(stream:&mut impl Write)->io::Result<()>{
     use super::super::{Class,CreateWindowExW,DestroyWindow,GetModuleHandleW,RegisterClassW,SetWindowLongPtrW,wide};
     use crate::tray::GetWindowThreadProcessId;
-    fn failed()->io::Error{io::Error::other("native preview could not paint its owned HWND")}
+    fn failed(stage:&'static str,frame:u8)->io::Error{
+        // Only fixed stage names and a [0,16] frame index. No HWNDs, paths, PIDs or desktop data.
+        eprintln!("NXGP_ERROR stage={stage} frame={frame}");io::Error::other("owned frame unavailable")
+    }
     let module=unsafe{GetModuleHandleW(null())};let name=wide("NEXORA.Gaming.Preview.V1");
     let cls=Class{style:0,callback:Some(wnd),cls_extra:0,wnd_extra:0,module,icon:null_mut(),cursor:null_mut(),
         background:null_mut(),menu:null(),name:name.as_ptr()};
-    if unsafe{RegisterClassW(&cls)}==0{return Err(failed())}
+    if unsafe{RegisterClassW(&cls)}==0{return Err(failed("register-class",0))}
     let _=typography::prepare();stream.write_all(&[b'N',b'X',b'G',b'P',1,COUNT,0,0])?;
     for id in 0..COUNT{
-        let(w,h,_)=geom(id);let can=Canvas::new(w,h).ok_or_else(failed)?;
+        let(w,h,_)=geom(id);let can=Canvas::new(w,h).ok_or_else(||failed("create-dib",id))?;
+        if id==0 && !glass::prepare_preview(can.dc){return Err(failed("prepare-gdi-plus",id))}
         let hwnd=unsafe{CreateWindowExW(0x08000000|0x80|0x20,name.as_ptr(),name.as_ptr(),0x80000000,
             0,0,w,h,null_mut(),null_mut(),module,null_mut())};
-        if hwnd.is_null(){return Err(failed())}
+        if hwnd.is_null(){return Err(failed("create-window",id))}
         // Never shown, no focus stealing, no hooks, no screen capture. Both the receiver and
         // this DIB are created by the current process. The private command is valid only across SendMessage.
         let mut pid=0;let c=Command{dc:can.dc,id};
-        let ok=unsafe{SetWindowLongPtrW(hwnd,-21,(&raw const c)as isize);
-            let hit=GetWindowThreadProcessId(hwnd,&mut pid)!=0 && pid==std::process::id() && IsWindowVisible(hwnd)==0 &&
-                SendMessageW(hwnd,0x318,can.dc as usize,4)==1 && GdiFlush()!=0;
-            SetWindowLongPtrW(hwnd,-21,0);let closed=DestroyWindow(hwnd)!=0;hit&&closed};
-        if !ok{return Err(failed())}
+        let result=unsafe{
+            SetWindowLongPtrW(hwnd,-21,(&raw const c)as isize);
+            let result=if GetWindowThreadProcessId(hwnd,&mut pid)==0 || pid!=std::process::id(){
+                Err("owner")
+            }else if IsWindowVisible(hwnd)!=0{Err("unexpected-visibility")}
+            else if SendMessageW(hwnd,0x318,can.dc as usize,4)!=1{Err("paint")}
+            else if GdiFlush()==0{Err("flush-dib")}else{Ok(())};
+            SetWindowLongPtrW(hwnd,-21,0);let closed=DestroyWindow(hwnd)!=0;
+            if closed{result}else{Err("destroy-window")}
+        };
+        result.map_err(|stage|failed(stage,id))?;
         stream.write_all(&[id,1,0,0])?;stream.write_all(&(w as u16).to_le_bytes())?;stream.write_all(&(h as u16).to_le_bytes())?;
         stream.write_all(&(can.len as u32).to_le_bytes())?;
         stream.write_all(unsafe{std::slice::from_raw_parts(can.ptr,can.len)})?;

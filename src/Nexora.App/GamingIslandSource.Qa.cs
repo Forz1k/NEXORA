@@ -22,10 +22,12 @@ public partial class MainWindow
            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
            IslandWindow!=IntPtr.Zero || IslandDigest==null || !NamedRuntimePilot.HasIslandPortableAnchor)
             throw new InvalidOperationException("An isolated owned package is required.");
+        void Mark(string token)=>File.AppendAllText(Path.Combine(directory,"gaming-link-stages.txt"),token+"\n");
+        Mark("GAMING_PAIR_START");
         var proof=await Task.Run(()=>LaunchIslandAsync(IslandDigest,true,true));
         using var link=proof.Link;
         if(!proof.Authenticated || link==null || proof.Pid<=0 || proof.Problem!=null)throw new IOException("No verified V2 surface");
-        using var child=Process.GetProcessById(proof.Pid);
+        Mark("V2_AUTHENTICATED");using var child=Process.GetProcessById(proof.Pid);
         _=child.SafeHandle;
         if(child.StartTime.ToFileTimeUtc()!=proof.Generation || child.HasExited)throw new IOException("Wrong child");
         int oldPid=startedIslandPid;long oldBorn=startedIslandGeneration;
@@ -48,13 +50,13 @@ public partial class MainWindow
                 do{if(Printed()==expected)return;await Task.Delay(100);}while(Stopwatch.GetElapsedTime(begin).TotalMilliseconds<maxMs);
                 throw new IOException("Unexpected verified window print policy: "+expected);
             }
-            await WaitPrint(true,3000);link.Publish(9,0);
-            await WaitPrint(false,3000); // External print cannot leak the live context.
-            await WaitPrint(true,8500);  // source silent: expires and returns to K.
+            await WaitPrint(true,3000);Mark("BASELINE_PRINT");link.Publish(9,0);
+            await WaitPrint(false,3000);Mark("LIVE_PRINT_DENIED"); // External print cannot leak the live context.
+            await WaitPrint(true,8500);Mark("SILENCE_RESTORED");  // source silent: expires and returns to K.
             link.Publish(10,0);await WaitPrint(false,3000);
-            link.Publish(null,0);await WaitPrint(true,3000); // explicit revoke
+            link.Publish(null,0);await WaitPrint(true,3000);Mark("REVOKE_RESTORED"); // explicit revoke
             link.Publish(11,0);await WaitPrint(false,3000);
-            link.Dispose();await WaitPrint(true,3500); // pipe loss clears without waiting out TTL
+            link.Dispose();await WaitPrint(true,3500);Mark("EOF_RESTORED"); // pipe loss clears without waiting out TTL
             if(!TryCloseOwnIsland(window))throw new IOException("Owned close failed");
             using var timeout=new CancellationTokenSource(6500);await child.WaitForExitAsync(timeout.Token);
             if(child.ExitCode!=0)throw new IOException("Child did not exit naturally");

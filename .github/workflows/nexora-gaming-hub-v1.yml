@@ -40,6 +40,9 @@ jobs:
             if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')){throw 'No final marker'}
             $log=Join-Path $dir 'nexora.log'
             if(!(Select-String -Quiet -LiteralPath $log -Pattern ' gaming_hub_empty_and_safe_controls_verified$')){throw 'No Gaming Hub product UI marker'}
+            $dark=Get-Item (Join-Path $dir 'smoke-gaming-hub-dark.png')
+            if($dark.Length -lt 1000){throw 'Dark Gaming Hub screenshot missing'}
+            Copy-Item -LiteralPath $dark.FullName -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Studio-Dark.png')
             $png=Get-Item (Join-Path $dir 'smoke-gaming-hub.png')
             if($png.Length -lt 1000){throw 'Screenshot missing/empty'}
             Copy-Item -LiteralPath $png.FullName -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Studio-Safe.png')
@@ -54,6 +57,7 @@ jobs:
           name: GamingHub-Studio-Safe
           path: |
             ${{ runner.temp }}/GamingHub-Studio-Safe.png
+            ${{ runner.temp }}/GamingHub-Studio-Dark.png
             ${{ runner.temp }}/GamingHub-Compact.png
             ${{ runner.temp }}/GamingHub-Compact.json
           retention-days: 1
@@ -134,8 +138,23 @@ jobs:
           $exe=(Resolve-Path "$env:RUNNER_TEMP/gh-island-final/Nexora.exe").Path
           $p=Start-Process $exe -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
           try{
-            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Owned gaming-link Studio QA failed'}
+            $done=$p.WaitForExit(120000)
+            $stage=Join-Path $dir 'gaming-link-stages.txt';$lines=@()
+            if(Test-Path -LiteralPath $stage -PathType Leaf){
+              $lines=@(Get-Content -LiteralPath $stage)
+              if($lines.Count -gt 12 -or @($lines|Where-Object {$_ -cnotmatch '^(ANCHORED_FIXTURE_VALIDATED|BASELINE_LAUNCH_RETURNED|BASELINE_OWNED_EXIT|GAMING_PAIR_START|V2_AUTHENTICATED|BASELINE_PRINT|LIVE_PRINT_DENIED|SILENCE_RESTORED|REVOKE_RESTORED|EOF_RESTORED)$'}).Count){throw 'Unexpected diagnostic code'}
+            }
+            [ordered]@{completed=[bool]$done;exit_code=if($done){$p.ExitCode}else{$null};stages=$lines}|ConvertTo-Json |Set-Content (Join-Path $env:RUNNER_TEMP 'GamingHub-Pair-Stages.json')
+            if(!$done -or $p.ExitCode -ne 0){throw 'Owned gaming-link Studio QA failed'}
             $proof=Get-Content (Join-Path $dir 'gaming-island-link.txt') -Raw
             if($proof -cne 'VERIFIED_PAIR V2_HELLO APPLIED_PRINT_DENIED EXPIRED_RESTORED REVOKED_RESTORED EOF_RESTORED OWNED_EXIT'){throw 'Missing exact receipt'}
             Write-Host $proof
           }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
+      - name: Numeric and fixed-stage receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-Verified-Pair
+          path: ${{ runner.temp }}/GamingHub-Pair-Stages.json
+          retention-days: 1
+          if-no-files-found: warn

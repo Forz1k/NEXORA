@@ -1,6 +1,6 @@
 """Export the real product HWND gallery, not redrawn approximations or screen grabs."""
 from pathlib import Path
-import hashlib, json, os, struct, subprocess, sys
+import hashlib, json, os, re, struct, subprocess, sys
 from PIL import Image, ImageDraw
 
 def require(test, message):
@@ -11,7 +11,13 @@ def main(exe, out):
         and os.name=='nt' and os.environ.get('GITHUB_REPOSITORY')=='Forz1k/NEXORA','not isolated hosted Windows')
     require(exe.is_file() and not out.exists(),'unexpected scope/path')
     out.mkdir()
-    raw=subprocess.run([str(exe),'--gaming-hub-preview-v1'],capture_output=True,timeout=12,check=True).stdout
+    attempt=subprocess.run([str(exe),'--gaming-hub-preview-v1'],capture_output=True,timeout=12)
+    if attempt.returncode:
+        # Never echo unsanitized native output into logs.
+        safe=re.fullmatch(rb'NXGP_ERROR stage=(register-class|create-dib|prepare-gdi-plus|create-window|owner|unexpected-visibility|paint|flush-dib|destroy-window) frame=([0-9]|1[0-6])',attempt.stderr[:128].strip())
+        reason=safe.group(0).decode('ascii') if safe else 'no structured renderer failure'
+        raise RuntimeError(f'owned gallery exit={attempt.returncode}; bytes={len(attempt.stdout)}; {reason}')
+    raw=attempt.stdout
     require(raw[:8]==b'NXGP\x01\x11\0\0' and 8<len(raw)<16_000_000,'product header')
     names='start compact expanded alt-tab warning recovered summary unavailable network'.split()
     docs=[];images=[];idx=8

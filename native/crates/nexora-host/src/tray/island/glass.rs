@@ -120,6 +120,10 @@ impl Graphics {
     }
 }
 
+/// A preview-only process has no earlier island paint. Initialize the same GDI+ engine
+/// before allocating any gradient brush; do not rely on a preceding production frame.
+pub(super) fn prepare_preview(dc: Raw) -> bool { Graphics::new(dc).is_some() }
+
 struct Path(Raw);
 impl Drop for Path {
     fn drop(&mut self) {
