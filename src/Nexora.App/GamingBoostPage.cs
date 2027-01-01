@@ -362,7 +362,7 @@ public partial class MainWindow
         RenderGameCards();
         var armed=ArmedGames;
         var retained=hubSessions.Retain(armed); // Synchronous revoke on edit, not on the next timer.
-        activeHub=activeHub.Where(s=>retained.Contains(s.Id)).ToArray();SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();
+        activeHub=activeHub.Where(s=>retained.Contains(s.Id)).ToArray();RetainWindows(retained);SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();
         bool hasArmed=armed.Length>0,hasAuto=armed.Any(g=>g.Auto);
         if(!hasAuto && hasArmed){
             SaveCompletedGameHistory(gameTimeline.Advance([],false,false,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp()).Finished);

@@ -30,7 +30,26 @@ public partial class MainWindow
     private readonly TextBlock hubSystem=new(){TextWrapping=TextWrapping.Wrap},hubDevice=new(){TextWrapping=TextWrapping.Wrap};
     private readonly WidgetCpuObservation hubCpu=new();
     private const string Missing="Недоступно";
-    private bool hubReadingGpu;
+    private bool hubReadingGpu,hubPerCoreBusy;
+    private ResourceMeter.CoresOnly? hubPerCore;
+    private readonly TextBlock hubCoreText=new(){TextWrapping=TextWrapping.Wrap,Margin=new(0,4,0,4)};
+    private async void ObserveLogicalCpu(bool demand)
+    {
+        if(!demand){
+            hubCoreText.Text="";var drop=hubPerCore;hubPerCore=null;
+            if(drop!=null)_=System.Threading.Tasks.Task.Run(drop.Dispose);return;
+        }
+        if(hubPerCoreBusy)return;
+        var source=hubPerCore??=new();hubPerCoreBusy=true;long begin=Environment.TickCount64;
+        try{
+            var readings=await System.Threading.Tasks.Task.Run(source.ReadOnce);
+            if(source!=hubPerCore||!HubSensorDemand||Environment.TickCount64-begin>3500)return;
+            hubCoreText.Text=readings.Length==0||readings.All(x=>x==null)?"Логические процессоры · "+Missing:
+                "Загрузка логических процессоров всего ПК · "+string.Join("  ",readings.Select((v,i)=>$"{i}: "+(v is {} n?$"{n:0}%":"—")));
+        }catch(Exception e) when(e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or Win32Exception){
+            if(source==hubPerCore)hubCoreText.Text="Логические процессоры · "+Missing;
+        }finally{hubPerCoreBusy=false;}
+    }
     private long hubHardwareRevision;
     private bool syncingHub,hubHistoryDamaged;
     private HubRecord[] savedHub=[];
@@ -57,10 +76,10 @@ public partial class MainWindow
         {
             var b=new Button{Content=label,Margin=new(0,4,6,2)};b.Click+=(_,_)=>doIt();actions.Children.Add(b);hubActions.Add(b);
         }
-        panel.Children.Add(actions);panel.Children.Add(hubNotice);
+        panel.Children.Add(actions);panel.Children.Add(hubNotice);InstallSessionReport(panel);
         BuildGamingHubHeading(panel,"Датчики и измерения");
         hubSensors.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
-        panel.Children.Add(hubSensors);panel.Children.Add(hubSystem);panel.Children.Add(hubDevice);
+        panel.Children.Add(hubSensors);panel.Children.Add(hubSystem);panel.Children.Add(hubCoreText);panel.Children.Add(hubDevice);
         var card=new Border{Child=panel,Padding=new(4),Margin=new(0,6,0,4)};
         card.SetResourceReference(StyleProperty,"WorkspaceCard");hubSection.Content=card;
         hubSection.Expanded+=(_,_)=>RefreshHubHardware();hubSection.Collapsed+=(_,_)=>RefreshHubHardware();
@@ -123,6 +142,7 @@ public partial class MainWindow
     private async void RefreshHubHardware()
     {
         long revision=++hubHardwareRevision;
+        ObserveLogicalCpu(HubSensorDemand && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full);
         if(!HubSensorDemand){hubCpu.Reset();hubSystem.Text="";hubDevice.Text="";return;}
         var shared=NamedRuntimePilot.ReadV14SystemOnDemand();var before=ReadOnlySystemCounters.Cpu(shared);
         double? cpu=hubCpu.Observe(before);var ram=ReadOnlySystemCounters.Memory(shared);
@@ -136,7 +156,7 @@ public partial class MainWindow
             long now=Environment.TickCount64;
             if(revision==hubHardwareRevision && HubSensorDemand && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full &&
                 now-started is >=0 and <=4000 && now-sample.Tick is >=0 and <=6000)
-                hubDevice.Text="NVIDIA #0 · показатели всей видеокарты, не процесса игры\n"+sample.Value.Text;
+                hubDevice.Text="NVIDIA #0 · показатели всей видеокарты, не процесса игры\n"+sample.Value.Text+"\nМощность платы: "+(sample.Value.BoardWatts is {} watts?$"{watts:0.#} Вт":Missing);
         }catch(Exception e) when(e is Win32Exception or InvalidOperationException or NotSupportedException){}
         finally{hubReadingGpu=false;}
     }
@@ -166,11 +186,11 @@ public partial class MainWindow
         if(!CanEditGames || hubHistoryDamaged)return;
         unsavedHub.AddRange(ended);
         if(unsavedHub.Count>GameLibraryData.HistoryLimit)unsavedHub.RemoveRange(0,unsavedHub.Count-GameLibraryData.HistoryLimit);
-        UpdateHubActions();if(unsavedHub.Count==0)return;
+        UpdateHubActions();if(unsavedHub.Count==0){TryFlushSavedWindows(false);return;}
         try {
             var next=unsavedHub.AsEnumerable().Reverse().Concat(GameLibrary.LoadHubHistory()).DistinctBy(r=>r.Id)
                 .Take(GameLibraryData.HistoryLimit).ToArray();
-            GameLibrary.SaveHubHistory(next);savedHub=next;unsavedHub.Clear();RenderHubHistory();hubNotice.Text="";
+            GameLibrary.SaveHubHistory(next);savedHub=next;unsavedHub.Clear();RenderHubHistory();hubNotice.Text="";TryFlushSavedWindows(true);
         }catch(Exception e) when(HubError(e)){hubNotice.Text="Запись не подтверждена. История не заменена.";log.Write("gaming_hub_history_write_failed");}
     }
     private void RemoveHub(bool all)
@@ -183,7 +203,7 @@ public partial class MainWindow
             var expected=savedHub;var current=GameLibrary.LoadHubHistory();
             if(!expected.SequenceEqual(current)){savedHub=current;RenderHubHistory();hubNotice.Text="История изменилась. Выбери запись ещё раз.";return;}
             var next=all?Array.Empty<HubRecord>():current.Where(r=>r.Id!=expected[i].Id).ToArray();
-            GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
+            RemoveFrameHistory(all?null:expected[i].Id);GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
         }catch(Exception e) when(HubError(e)){hubNotice.Text="Удаление не подтверждено.";}
     }
     private void ExportHub(bool csv)
@@ -194,10 +214,7 @@ public partial class MainWindow
         try{
             if(!string.Equals(Path.GetExtension(dlg.FileName),csv?".csv":".json",StringComparison.OrdinalIgnoreCase))return;
             WallpaperLibrary.RequireLocal(dlg.FileName,false);
-            var contents=csv? "game,start_utc,observed_seconds,confirmed_foreground_seconds,end\r\n"+
-                string.Join("\r\n",savedHub.Select(s=>string.Create(CultureInfo.InvariantCulture,
-                    $"{Quote(s.Game)},{s.StartUtc:O},{s.ElapsedSeconds},{s.ForegroundSeconds},{s.End}"))):
-                JsonSerializer.Serialize(new{schema=1,kind="nexora_observed_game_sessions",sessions=savedHub},new JsonSerializerOptions{WriteIndented=true});
+            var contents=FormatHubExport(csv);
             using var f=new FileStream(dlg.FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None);
             f.Write(Encoding.UTF8.GetBytes(contents));f.Flush(true);hubNotice.Text="История экспортирована.";
         }catch(Exception e) when(HubError(e)){hubNotice.Text="Экспорт не выполнен. Выбери новое имя на локальном диске.";}

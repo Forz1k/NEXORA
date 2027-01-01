@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Diagnostics;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,13 +17,39 @@ public partial class MainWindow
     private FrameChoice? measuring;
     private CancellationTokenSource? measureToken;
     private bool frameControlsInstalled;
+    private readonly CheckBox liveFrameOpt=new(){Content="Показывать Present FPS во время замера (30 с)",Margin=new(0,6,0,2)};
+    // One coalescing UI slot per measurement; stale callbacks cannot recreate a retired choice.
+    private sealed record MeterDelivery(FrameChoice Choice,StreamFrameView? View);
+    private MeterDelivery? pendingFrames,visibleFrames;
+    private int frameDispatch;
+    partial void OnHubMeasuredWindow(Guid session,GameProcessGeneration generation,PresentMonFrameSummary summary);
+    private void DeliverFrameView(FrameChoice choice,StreamFrameView? view)
+    {
+        if(Dispatcher.HasShutdownStarted)return;
+        Interlocked.Exchange(ref pendingFrames,new(choice,view));
+        if(Interlocked.Exchange(ref frameDispatch,1)!=0)return;
+        Dispatcher.BeginInvoke(() => {
+            Volatile.Write(ref frameDispatch,0);var v=Interlocked.Exchange(ref pendingFrames,null);
+            if(v==null || v.Choice!=measuring)return;
+            visibleFrames=liveFrameOpt.IsChecked==true && measureToken is {IsCancellationRequested:false} && FrameChoiceIsCurrent(v.Choice)?v:null;
+            if(visibleFrames?.View is {} snapshot){
+                var last=snapshot.Current;
+                frameReceipt.Text=last is {} p && Stopwatch.GetElapsedTime(p.EndQpc).TotalSeconds is >=0 and <2?
+                    $"Present FPS: {p.PresentFps:0.#} · время кадра {p.MeanMs:0.0} мс · учтено {snapshot.CoveredSeconds:0.0} с." :
+                    "Present FPS: недоступно · ждём свежего непрерывного окна в фокусе игры.";
+            }
+            PublishGamingIslandContext();
+        });
+    }
 
     partial void InstallFrameReportImport(StackPanel target)
     {
         if(frameControlsInstalled)return;frameControlsInstalled=true;InstallGamingIslandSource(target);
         target.Children.Add(new TextBlock{Text="Измерение PresentMon · только выбранная игра, без записи экрана. После запуска вернись в игру. Результат относится к этой выборке, а не ко всей сессии.",TextWrapping=TextWrapping.Wrap});
-        target.Children.Add(frameTarget);target.Children.Add(frameMeasure);target.Children.Add(frameReceipt);
+        liveFrameOpt.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
+        target.Children.Add(frameTarget);target.Children.Add(liveFrameOpt);target.Children.Add(frameMeasure);target.Children.Add(frameReceipt);
         frameTarget.SelectionChanged+=(_,_)=>frameMeasure.IsEnabled=measureToken!=null || frameTarget.SelectedItem is FrameChoice;
+        liveFrameOpt.Unchecked+=(_,_)=>{visibleFrames=null;PublishGamingIslandContext();};
         Closed+=(_,_)=>measureToken?.Cancel();
         frameMeasure.Click+=async (_,_)=>{
             if(measureToken!=null){measureToken.Cancel();return;}
@@ -32,10 +59,13 @@ public partial class MainWindow
             frameReceipt.Text="Измерение: "+pick.Label+". Переключись в окно игры.";
             try
             {
-                var result=await PresentMonGameCapture.RunAsync(pick.Image,pick.Generation,cancel.Token);
+                var result=liveFrameOpt.IsChecked==true
+                    ?await PresentMonGameCapture.RunLiveWindowAsync(pick.Image,pick.Generation,v=>DeliverFrameView(pick,v),cancel.Token)
+                    :await PresentMonGameCapture.RunAsync(pick.Image,pick.Generation,cancel.Token);
                 if(cancel.IsCancellationRequested || !FrameChoiceIsCurrent(pick))frameReceipt.Text="Измерение отменено. Данные не сохранены.";
                 else if(result.Summary is {} s)
                 {
+                    OnHubMeasuredWindow(pick.Session,pick.Generation,s);
                     static string Num(double? n)=>n is {} value?value.ToString("0.#"):"н/д";
                     frameReceipt.Text=$"{pick.Label} · вызовы Present (не показанные кадры)\n"+
                         $"Среднее {Num(s.AverageFps)} FPS · максимум за окно ≈1 с: {Num(s.PeakWindowFps)} FPS\n"+
@@ -54,7 +84,7 @@ public partial class MainWindow
             }
             finally
             {
-                measuring=null;measureToken=null;frameMeasure.Content="Измерить FPS · 30 с";frameTarget.IsEnabled=true;SyncFrameCaptureTargets();
+                visibleFrames=null;measuring=null;measureToken=null;frameMeasure.Content="Измерить FPS · 30 с";frameTarget.IsEnabled=true;SyncFrameCaptureTargets();
             }
         };
         SyncFrameCaptureTargets();

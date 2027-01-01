@@ -1,0 +1,110 @@
+namespace Nexora.Core;
+
+// Relative time is based on source QPC, not stdout delivery. No PID, HWND, path, or game name leaves this type.
+// Each point is one completed contiguous ≈1 second observed-focus window; missing time stays missing.
+internal readonly record struct StreamFramePoint(long StartQpc,long EndQpc,int Frames,double PresentFps,double MeanMs,int Run);
+internal sealed record StreamFrameView(long SourceQpc,StreamFramePoint? Current,StreamFramePoint[] Recent,long Frames,
+    long Excluded,double CoveredSeconds,bool Active);
+internal sealed record StreamFrameTotals(long Frames,long Excluded,double CoveredSeconds,double? AveragePresentFps,
+    double? Low1PresentFps,double? Low01PresentFps,double? MaxWindowPresentFps,int CompletedWindows);
+
+// One serial consumer. Caller may alternate sampled foreground observations and late/batched true ETW frame rows.
+// Only frames fully bracketed by the same nonzero window at <=250 ms cadence belong to measurement. This is
+// sampled focus, not a proof of every instantaneous focus change. Background/unknown never become zero FPS.
+internal sealed class PresentMonStreamWindow
+{
+    internal const int MaxFrames=1_000_000;
+    private const int PendingLimit=16_384;
+    private readonly long hz;
+    private readonly List<PresentMonFocus> focus=new(160);
+    private readonly Queue<(long Start,PresentMonFrame End)> pending=new();
+    private readonly Queue<StreamFramePoint> recent=new(62);
+    // Exact largest ceil(MaxFrames/100); enough for both worst tails, without keeping an unbounded full trace.
+    private readonly PriorityQueue<double,double> slow=new();
+    private PresentMonFrame? rawPrevious;
+    private long blockStart,blockEnd,runEnd,latestEnd,seen,count,excluded;
+    private int inBlock,run,windows;
+    private double blockMs,totalMs,maxFps;
+    private bool finished;
+    internal PresentMonStreamWindow(long frequency)
+    {
+        if(frequency is <=0 or >10_000_000_000L)throw new ArgumentOutOfRangeException(nameof(frequency));
+        hz=frequency;
+    }
+    private void CheckOpen(){if(finished)throw new InvalidOperationException("closed-stream");}
+    internal void Observe(PresentMonFocus f)
+    {
+        CheckOpen();
+        if(f.Tick<0 || (focus.Count>0 && f.Tick<=focus[^1].Tick))throw new InvalidDataException("focus-order");
+        focus.Add(f);
+        // Keep 12 s to absorb service/stdio delivery lag; never interpolate across forgotten observations.
+        int remove=0;while(remove+1<focus.Count && (focus[remove+1].Tick < f.Tick-12*hz || focus.Count-remove>160))remove++;
+        if(remove!=0)focus.RemoveRange(0,remove);
+        Drain();
+    }
+    internal void Frame(PresentMonFrame f)
+    {
+        CheckOpen();
+        if(++seen>MaxFrames+1)throw new InvalidDataException("stream-frame-cap");
+        if(f.Tick<=0 || !double.IsFinite(f.IntervalMs) || f.IntervalMs<0 || f.IntervalMs>86_400_000 ||
+           (rawPrevious is {} q && (f.Tick<=q.Tick || f.IntervalMs<0.001)))throw new InvalidDataException("frame-order-or-interval");
+        if(rawPrevious is {} prior){
+            if(pending.Count>=PendingLimit)throw new InvalidDataException("stream-backlog");
+            pending.Enqueue((prior.Tick,f));
+        }
+        rawPrevious=f;Drain();
+    }
+    private void Drain()
+    {
+        if(focus.Count<2)return;
+        while(pending.TryPeek(out var pair) && pair.End.Tick<=focus[^1].Tick){
+            pending.Dequeue();var (a,b)=pair;
+            if(a<focus[0].Tick || Math.Abs((b.Tick-a)*1000d/hz-b.IntervalMs)>0.25 || !Bracket(a,b.Tick)){
+                Discontinuity();excluded++;continue;
+            }
+            if(runEnd!=a){Discontinuity();run++;}
+            runEnd=b.Tick;latestEnd=b.Tick;
+            if(inBlock==0)blockStart=a;
+            inBlock++;blockMs+=b.IntervalMs;blockEnd=b.Tick;
+            count++;totalMs+=b.IntervalMs;
+            if(slow.Count<MaxFrames/100)slow.Enqueue(b.IntervalMs,b.IntervalMs);
+            else if(slow.Peek()<b.IntervalMs)slow.DequeueEnqueue(b.IntervalMs,b.IntervalMs);
+            if(blockMs>=1000){
+                var p=new StreamFramePoint(blockStart,blockEnd,inBlock,1000*inBlock/blockMs,blockMs/inBlock,run);
+                recent.Enqueue(p);windows++;maxFps=Math.Max(maxFps,p.PresentFps);Trim(b.Tick);inBlock=0;blockMs=0;
+            }
+        }
+    }
+    // Binary seek for a delayed interval, then verify every sampled boundary it crosses.
+    private bool Bracket(long a,long b)
+    {
+        int lo=0,hi=focus.Count-1;
+        while(lo<hi){int mid=(lo+hi+1)/2;if(focus[mid].Tick<=a)lo=mid;else hi=mid-1;}
+        var w=focus[lo].Window;if(w==0)return false;
+        while(lo+1<focus.Count && focus[lo].Tick<b){
+            var n=focus[lo+1];
+            if(n.Window!=w || n.Tick-focus[lo].Tick>hz*0.25)return false;
+            lo++;
+        }
+        return focus[lo].Tick>=b;
+    }
+    private void Discontinuity(){runEnd=-1;inBlock=0;blockMs=0;}
+    private void Trim(long now){while(recent.TryPeek(out var p) && (p.EndQpc<now-60*hz || recent.Count>61))recent.Dequeue();}
+    internal StreamFrameView View(long now)
+    {
+        Trim(now);var trend=recent.ToArray();StreamFramePoint? current=null;
+        if(!finished && focus.Count>=2 && focus[^1].Window!=0 && now>=focus[^1].Tick && now-focus[^1].Tick<=hz*0.25 &&
+           trend.Length>0 && trend[^1] is var p && p.Run==run && runEnd>=0 && now>=p.EndQpc && now-p.EndQpc<2*hz &&
+           Bracket(p.EndQpc,focus[^1].Tick))current=p;
+        return new(latestEnd,current,trend,count,excluded,totalMs/1000,!finished);
+    }
+    internal StreamFrameTotals Finish()
+    {
+        CheckOpen();Drain();excluded+=pending.Count;pending.Clear();finished=true;focus.Clear();recent.Clear();
+        var worst=slow.UnorderedItems.Select(x=>x.Element).OrderDescending().ToArray();slow.Clear();
+        double? Tail(int divisor,int min){if(count<min)return null;
+            int k=checked((int)((count+divisor-1)/divisor));return 1000*k/worst.AsSpan(0,k).ToArray().Sum();}
+        return new(count,excluded,totalMs/1000,totalMs>=1000?1000*count/totalMs:null,Tail(100,300),Tail(1000,5000),
+            windows>0?maxFps:null,windows);
+    }
+}

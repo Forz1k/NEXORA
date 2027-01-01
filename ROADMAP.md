@@ -1,10 +1,12 @@
+[E3 scope, method, retention and provider matrix](docs/GAMING_HUB_MEASURED_REPORTS.md)
+
 ## Gaming Hub V1 · candidate, not an Island release
 
 1. **Gaming Core:** Studio profile consent, verified process generations, foreground/background/uncertain states and local completed-session history implemented. Open-Studio only; abrupt observer shutdown is not a verified game exit.
-2. **Telemetry Engine:** optional pinned 30-second per-PID PresentMon acquisition, scoped frame statistics and an on-demand device-global hardware panel implemented. Not continuous game FPS. Windows hosted WARP and owner hardware are separate gates.
+2. **Telemetry Engine:** optional pinned 30-second per-PID PresentMon acquisition, scoped frame statistics and an on-demand device-global hardware panel implemented. E3 extends the same opt-in 30 s capture with fresh source-timed ~1 s observations. Not continuous whole-game FPS. Windows hosted WARP and owner hardware are separate gates.
 3. **Gaming Dynamic Island (E2 candidate):** the verified Studio-to-owned-Island channel transports only opt-in foreground session time and revocation. No title/PID/path or 30 s average is reported as current FPS. Nine synthetic gallery states are separately marked as preview. Hosted K pixel-state regression, source-loss behavior, independent art review and physical gates are distinct. Continuous frames and measured alerts are later stages.
 4. **Smart Gaming Events:** after raw series qualify, add sustained thresholds with hysteresis and rate limits. No warning from merely high utilization.
-5. **Session Report / Hub:** add durable interval provenance, bounded charts, per-session aggregate coverage/distributions, comparisons and observed interruptions; never substitute selected captures for whole sessions.
+5. **Session Report / Hub (E3 candidate):** bounded retained measured windows, scoped FPS/tails, frametime chart, local event history, exports, deletion and comparisons; never substitute selected captures for whole sessions. Continuous collection, live warning cadence and crash-durable full-session reports still need separate qualification.
 6. **Aurora and ecosystem:** deterministic local findings first, then explicit opt-in interpretation and read-only integrations. Do not send history to remote AI by default.
 7. **Physical and release gates:** controlled client D3D11/12/Vulkan, Valorant/Vanguard where permitted, focus/window modes, loss/recovery, actual game network source, overlay cross-check and alternating four-arm A/B. No release without independent QA.
 

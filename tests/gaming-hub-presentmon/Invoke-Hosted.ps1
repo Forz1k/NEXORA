@@ -1,5 +1,5 @@
 # Only disposable GitHub-hosted runner; never install/alter a dependency on someone's PC.
-[CmdletBinding()]param()
+[CmdletBinding()]param([switch]$LongQualification)
 $ErrorActionPreference='Stop'
 if(!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)){throw 'Hosted Windows only'}
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
@@ -18,7 +18,7 @@ function AssertNoCollectors {
   if($ps.Count){throw 'A collector is already active or did not terminate. No foreign process was killed.'}
   $sessions=& "$env:SystemRoot/System32/logman.exe" query -ets 2>&1
   if($LASTEXITCODE -ne 0){throw 'Cannot independently check ETW cleanup'}
-  if($sessions -match 'NEXORA-GH-[a-fA-F0-9]{32}'){throw 'A Gaming Hub ETW logger still exists. No session was force-stopped.'}
+  if($sessions -match 'NEXORA-(?:GH|LIVE)-[a-fA-F0-9]{32}'){throw 'A Gaming Hub ETW logger still exists. No session was force-stopped.'}
 }
 [void][IO.Directory]::CreateDirectory($work)
 if(Test-Path -LiteralPath $folder){throw 'Tool directory already exists; no files modified.'}
@@ -48,6 +48,7 @@ try {
   "@echo off`r`ncall `"$vc`" >nul || exit /b 1`r`ncl /nologo /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE `"$cpp`" /Fe:`"$renderer`" /link /SUBSYSTEM:WINDOWS d3d11.lib user32.lib dxgi.lib" | Set-Content -Encoding ascii -LiteralPath $bat
   Push-Location $work
   try {& $env:ComSpec /d /c $bat;if($LASTEXITCODE -ne 0){throw 'Synthetic D3D11 renderer compilation failed'}}finally{Pop-Location}
+  if($LongQualification){& (Join-Path $PSScriptRoot 'Invoke-LongScope.ps1') -Renderer $renderer;return}
   $project=Join-Path $PSScriptRoot 'HubFrameProbe.csproj'
   dotnet build $project -c Release --nologo -warnaserror
   if($LASTEXITCODE -ne 0){throw 'Hosted adapter probe compilation failed'}

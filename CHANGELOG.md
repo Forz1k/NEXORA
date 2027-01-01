@@ -1,3 +1,9 @@
+## Gaming Hub E3 · scoped measured report candidate, not a release (2027-01-01)
+
+- Added optional source-timed online FPS during a user-started 30-second PresentMon capture. Publication requires a fresh confirmed target and independent opt-in; watching games is not an implicit authorization to capture them.
+- Game history now supports retained measured windows, coverage, FPS/frametime summaries, an interactive chart, comparison and local retrospective diagnostics. No raw personal rows or external AI. Optional existing NVML power and limited Windows logical CPU readings are explicitly device-wide.
+- Hosted QA uses a separately owned D3D11/WARP window; reports are not game benchmarks. Long session lifecycle and restart handling remain under test in an isolated CI build.
+
 ## Gaming Hub E2 · Island candidate, not a production release (2027-01-01)
 
 - Connects a verified foreground session to a separately authorized native Island via its existing owned package launch. The compact lane can display the observed session duration. Fresh verified instantaneous FPS is not supplied in this stage. No game name, path or executable content crosses the channel.

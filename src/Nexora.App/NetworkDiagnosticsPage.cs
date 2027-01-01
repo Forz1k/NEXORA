@@ -221,6 +221,8 @@ public partial class MainWindow
             ProcessLoad.FormatGpu(0,101,100,60) is not { Usage:0,Vram:null } ||
             ProcessLoad.FormatGpu(101,ulong.MaxValue,ulong.MaxValue,uint.MaxValue) is not { Usage:null,Vram:null } ||
             ProcessLoad.FormatGpu(null,null,null,null,1342,0) is not { Usage:null,Vram:null,GraphicsMHz:1342,MemoryMHz:null } ||
+            ProcessLoad.FormatGpu(null,null,null,null,null,null,75432).BoardWatts!=75.432 ||
+            ProcessLoad.FormatGpu(null,null,null,null,null,null,uint.MaxValue).BoardWatts!=null ||
             ProcessLoad.FormatGpu(0,0,100,40,uint.MaxValue,810) is not { Usage:0,Vram:0,GraphicsMHz:null,MemoryMHz:810,UsedBytes:0,CapacityBytes:100,TemperatureC:40 })
             throw new InvalidOperationException("GPU component availability cross-contaminated a different measurement.");
         var empty = new ProcessLoad.Frame(1,default,null,new("GPU —",null,null),"—",new(),new(new(),0,2));

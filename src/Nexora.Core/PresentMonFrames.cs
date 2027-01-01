@@ -12,6 +12,7 @@ internal sealed record PresentMonFrameSummary(double AverageFps, double? Low1Fps
 {
     internal IReadOnlyList<PresentMonAcceptedInterval> Accepted { get; init; }=[];
     internal long QpcFrequency { get; init; }
+    internal long CaptureOriginQpc { get; init; }
 }
 internal sealed record PresentMonCaptureResult(string Status, PresentMonFrameSummary? Summary);
 internal readonly record struct PresentMonFocus(long Tick, nint Window);
@@ -27,7 +28,14 @@ internal sealed class PresentMonFrames
     private int width;
     private ulong chain;
     private readonly List<PresentMonFrame> rows = new(2048);
-    internal PresentMonFrames(string image, int pid) { this.image=image;this.pid=pid; }
+    private readonly Action<PresentMonFrame>? emit;
+    private readonly bool keepRows;
+    private long previousTick;
+    private int inputRows;
+    internal PresentMonFrames(string image, int pid, Action<PresentMonFrame>? emit=null,bool keepRows=true) {
+        this.image=image;this.pid=pid;this.emit=emit;this.keepRows=keepRows;
+        if(!keepRows && emit==null)throw new ArgumentException("Streaming mode requires a consumer.");
+    }
     private static void Require(bool ok, string error) { if (!ok) throw new InvalidDataException(error); }
     private static readonly string[] Required = ["Application","ProcessID","SwapChainAddress","QPCTime","msBetweenPresents"];
 
@@ -44,7 +52,7 @@ internal sealed class PresentMonFrames
             columns=Required.Select(key=>Array.FindIndex(fields,x=>string.Equals(x,key,StringComparison.OrdinalIgnoreCase))).ToArray();
             Require(columns.All(x=>x>=0),"schema");width=fields.Length;header=fields;return;
         }
-        Require(fields.Length==width && rows.Count<Limit, "row-count-or-width");
+        Require(fields.Length==width && inputRows<(keepRows?Limit:PresentMonStreamWindow.MaxFrames+1), "row-count-or-width");
         Require(string.Equals(image,fields[columns[0]],StringComparison.OrdinalIgnoreCase) &&
                 int.TryParse(fields[columns[1]], NumberStyles.None, CultureInfo.InvariantCulture,out int observed) && observed==pid,"target");
         string addr=fields[columns[2]];
@@ -52,10 +60,11 @@ internal sealed class PresentMonFrames
         Require(ulong.TryParse(addr.AsSpan(2), NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out ulong selected) && selected!=0,"chain");
         Require(chain==0 || selected==chain,"ambiguous-swapchain");chain=selected;
         Require(long.TryParse(fields[columns[3]],NumberStyles.None,CultureInfo.InvariantCulture,out long tick) && tick>0 &&
-                (rows.Count==0 || tick>rows[^1].Tick),"timestamp");
+                (inputRows==0 || tick>previousTick),"timestamp");
         Require(double.TryParse(fields[columns[4]], NumberStyles.Float,CultureInfo.InvariantCulture,out double ms) &&
-                double.IsFinite(ms) && ms>=0 && ms<=86_400_000 && (rows.Count==0 || ms>=0.001),"interval");
-        rows.Add(new(tick,ms));
+                double.IsFinite(ms) && ms>=0 && ms<=86_400_000 && (inputRows==0 || ms>=0.001),"interval");
+        var frame=new PresentMonFrame(tick,ms);previousTick=tick;inputRows++;
+        if(keepRows)rows.Add(frame);emit?.Invoke(frame);
     }
 
     internal PresentMonFrameSummary Finish(IReadOnlyList<PresentMonFocus> focus,long frequency)
@@ -100,6 +109,6 @@ internal sealed class PresentMonFrames
             return 1000*n/sum;
         }
         return new(1000*values.Count/total,Tail(100),Tail(1000),trend.Count==0?null:trend.Max(x=>x.Fps),
-            values.Count,total/1000,rows.Count-1-values.Count,trend,header){Accepted=accepted,QpcFrequency=frequency};
+            values.Count,total/1000,rows.Count-1-values.Count,trend,header){Accepted=accepted,QpcFrequency=frequency,CaptureOriginQpc=focus[0].Tick};
     }
 }

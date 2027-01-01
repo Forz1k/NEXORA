@@ -15,7 +15,7 @@ def close(got, expected):
 def audit(receipt_path, intervals_path):
     receipt = json.loads(Path(receipt_path).read_text(encoding="utf-8-sig"))
     raw = json.loads(Path(intervals_path).read_text(encoding="utf-8-sig"))
-    assert set(raw) == {"schema", "frequency", "accepted"} and raw["schema"] == 1
+    assert raw["schema"] in (1, 2) and set(raw) == ({"schema", "frequency", "accepted", "online"} if raw["schema"] == 2 else {"schema", "frequency", "accepted"})
     assert receipt["passed"] and receipt["positive"] == "measured-window"
     freq, rows, summary = raw["frequency"], raw["accepted"], receipt["summary"]
     assert type(freq) is int and 0 < freq <= 10**12
@@ -50,6 +50,24 @@ def audit(receipt_path, intervals_path):
     for point, calculated in zip(summary["Trend"], trend):
         for key, value in zip(("SecondsFromStart", "Fps", "MeanFrameMs"), calculated):
             close(point[key], value)
+    if raw["schema"] == 2:
+        assert 3 <= len(raw["online"]) == receipt["distinct_online_qpc_windows"] <= 60
+        previous_end = -1
+        for observed in raw["online"]:
+            assert set(observed) == {"start", "end", "count", "fps", "mean", "age_s"}
+            start, end = observed["start"], observed["end"]
+            assert type(start) is int and type(end) is int and 0 <= start < end and start >= previous_end
+            assert 0 <= observed["age_s"] < 2.10
+            section = [r for r in rows if start < r["RelativeQpc"] <= end]
+            assert len(section) == observed["count"] and section[-1]["RelativeQpc"] == end
+            assert len({r["Run"] for r in section}) == 1
+            assert abs((section[0]["RelativeQpc"]-start)*1000/freq-section[0]["PresentMs"]) <= .25000001
+            total = math.fsum(r["PresentMs"] for r in section)
+            assert total >= 999.99999
+            close(observed["fps"], 1000*len(section)/total)
+            close(observed["mean"], total/len(section))
+            previous_end = end
+        print(f"ONLINE_WINDOWS_MATCH: {len(raw['online'])} distinct, fresh, actual live callbacks independently reconciled against accepted source intervals")
     print(f"OWNED_WARP_RECEIPT_MATCH: {len(ms)} intervals, {len(trend)} windows; mean/peak/coverage/1%/0.1% independently recomputed")
 
 

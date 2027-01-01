@@ -81,6 +81,8 @@ internal sealed class ProcessLoad
     private static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out Utilization rates);
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlDeviceGetTemperature(IntPtr device, uint sensor, out uint degreesC);
+    [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetPowerUsage(IntPtr device,out uint milliwatts);
     // nvmlClockType_t: graphics domain = 0, memory domain = 2. Current MHz,
     // not requested/max/boost clocks and not p-state, load or thermal throttling.
     private enum ClockDomain : int { Graphics = 0, Memory = 2 }
@@ -102,7 +104,7 @@ internal sealed class ProcessLoad
     private static extern int nvmlShutdown();
 
     internal record Graphics(string Text, double? Usage, double? Vram, uint? GraphicsMHz = null,
-        uint? MemoryMHz = null, ulong? UsedBytes = null, ulong? CapacityBytes = null, uint? TemperatureC = null);
+        uint? MemoryMHz = null, ulong? UsedBytes = null, ulong? CapacityBytes = null, uint? TemperatureC = null, double? BoardWatts = null);
 
     // One opt-in product read, with no process table, settings, network, profile or UI.
     // stdout is the caller-owned QA pipe. An unsupported field stays JSON null.
@@ -149,7 +151,9 @@ internal sealed class ProcessLoad
                     catch (EntryPointNotFoundException) { }
                     try { if (nvmlDeviceGetTemperature(device,0,out uint c)==0) temperature=c; }
                     catch (EntryPointNotFoundException) { }
-                    return FormatGpu(gpu,used,total,temperature,ClockMHz(device, ClockDomain.Graphics),ClockMHz(device, ClockDomain.Memory));
+                    uint? power=null;
+                    try{if(nvmlDeviceGetPowerUsage(device,out uint mW)==0)power=mW;}catch(EntryPointNotFoundException){}
+                    return FormatGpu(gpu,used,total,temperature,ClockMHz(device, ClockDomain.Graphics),ClockMHz(device, ClockDomain.Memory),power);
                 }
             }
             finally { nvmlShutdown(); }
@@ -158,7 +162,7 @@ internal sealed class ProcessLoad
         return new("GPU / VRAM  —", null, null);
     }
 
-    internal static Graphics FormatGpu(uint? gpu, ulong? used, ulong? total, uint? temperature, uint? graphicsMHz = null, uint? memoryMHz = null)
+    internal static Graphics FormatGpu(uint? gpu, ulong? used, ulong? total, uint? temperature, uint? graphicsMHz = null, uint? memoryMHz = null,uint? powerMilliwatts=null)
     {
         double? load = gpu is <= 100 ? gpu.Value : null;
         bool validMemory = total is > 0 and < ulong.MaxValue && used.HasValue && used.Value <= total.Value;
@@ -170,7 +174,7 @@ internal sealed class ProcessLoad
         static string Clock(uint? value) => value.HasValue ? $"{value.Value} МГц" : "—";
         return new($"NVIDIA NVML #0: GPU {(load.HasValue ? $"{load:F0}%" : "—")}   ·   VRAM занято {memory}   ·   GPU {heat}" +
             $"\nЧастоты сейчас: графика {Clock(graphicsMHz)} · память {Clock(memoryMHz)}", load, allocated, graphicsMHz, memoryMHz,
-            validMemory ? used : null, validMemory ? total : null, temperature is < uint.MaxValue ? temperature : null);
+            validMemory ? used : null, validMemory ? total : null, temperature is < uint.MaxValue ? temperature : null,powerMilliwatts is < uint.MaxValue ? powerMilliwatts.Value/1000d:null);
     }
 
     private static string Category(string name) => name.ToLowerInvariant() switch

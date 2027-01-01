@@ -1,7 +1,7 @@
 name: Gaming Hub V1 - isolated Windows qualification
 on:
   push:
-    branches: [feature/gaming-hub-v1-core, feature/gaming-hub-v1-island-snapshot]
+    branches: [feature/gaming-hub-v1-core, feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v3-measured-reports]
 permissions:
   contents: read
 jobs:
@@ -75,6 +75,21 @@ jobs:
       - name: External PresentMon on the QA process's own D3D11 WARP window
         shell: pwsh
         run: ./tests/gaming-hub-presentmon/Invoke-Hosted.ps1
+      - name: Measure and render the actual synthetic WARP session report in isolated Studio
+        if: github.ref == 'refs/heads/feature/gaming-hub-v3-measured-reports'
+        env:
+          NEXORA_GAMING_REPORT_SCREENSHOT: '1'
+        run: |
+          dotnet build src/Nexora.App/Nexora.App.csproj -c Release --nologo -warnaserror
+          if($LASTEXITCODE){throw 'Standalone Studio report build failed'}
+          $studio=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $dir=Join-Path $env:RUNNER_TEMP ('hub-report-ui-'+[Guid]::NewGuid().ToString('N'))
+          $p=Start-Process $studio -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Isolated measured UI failed'}
+            Copy-Item (Join-Path $dir 'smoke-gaming-measured-report.png') (Join-Path $env:RUNNER_TEMP 'GamingHub-Measured-Report.png')
+            Copy-Item (Join-Path $dir 'gaming-measured-report.json') (Join-Path $env:RUNNER_TEMP 'GamingHub-Measured-Report.json')
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
       - name: Hosted numeric receipt only (never an EXE)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -83,6 +98,8 @@ jobs:
           path: |
             ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
             ${{ runner.temp }}/GamingHub-Hosted-Intervals.json
+            ${{ runner.temp }}/GamingHub-Measured-Report.png
+            ${{ runner.temp }}/GamingHub-Measured-Report.json
           retention-days: 1
           if-no-files-found: warn
   restored-native-regression:

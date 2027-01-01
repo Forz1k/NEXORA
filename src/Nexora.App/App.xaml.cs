@@ -20,6 +20,9 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+#if NEXORA_PM_WATCH_QA
+        if(e.Args is ["--qa-bounded-present-live-v1"]){_=RunBoundedPresentHosted();return;}
+#endif
         // The independent worker never creates Studio or consumes its style dictionary.
         // Leave the theme available before every legacy/App.Startup handler as before.
         if (e.Args is not (["--desktop-worker-v19"] or ["--desktop-worker-v19-qa"]))

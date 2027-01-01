@@ -37,11 +37,42 @@ internal sealed class ResourceMeter : IDisposable
     private bool closed;
     internal record Data(double? Disk, double? Peak, double? Network, double? IPv6, double? Udp4, double? Udp6, string Priority);
 
-    private IntPtr Counter(string name) =>
-        PdhAddEnglishCounterW(query!, name, UIntPtr.Zero, out var item) == 0 ? item : IntPtr.Zero;
+    private static IntPtr Bind(Query profile,string name)=>
+        PdhAddEnglishCounterW(profile,name,UIntPtr.Zero,out var value)==0?value:IntPtr.Zero;
+    private IntPtr Counter(string name)=>Bind(query!,name);
+    private static IEnumerable<IntPtr> BindCores(Query profile)
+    {
+        for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)
+            yield return Bind(profile,$@"\Processor({i})\% Processor Time");
+    }
     private static double? Read(IntPtr counter) =>
         counter != IntPtr.Zero && PdhGetFormattedCounterValue(counter, 0x200, IntPtr.Zero, out var result) == 0 &&
         result.Status <= 1 && double.IsFinite(result.Number) && result.Number >= 0 ? result.Number : null;
+
+    // On-demand logical CPU view. Shares the existing PDH counter bindings/validation;
+    // does not sample the process table, network, GPU or physical disks and opens no process.
+    internal sealed class CoresOnly : IDisposable
+    {
+        [DllImport("kernel32.dll")] private static extern ushort GetActiveProcessorGroupCount();
+        private readonly object sync=new();
+        private Query? handle;private IntPtr[] bound=[];
+        private bool disposed;private long last;
+        internal double?[] ReadOnce()
+        {
+            lock(sync){
+                if(disposed||GetActiveProcessorGroupCount()!=1)return [];
+                if(handle==null){
+                    if(PdhOpenQueryW(IntPtr.Zero,UIntPtr.Zero,out var q)!=0){q?.Dispose();return [];}
+                    handle=q;bound=BindCores(q).ToArray();
+                }
+                long now=Environment.TickCount64;bool bracket=last>0 && now-last is >=600 and <=8000;
+                if(PdhCollectQueryData(handle)!=0){last=0;return [];}last=now;
+                if(!bracket)return [];
+                return bound.Select(c=>Read(c) is {} v && v<=100?(double?)v:null).ToArray();
+            }
+        }
+        public void Dispose(){lock(sync){disposed=true;handle?.Dispose();handle=null;bound=[];}}
+    }
 
     private Data Get(string priority)
     {
@@ -58,8 +89,7 @@ internal sealed class ResourceMeter : IDisposable
                 ipv6 = Counter(@"\IPv6\Datagrams/sec");
                 udp4 = Counter(@"\UDPv4\Datagrams/sec");
                 udp6 = Counter(@"\UDPv6\Datagrams/sec");
-                for (int i = 0; i < Math.Min(64, Environment.ProcessorCount); i++)
-                    cores.Add(Counter($@"\Processor({i})\% Processor Time"));
+                cores.AddRange(BindCores(query));
             }
             if (PdhCollectQueryData(query) != 0) return new(null, null, null, null, null, null, priority);
             return new(Read(disk) / 1048576, cores.Select(Read).Max(), Read(network), Read(ipv6), Read(udp4), Read(udp6), priority);

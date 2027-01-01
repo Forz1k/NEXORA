@@ -5,6 +5,7 @@ internal static class PresentMonGamingChecks
 {
     internal static void Run(string _)
     {
+        PresentMonStreamChecks.Run();
         const string header="Application,ProcessID,SwapChainAddress,QPCTime,msBetweenPresents";
         static string Row(long tick,double ms,string chain="0x1",string name="game.exe",int pid=42)=>
             FormattableString.Invariant($"{name},{pid},{chain},{tick},{ms}");

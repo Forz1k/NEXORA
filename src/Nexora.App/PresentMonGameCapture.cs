@@ -18,7 +18,7 @@ using Nexora.Core;
 namespace Nexora.App;
 
 // Explicit short measurement, never auto-download/install/elevate. No game memory access.
-internal static class PresentMonGameCapture
+internal static partial class PresentMonGameCapture
 {
     internal const string Asset = "PresentMon-2.6.1-x64.exe";
     internal const string Hash = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a";
@@ -84,12 +84,12 @@ internal static class PresentMonGameCapture
         try {return ControlTraceW(0,name,pin.AddrOfPinnedObject(),operation);}finally {pin.Free();}
     }
 
-    private static async Task ReadStdoutAsync(StreamReader reader,PresentMonFrames frames,CancellationToken cancel)
+    private static async Task ReadStdoutAsync(StreamReader reader,PresentMonFrames frames,CancellationToken cancel,int maxBytes=16*1024*1024)
     {
         char[] chars=new char[4096];var line=new StringBuilder();int size=0,count;
         while((count=await reader.ReadAsync(chars.AsMemory(),cancel).ConfigureAwait(false))!=0)
         {
-            size+=count;if(size>16*1024*1024)throw new InvalidDataException("stream-size");
+            size+=count;if(size>maxBytes)throw new InvalidDataException("stream-size");
             for(int i=0;i<count;i++)
             {
                 if(chars[i]=='\n'){frames.ReadLine(line.ToString().TrimEnd('\r'));line.Clear();}
@@ -104,25 +104,37 @@ internal static class PresentMonGameCapture
         // Compare only in memory. Upstream emits this one exact warning for ordinary users;
         // it concerns foreign/short-lived targets, never relaxes our verified PID/FILETIME/path checks.
         // Lost ETW events, truncated/unknown/mixed diagnostics invalidate the entire measurement.
-        char[] buf=new char[512];int count;var text=new StringBuilder();
-        while((count=await reader.ReadAsync(buf.AsMemory(),cancel).ConfigureAwait(false))!=0)
-        {
-            if(text.Length+count>4096)throw new InvalidDataException("diagnostic-size");text.Append(buf,0,count);
-        }
-        string observed=text.ToString().Replace("\r\n","\n",StringComparison.Ordinal).Trim();
         const string ordinary="warning: PresentMon requires elevated privilege in order to query processes that are\n"+
             "         short-running or started on another account.  Without it, those processes will\n"+
             "         be listed as '<unknown>' and they can't be targeted by --process_name nor trigger\n"+
             "         --terminate_on_proc_exit.";
+        char[] buf=new char[512];int count;var text=new StringBuilder();
+        while((count=await reader.ReadAsync(buf.AsMemory(),cancel).ConfigureAwait(false))!=0)
+        {
+            if(text.Length+count>4096)throw new InvalidDataException("diagnostic-size");text.Append(buf,0,count);
+            string partial=text.ToString().Replace("\r\n","\n",StringComparison.Ordinal).Trim();
+            if(!ordinary.StartsWith(partial,StringComparison.Ordinal))throw new InvalidDataException("etw-unavailable-or-warning");
+        }
+        string observed=text.ToString().Replace("\r\n","\n",StringComparison.Ordinal).Trim();
         return observed.Length!=0 && !string.Equals(observed,ordinary,StringComparison.Ordinal);
     }
 
-    internal static async Task<PresentMonCaptureResult> RunAsync(string executable,GameProcessGeneration generation,CancellationToken cancel)
+    internal static Task<PresentMonCaptureResult> RunAsync(string executable,GameProcessGeneration generation,CancellationToken cancel)=>
+        RunWindow(executable,generation,null,cancel);
+    // Outcome still refers only to the 30s bounded window. Reports are transient, source-timestamped and may become unavailable.
+    internal static async Task<PresentMonCaptureResult> RunLiveWindowAsync(string executable,GameProcessGeneration generation,
+        Action<StreamFrameView?> publish,CancellationToken cancel)
+    {
+        try{return await RunWindow(executable,generation,publish,cancel).ConfigureAwait(false);}
+        finally{publish(null);} // EOF, cancel, busy, exception or rejected source synchronously revoke this sample
+    }
+    private static async Task<PresentMonCaptureResult> RunWindow(string executable,GameProcessGeneration generation,
+        Action<StreamFrameView?>? publish,CancellationToken cancel)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045) || !generation.IsVerified || !GameProcessProbe.IsLocalGamePath(executable))
             return new("target-unavailable",null);
         if(!Single.Wait(0))return new("busy",null);
-        try {return await Task.Run(()=>CaptureAsync(executable,generation,cancel)).ConfigureAwait(false);}
+        try {return await Task.Run(()=>CaptureAsync(executable,generation,publish,cancel)).ConfigureAwait(false);}
         catch(OperationCanceledException){return new(cancel.IsCancellationRequested?"cancelled":"deadline",null);}
         catch(FileNotFoundException){return new("provider-not-installed",null);}
         catch(DirectoryNotFoundException){return new("provider-not-installed",null);}
@@ -132,7 +144,8 @@ internal static class PresentMonGameCapture
         finally {Single.Release();}
     }
 
-    private static async Task<PresentMonCaptureResult> CaptureAsync(string executable,GameProcessGeneration gen,CancellationToken cancel)
+    private static async Task<PresentMonCaptureResult> CaptureAsync(string executable,GameProcessGeneration gen,
+        Action<StreamFrameView?>? publish,CancellationToken cancel)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(TimeSpan.FromSeconds(38));
         var ct=limit.Token;ct.ThrowIfCancellationRequested();
@@ -152,7 +165,10 @@ internal static class PresentMonGameCapture
             "--timed","30","--terminate_after_timed","--terminate_on_proc_exit"})info.ArgumentList.Add(arg);
         ct.ThrowIfCancellationRequested();
         using var child=Process.Start(info) ?? throw new InvalidDataException("provider-start");
-        var focus=new List<PresentMonFocus>(360);var frames=new PresentMonFrames(Path.GetFileName(executable),gen.Pid);
+        var online=publish==null?null:new PresentMonStreamWindow(Stopwatch.Frequency);
+        var gate=new object();long lastReport=0;
+        var focus=new List<PresentMonFocus>(360);var frames=new PresentMonFrames(Path.GetFileName(executable),gen.Pid,
+            online==null?null:v=>{lock(gate)online.Frame(v);});
         Task stdout=ReadStdoutAsync(child.StandardOutput,frames,ct);
         Task<bool> stderr=ReadStderrAsync(child.StandardError,ct);
         try
@@ -164,7 +180,15 @@ internal static class PresentMonGameCapture
                 // Closed/recycled target invalidates the entire short sample, even if delayed stdout was still arriving.
                 if(WaitForSingleObject(target,0)!=258) return new("target-changed",null);
                 var (window,pid)=GameProcessProbe.Foreground();long tick=Stopwatch.GetTimestamp();
-                focus.Add(new(tick,pid==gen.Pid?window:0));
+                var obs=new PresentMonFocus(tick,pid==gen.Pid?window:0);focus.Add(obs);
+                if(online!=null){
+                    StreamFrameView? snapshot=null;
+                    lock(gate){
+                        online.Observe(obs);
+                        if(tick-lastReport>=Stopwatch.Frequency/4){lastReport=tick;snapshot=online.View(tick);}
+                    }
+                    if(snapshot!=null)publish!(snapshot);
+                }
                 if(focus.Count>600)throw new InvalidDataException("focus-limit");
                 await Task.Delay(100,ct).ConfigureAwait(false);
             }

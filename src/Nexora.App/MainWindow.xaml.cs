@@ -735,6 +735,7 @@ public partial class MainWindow : Window
         UpdateLayout();CaptureWindow(Path.Combine(store.DirectoryPath,"smoke-gaming-hub-dark.png"));
         LightTheme.IsChecked=true;UpdateLayout();
         log.Write("gaming_hub_empty_and_safe_controls_verified");
+        VerifyMeasuredReportForSmoke(store.DirectoryPath);
         hubSection.IsExpanded=false;
         VerifyCompactGamingProfileForSmoke(store.DirectoryPath);
         SmokeWallpaper(store.DirectoryPath);
