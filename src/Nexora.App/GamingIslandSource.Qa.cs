@@ -69,10 +69,26 @@ public partial class MainWindow
                     if(Stopwatch.GetElapsedTime(zero).TotalMilliseconds<5700)throw new IOException("Context expired too early");
                     Mark("V2_FIELDS_INDEPENDENTLY_EXPIRED");
                 }
+                if(Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v13-device-slots"){
+                    // Explicit synthetic inputs only; proof callback can emit only fixed classifications and only in a separately pinned test package.
+                    link.Publish(23,0,deviceOrder:501);await Expect((byte)'U',3000);
+                    var begin=Stopwatch.GetTimestamp();long stamp=Environment.TickCount64-3000;
+                    link.Publish(24,0,deviceOrder:501,board:new Nexora.Core.GameBoardSample(stamp,64,0,0,3UL<<30));
+                    await Expect((byte)'D',1800);await Expect((byte)'U',3100);
+                    if(Stopwatch.GetElapsedTime(begin).TotalMilliseconds<1650)throw new IOException("Board capture expired too early");
+                    link.Publish(null,0);await Expect((byte)'C',3000);Mark("V9_BOARD_MISSING_ZERO_EXPIRY");
+                }
                 if(Environment.GetEnvironmentVariable("NEXORA_GAMING_LIFECYCLE_PAIRS")=="1")await VerifyLifecycleOverAuthenticatedPair(directory,link,Expect);
                 link.Publish(11,0);await Expect((byte)'P',3000);
                 link.EndInputForHostedProof();await Expect((byte)'C',3500);Mark("EOF_RESTORED");
             }else{
+                if(Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v13-device-slots"){
+                    link.Publish(23,0,deviceOrder:501);await Task.Delay(150);
+                    link.Publish(24,0,deviceOrder:501,board:new Nexora.Core.GameBoardSample(Environment.TickCount64,64,0,0,3UL<<30));await Task.Delay(150);
+                    link.Publish(null,0);await Task.Delay(150);
+                    if(child.HasExited||!IsOwnIslandWindow(window))throw new IOException("Ordinary board route closed");
+                    Mark("V9_BOARD_ORDINARY_ALIVE");
+                }
                 if(Environment.GetEnvironmentVariable("NEXORA_GAMING_FOREGROUND_PROOF")=="1")await VerifyOwnedForegroundHud(directory,link,window);
                 if(Environment.GetEnvironmentVariable("NEXORA_GAMING_LIFECYCLE_PAIRS")=="1")await VerifyLifecycleOverAuthenticatedPair(directory,link,null);
                 link.Publish(9,0);await Task.Delay(150);link.Publish(null,0);await Task.Delay(150);

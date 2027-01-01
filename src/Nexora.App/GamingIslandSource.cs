@@ -18,7 +18,7 @@ public partial class MainWindow
     {
         shareHubIsland.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         panel.Children.Add(shareHubIsland);panel.Children.Add(shareHubState);InstallLifecycleSettings(panel);
-        shareHubIsland.IsEnabled=CanEditGames && NamedRuntimePilot.HasIslandPortableAnchor;
+        shareHubIsland.IsEnabled=CanEditGames && NamedRuntimePilot.HasIslandPortableAnchor;InstallBoardGrant(panel);
         shareHubIsland.Click+=(_,_)=>{if(shareHubIsland.IsChecked!=true){shareLifecycle.IsChecked=false;shareCatalogue.IsChecked=false;RevokeIslandLifecycle();}RefreshLifecycleControls();PublishGamingIslandContext();};
         RefreshLifecycleControls();
         Closed+=(_,_)=>{hubLink?.Dispose();hubLink=null;};
@@ -64,15 +64,21 @@ public partial class MainWindow
         long now=Environment.TickCount64;
         var cue=hubLifecycle.Project(now,allow&&!hideOwned&&LifecyclePermitted,shareCatalogue.IsChecked==true,sec!=null,IslandGamePaths());
         if(cue?.Phase==GamingCuePhase.Finished&&activeHub.Length!=0)cue=null;
+        var order=sec!=null?profile?.DeviceCompactPriority??(ushort)0:(ushort)0;
+        var board=order!=0?BoardForDisplay(active[0],order,now):null;
         string state=!shareHubIsland.IsEnabled?"Игровой канал недоступен в этой сборке." : !allow?"Передача выключена.":
             link==null || link.Closed ? "Канал не подключён. После включения открой свой остров в NEXORA." :
             hudDecision.Length!=0?hudDecision:cue?.Phase==GamingCuePhase.Detected?"В острове: подтверждённое обнаружение игры.":cue?.Phase==GamingCuePhase.Finished?"Завершённая сессия доступна в острове.":
-            sec==null?"Игровой контекст не подтверждён." : meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
+            sec==null?"Игровой контекст не подтверждён." : order!=0?(
+                shareBoardReadings.IsChecked!=true?"Профиль применён. Передача датчиков видеоплаты выключена; их значения заменены прочерками.":
+                board==null?"Профиль применён. Свежих показаний выбранных датчиков платы NVIDIA #0 нет.":
+                "Профиль применён. Передаются только доступные выбранные показатели всей платы NVIDIA #0."):
+            meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
         shareHubState.Text=state;
         var scope=profileRestrictions.SamplerScope(gaming);
         var memory=sec!=null&&deviceAlertOpt.IsChecked==true&&scope!=GameSamplerScope.Paused?gamingMemoryPressure.Current(active[0].Id,active[0].Generation,now):null;
         if(memory?.Pool==GameMemoryPool.BoardVram&&scope!=GameSamplerScope.Full)memory=null;
-        link?.Publish(sec,sec!=null||hideOwned?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,sec!=null?profile?.CompactPriority??0:(ushort)0,hideOwned,memory);
+        link?.Publish(sec,sec!=null||hideOwned?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,sec!=null?profile?.CompactPriority??0:(ushort)0,hideOwned,memory,order,board);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
@@ -82,7 +88,7 @@ public partial class MainWindow
         private byte[]? pending;
         private ulong sequence;
         internal bool Closed { get{lock(gate)return closed;} }
-        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null,ushort priority=0,bool hideOwned=false,MemoryEvidence? memory=null)
+        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null,ushort priority=0,bool hideOwned=false,MemoryEvidence? memory=null,ushort deviceOrder=0,GameBoardSample? board=null)
         {
             lock(gate)
             {
@@ -92,7 +98,8 @@ public partial class MainWindow
                 try{pending=hideOwned?GamingHudPreference.Suppress(next,(ulong)stamp):cue!=null&&heartbeat!=null?GamingIslandWire.EncodeCue(next,heartbeat.Value,cue):elapsed is {} e && detail is {} d ? chart is {} c ? GamingIslandWire.EncodeChart(next,(ulong)stamp,e,d,c):
                     GamingIslandWire.EncodeDetails(next,(ulong)stamp,e,d):GamingIslandWire.Encode(next,(ulong)stamp,elapsed,fps);
                     if(memory is {} n&&elapsed!=null&&cue==null&&!hideOwned)pending=GamingMemoryWire.Attach(pending,priority,n);
-                    else if(priority!=0&&elapsed!=null&&cue==null)pending=GamingCompactProfile.Wrap(pending,priority); }
+                    if(deviceOrder!=0&&elapsed!=null&&cue==null&&!hideOwned)pending=GamingDeviceSlots.Wrap(pending,deviceOrder,board);
+                    else if(memory==null&&priority!=0&&elapsed!=null&&cue==null)pending=GamingCompactProfile.Wrap(pending,priority); }
                 catch(ArgumentOutOfRangeException){pending=GamingIslandWire.Encode(next,(ulong)stamp,null);} // one latest, no growing backlog
                 if(writing)return;writing=true;
             }

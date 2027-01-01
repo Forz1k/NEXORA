@@ -1325,7 +1325,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             for (i,id) in ids.iter().take(slots).enumerate(){
                 let (title,value)=match *id{1=>("FPS",v.fps10.map(|n|((u32::from(n)+5)/10).to_string())),
                     2=>("мс/кадр",v.mean100.map(|n|if n<10000{format!("{:.1}",n as f64/100.)}else{((n+50)/100).to_string()})),
-                    3=>("сессия",Some(live_game_caption(v.seconds,None))),4=>{let t=d.clock();("часы",Some(format!("{:02}:{:02}",t[4],t[5])))},_=>continue};
+                    3=>("сессия",Some(live_game_caption(v.seconds,None))),4=>{let t=d.clock();("часы",Some(format!("{:02}:{:02}",t[4],t[5])))},
+                    5=>("GPU °C",v.board.and_then(|b|b.temp).map(|c|c.to_string())),
+                    6=>("GPU %",v.board.and_then(|b|b.busy).map(|n|n.to_string())),
+                    7=>("VRAM %",v.board.and_then(|b|b.vram).map(|(u,t)|((u*100+t/2)/t).to_string())),_=>continue};
                 let x=left+(i as i32)*width;
                 label_center(dc,title,rect(x,c.t+1,x+width-1,mid-1),dp(10),550,low);
                 label_center(dc,value.as_deref().unwrap_or("—"),rect(x,mid-2,x+width-1,c.b-1),dp(12),650,ink);

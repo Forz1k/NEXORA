@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=(Get-Location).Path;$run=$env:GITHUB_SHA
 $k='e474b119d70181064c284e8b1d03305121464fd9';$kt='d2736f1043e41fd55a99d9a20d39f8bcd49598c8';$branch='refs/heads/feature/gaming-hub-v1-island-snapshot'
-if($env:GITHUB_REF -cin @('refs/heads/feature/gaming-hub-v5-live-alerts','refs/heads/feature/gaming-hub-v7-frame-chart','refs/heads/feature/gaming-hub-v8-lifecycle','refs/heads/feature/gaming-hub-v9-profile-insights','refs/heads/feature/gaming-hub-v10-foreground-lease','refs/heads/feature/gaming-hub-v11-hardware-and-reports')){$branch=$env:GITHUB_REF}
+if($env:GITHUB_REF -cin @('refs/heads/feature/gaming-hub-v5-live-alerts','refs/heads/feature/gaming-hub-v7-frame-chart','refs/heads/feature/gaming-hub-v8-lifecycle','refs/heads/feature/gaming-hub-v9-profile-insights','refs/heads/feature/gaming-hub-v10-foreground-lease','refs/heads/feature/gaming-hub-v11-hardware-and-reports','refs/heads/feature/gaming-hub-v13-device-slots')){$branch=$env:GITHUB_REF}
 if($env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne $branch -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or $run -cnotmatch '^[0-9a-f]{40}$' -or (git rev-parse HEAD).Trim() -cne $run -or @(git status --porcelain --untracked-files=all).Count){throw 'Wrong hosted scope'}
 foreach($e in 'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER','NEXORA_ISLAND_PROFILE_319','NEXORA_ISLAND_PROFILE_318'){if([Environment]::GetEnvironmentVariable($e)){throw "Unexpected override $e"}}
 git merge-base --is-ancestor $k HEAD

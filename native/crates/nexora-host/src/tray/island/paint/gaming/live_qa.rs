@@ -254,3 +254,29 @@ fn verified_machine_pressure_no_focus_and_timed_morph(){
     island.set_live_gaming(None,true);assert!(!d.private_pixel_surface());assert_eq!(capture(&island,&dir.join("withdrawn.bmp")),normal);
     assert_eq!(unsafe{GetForegroundWindow()},fg);drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
 }
+
+#[test]
+#[ignore="hosted only, separate explicitly synthetic global-device field states, private own HWND"]
+fn verified_board_slots_owned_focus_and_geometry(){
+    use std::{fs,path::PathBuf};
+    for(key,value)in[("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
+        ("GITHUB_REF","refs/heads/feature/gaming-hub-v13-device-slots"),("NX_GH13_BOARD_FIXTURE","1")]{assert_eq!(std::env::var(key).as_deref(),Ok(value));}
+    let dir=PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-board-fixture");fs::create_dir(&dir).unwrap();
+    let fg=unsafe{GetForegroundWindow()};let island=Island::open(false).unwrap();let d=&island.data;let hwnd=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));d.no_motion.set(true);d.media_enabled.set(false);d.system_reduced.set(false);
+    d.set_behavior(behavior::Behavior{magnet:0,border:0,..Default::default()});d.page.set(Page::Pc);*d.pc_view.borrow_mut()=pc::View::Unavailable;
+    let sample=|seq:u64,age:u64,temp:u8,busy:u8,used:u64,cap:u64|{
+        let now=unsafe{super::super::GetTickCount64()};assert!(now>age);
+        let mut b=[0u8;72];b[..4].copy_from_slice(b"NXG1");b[4]=9;b[5]=1;b[8]=32;b[10..12].copy_from_slice(&501u16.to_le_bytes());
+        let tick=if temp==255&&busy==255&&cap==0{0}else{now-age};b[12..20].copy_from_slice(&tick.to_le_bytes());b[20]=temp;b[21]=busy;
+        b[24..32].copy_from_slice(&used.to_le_bytes());b[32..40].copy_from_slice(&cap.to_le_bytes());let q=&mut b[40..];
+        q[..4].copy_from_slice(b"NXG1");q[4]=1;q[5]=1;q[8..16].copy_from_slice(&seq.to_le_bytes());q[16..24].copy_from_slice(&now.to_le_bytes());q[24]=30;q[28..30].copy_from_slice(&u16::MAX.to_le_bytes());
+        gaming_snapshot::read_one(&mut &b[..],seq-1,||now).unwrap().1.unwrap()
+    };
+    let dims=capture(&island,&dir.join("ordinary.bmp"));
+    for (i,(name,age,c,b,u,t)) in [("unavailable",0,255,255,0,0),("measured",0,64,78,2_642_411_520,3_221_225_472),("zero",0,0,0,0,3_221_225_472),("expired",5100,64,78,2_642_411_520,3_221_225_472)].into_iter().enumerate(){
+        island.set_live_gaming(Some(sample(i as u64+1,age,c,b,u,t)),true);
+        assert!(d.private_pixel_surface() && d.curve.get().to==0.);assert_eq!(dims,capture(&island,&dir.join(format!("{name}.bmp"))));assert_eq!(unsafe{GetForegroundWindow()},fg);
+    }
+    island.set_live_gaming(None,true);assert!(!d.private_pixel_surface());assert_eq!(capture(&island,&dir.join("withdrawn.bmp")),dims);drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
+}

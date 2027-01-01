@@ -16,11 +16,11 @@ public partial class MainWindow
     internal async Task VerifyMachineSummaryForSmokeAsync(string output){
         var runner=Environment.GetEnvironmentVariable("RUNNER_TEMP")??"";
         var destination=new DirectoryInfo(output);
-        if(!safeMode||CanEditGames||recordMachine.IsEnabled||deviceAlertOpt.IsEnabled||deviceAlertOpt.IsChecked==true||!Path.IsPathFullyQualified(runner)||
+        if(!safeMode||CanEditGames||recordMachine.IsEnabled||deviceAlertOpt.IsEnabled||deviceAlertOpt.IsChecked==true||shareBoardReadings.IsEnabled||shareBoardReadings.IsChecked==true||!Path.IsPathFullyQualified(runner)||
             destination.Parent?.FullName.TrimEnd('\\')!=Path.GetFullPath(runner).TrimEnd('\\')||!destination.Name.StartsWith("gaming-machine-own-",StringComparison.Ordinal)||
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v7-frame-chart" or "refs/heads/feature/gaming-hub-v9-profile-insights" or "refs/heads/feature/gaming-hub-v11-hardware-and-reports"))throw new InvalidDataException("MACHINE_QA_SCOPE");
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v7-frame-chart" or "refs/heads/feature/gaming-hub-v9-profile-insights" or "refs/heads/feature/gaming-hub-v11-hardware-and-reports" or "refs/heads/feature/gaming-hub-v13-device-slots"))throw new InvalidDataException("MACHINE_QA_SCOPE");
         var stages=new List<string>();var geometry=new List<object>();int countRead=0;string code="";
         void Stage(string allowed){stages.Add(allowed);File.WriteAllText(Path.Combine(output,"gaming-machine-stages.json"),JsonSerializer.Serialize(new{stages,countRead,code,geometry,viewport=PageScroll.ActualHeight,columns=reportGrid.Columns,width=ActualWidth,height=ActualHeight}));}
         try{
@@ -39,7 +39,15 @@ public partial class MainWindow
             if(!GameProcessProbe.IsSameForegroundGeneration(g))throw new InvalidDataException("MACHINE_QA_LEFT_FOREGROUND");
             AcceptMachineGpu(cap,gpu,now);ApplyRamPressure(memoryTarget,m,now);ApplyGpuPressure(memoryTarget,gpu,now);
             var warning=gamingMemoryPressure.Current(memoryTarget.Id,g,now);
-            readings.Add(new{now_ms=now-origin,pressure_kind=warning is {} n?(int)n.Pool*2-(n.Recovered?0:1):0,pressure_stamp=warning?.At-origin,
+            // Real capability path, not production consent. Same measured sample, no second vendor read. Relative stamps only.
+            ushort order=GamingDeviceSlots.Pack([5,6,7]);var board=GameBoardSample.Select(order,origin,now,gpu.Tick,gpu.Value.TemperatureC,gpu.Value.Usage,gpu.Value.UsedBytes,gpu.Value.CapacityBytes);
+            var wire=GamingDeviceSlots.Wrap(GamingIslandWire.Encode((ulong)i+1,(ulong)now,0),order,board);
+            bool boardMasked=wire[20]==(board?.TempC??byte.MaxValue)&&wire[21]==(board?.BusyPct??byte.MaxValue)&&wire.Length==72;
+            if(!boardMasked)throw new InvalidDataException("MACHINE_QA_BOARD");
+
+            readings.Add(new{now_ms=now-origin,board_tick=board?.At-origin,board_temperature=board?.TempC,board_busy=board?.BusyPct,board_used=board?.Used,board_capacity=board?.Capacity,
+                board_wire_temp=wire[20],board_wire_busy=wire[21],board_wire_used=System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(wire.AsSpan(24)),board_wire_capacity=System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(wire.AsSpan(32)),
+                pressure_kind=warning is {} n?(int)n.Pool*2-(n.Recovered?0:1):0,pressure_stamp=warning?.At-origin,
                 cpu_tick=c.Tick-origin,cpu=c.Value,memory_tick=m.Tick-origin,ram_bytes=m.Value is {} rt&&rt.Available<=rt.Total?(ulong?)(rt.Total-rt.Available):null,ram_capacity=m.Value?.Total,used_mib=m.Value is {} mem?(double?)((mem.Total-mem.Available)/1048576d):null,gpu_tick=gpu.Tick-origin,
                 gpu_usage=gpu.Value.Usage,gpu_temperature=gpu.Value.TemperatureC,gpu_watts=gpu.Value.BoardWatts,gpu_mhz=gpu.Value.GraphicsMHz,gpu_used_bytes=gpu.Value.UsedBytes,gpu_total_bytes=gpu.Value.CapacityBytes});
             countRead=readings.Count;Stage("read-counter-bracket");if(i<4)await Task.Delay(3200);

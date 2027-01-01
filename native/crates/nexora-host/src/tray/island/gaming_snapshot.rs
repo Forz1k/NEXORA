@@ -10,9 +10,11 @@ pub(crate) struct Alert {pub kind:u8,pub baseline10:u16,pub observed10:u16}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Pressure {pub kind:u8,pub used:u64,pub total:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct View {pub pressure:Option<Pressure>,pub hide_owned:bool,pub priority:u16,pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
+pub(crate) struct Board {pub temp:Option<u8>,pub busy:Option<u8>,pub vram:Option<(u64,u64)>}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct Snapshot {pressure:Option<(u64,Pressure)>,hide_owned:bool,priority:u16,context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
+pub(crate) struct View {pub board:Option<Board>,pub pressure:Option<Pressure>,pub hide_owned:bool,pub priority:u16,pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct Snapshot {board:Option<(u64,Board)>,pressure:Option<(u64,Pressure)>,hide_owned:bool,priority:u16,context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
 pub(in crate::tray) const RECHECK:u32=0x8000+0x3b1;
 #[cfg(windows)]
 #[link(name="kernel32")]
@@ -28,7 +30,7 @@ impl Snapshot{
     pub(super) fn has_cue(self)->bool{self.cue.is_some()}
     pub(crate) fn project(self,now:u64)->Option<(View,u64)>{
         if now<self.context || now-self.context>=CONTEXT_TTL{return None}
-        let mut view=View{pressure:None,hide_owned:self.hide_owned,priority:self.priority,seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
+        let mut view=View{board:None,pressure:None,hide_owned:self.hide_owned,priority:self.priority,seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
         let mut left=CONTEXT_TTL-(now-self.context);
         if let Some(c)=self.cue{
             let ceiling=if c.phase==2{3000}else{60000};
@@ -49,11 +51,47 @@ impl Snapshot{
         if let Some((tick,p))=self.pressure && now>=tick && now-tick<4000 {
             left=left.min(4000-(now-tick));view.pressure=Some(p);
         }
+        if let Some((tick,b))=self.board && now>=tick && now-tick<5000 {
+            view.board=Some(b);left=left.min(5000-(now-tick));
+        }
         Some((view,left))
     }
 }
 pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
-    let mut b=[0;gaming_chart::BYTES+28];r.read_exact(&mut b[..8])?;
+    let mut h=[0;8];r.read_exact(&mut h)?;
+    if h[4]!=9{return read_earlier(r,h,prior,clock)}
+    if &h[..4]!=b"NXG1"||h[5..]!=[1,0,0]{return Err(io::ErrorKind::InvalidData.into())}
+    let mut t=[0u8;32];r.read_exact(&mut t)?;
+    let len=u16::from_le_bytes(t[0..2].try_into().unwrap()) as usize;
+    let order=u16::from_le_bytes(t[2..4].try_into().unwrap());
+    let slots=[order&7,(order>>3)&7,(order>>6)&7];
+    if order>511||!slots.iter().any(|v|*v>=5)||t[14..16]!=[0;2]||!matches!(len,32|56|680|60|84|708){return Err(io::ErrorKind::InvalidData.into())}
+    let mut empty=false;let mut bits=0u8;let mut legacy=0u16;let mut index=0;
+    for id in slots{
+        if id==0{empty=true;continue}
+        if empty||bits&(1<<id)!=0{return Err(io::ErrorKind::InvalidData.into())}
+        bits|=1<<id;if id<=4{legacy|=id<<(index*3);index+=1;}
+    }
+    let mut bytes=[0u8;gaming_chart::BYTES+28];r.read_exact(&mut bytes[..len])?;
+    if &bytes[..4]!=b"NXG1"||bytes[5]!=1||!matches!(bytes[4],1|2|3|6|8){return Err(io::ErrorKind::InvalidData.into())}
+    let mut inner=&bytes[8..len];
+    let vendor_tick=u64::from_le_bytes(t[4..12].try_into().unwrap());let now=clock();
+    let used=u64::from_le_bytes(t[16..24].try_into().unwrap());let total=u64::from_le_bytes(t[24..32].try_into().unwrap());
+    let temp=(t[12]!=255).then_some(t[12]);let busy=(t[13]!=255).then_some(t[13]);
+    if now<vendor_tick || temp.is_some_and(|x|x>130||bits&(1<<5)==0) || busy.is_some_and(|x|x>100||bits&(1<<6)==0) ||
+        total>(1<<48)||used>total||(total>0&&bits&(1<<7)==0)||(vendor_tick==0)!=(temp.is_none()&&busy.is_none()&&total==0)||
+        (bytes[4]==1&&bytes[28..30]!=MISSING.to_le_bytes()){return Err(io::ErrorKind::InvalidData.into())}
+    let (seq,mut sample)=read_earlier(&mut inner,bytes[..8].try_into().unwrap(),prior,||now)?;
+    if !inner.is_empty(){return Err(io::ErrorKind::InvalidData.into())}
+    if let Some(ref mut s)=sample{
+        if s.priority!=0&&s.priority!=legacy{return Err(io::ErrorKind::InvalidData.into())}
+        s.priority=order;
+        s.board=(vendor_tick!=0).then_some((vendor_tick,Board{temp,busy,vram:(total>0).then_some((used,total))}));
+    }
+    Ok((seq,sample))
+}
+fn read_earlier<R:Read>(r:&mut R,header:[u8;8],prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
+    let mut b=[0;gaming_chart::BYTES+28];b[..8].copy_from_slice(&header);
     if &b[..4]!=b"NXG1" || !matches!(b[4],1..=8){return Err(io::ErrorKind::InvalidData.into())}
     if b[4]==8{
         let kind=b[6];let inner=b[7];
@@ -78,7 +116,7 @@ pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io:
         let tick=u64::from_le_bytes(b[16..24].try_into().unwrap());let now=clock();
         if seq<=prior||tick==0||tick>now{return Err(io::ErrorKind::InvalidData.into())}
         let current=now-tick<CONTEXT_TTL;
-        return Ok((seq,current.then_some(Snapshot{pressure:None,hide_owned:true,priority:0,context:tick,seconds:0,meter:None,alert:None,chart:None,cue:None})))
+        return Ok((seq,current.then_some(Snapshot{board:None,pressure:None,hide_owned:true,priority:0,context:tick,seconds:0,meter:None,alert:None,chart:None,cue:None})))
     }
     if b[4]==5{
         let inner=b[7];let n=match inner{1=>32,2=>56,3|6=>gaming_chart::BYTES,_=>return Err(io::ErrorKind::InvalidData.into())};
@@ -107,7 +145,7 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
     let seconds=u32::from_le_bytes(b[24..28].try_into().ok()?);
     let fps=u16::from_le_bytes(b[28..30].try_into().ok()?);
     if seq<=prior || context>now || seconds>SESSION_LIMIT{return None}
-    let mut s=Snapshot{pressure:None,hide_owned:false,priority:0,context,seconds,meter:None,alert:None,chart:None,cue:None};
+    let mut s=Snapshot{board:None,pressure:None,hide_owned:false,priority:0,context,seconds,meter:None,alert:None,chart:None,cue:None};
     if b[4]==4{
         s.cue=Some(gaming_notice::parse(b,context,seconds)?);return Some((seq,s.project(now).map(|_|s)))
     }
@@ -238,5 +276,31 @@ mod pressure_tests{
         for n in 0..b.len(){assert!(read_one(&mut &b[..n],2,||2200).is_err());}
         for(idx,val)in[(4,9),(5,0),(6,2),(7,8),(56,7),(57,1),(59,8),(68,101),(76,0)]{
             let mut bad=b.clone();bad[idx]=val;assert!(read_one(&mut &bad[..],2,||2200).is_err());}
+    }
+}
+
+#[cfg(test)]
+mod board_tests{
+    use super::*;
+    fn packet(high:bool)->Vec<u8>{
+        let mut b=vec![0u8;if high{100}else{72}];b[..4].copy_from_slice(b"NXG1");b[4]=9;b[5]=1;b[8]=if high{60}else{32};
+        b[10..12].copy_from_slice(&501u16.to_le_bytes()); // temperature, busy, board VRAM
+        b[12..20].copy_from_slice(&2000u64.to_le_bytes());b[20]=58;b[21]=0;b[32..40].copy_from_slice(&(3u64<<30).to_le_bytes());
+        let q=&mut b[40..];q[..4].copy_from_slice(b"NXG1");q[4]=if high{8}else{1};q[5]=1;q[8]=2;q[16..24].copy_from_slice(&2500u64.to_le_bytes());q[24]=30;q[28..30].copy_from_slice(&MISSING.to_le_bytes());
+        if high{q[6]=3;q[7]=1;q[36..44].copy_from_slice(&2600u64.to_le_bytes());q[44]=96;q[52]=100;}
+        b
+    }
+    #[test]fn real_zero_unknown_and_three_timestamps_do_not_extend_each_other(){
+        let mut b=packet(true);let s=read_one(&mut &b[..],1,||3000).unwrap().1.unwrap();let v=s.project(3000).unwrap().0;
+        assert_eq!((v.priority,v.board.unwrap().temp,v.board.unwrap().busy,v.board.unwrap().vram,v.pressure.unwrap().kind),(501,Some(58),Some(0),Some((0,3u64<<30)),3));
+        assert!(s.project(6600).unwrap().0.pressure.is_none()&&s.project(6999).unwrap().0.board.is_some());
+        assert!(s.project(7000).unwrap().0.board.is_none()&&s.project(8499).is_some());assert!(s.project(8500).is_none());
+        b[12..20].fill(0);b[20]=255;b[21]=255;b[24..40].fill(0);
+        let empty=read_one(&mut &b[..],1,||3000).unwrap().1.unwrap().project(3000).unwrap().0;assert!(empty.board.is_none()&&empty.pressure.is_some());
+        let b=packet(false);
+        for n in 0..b.len(){assert!(read_one(&mut &b[..n],1,||3000).is_err());}
+        for(i,x)in [(5,0),(6,2),(8,60),(10,0),(11,4),(20,131),(21,101),(22,1),(39,255),(44,9),(45,0)]{
+            let mut bad=b.clone();bad[i]=x;assert!(read_one(&mut &bad[..],1,||3000).is_err(),"unexpected valid {i}/{x}");}
+        let mut mismatched=b;mismatched[10..12].copy_from_slice(&5u16.to_le_bytes());assert!(read_one(&mut &mismatched[..],1,||3000).is_err());
     }
 }

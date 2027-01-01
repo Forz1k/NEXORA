@@ -143,18 +143,21 @@ public partial class MainWindow
         hubSensors.IsChecked==true && activeHub.Any(s=>s.MatchedExecutable!=null) && profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Paused;
     private async void RefreshHubHardware()
     {
-        long revision=++hubHardwareRevision;var target=HardwareTarget();var advisory=ScopePressure();
+        long revision=++hubHardwareRevision;var target=HardwareTarget();var advisory=ScopePressure();var board=ScopeBoardDashboard();
         bool detail=HubSensorDemand;
         ObserveLogicalCpu(HubSensorDemand && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full);
-        if(!detail&&target==null&&advisory==null){hubCpu.Reset();hubSystem.Text="";hubDevice.Text="";return;}
+        if(!detail&&target==null&&advisory==null&&board==null){hubCpu.Reset();hubSystem.Text="";hubDevice.Text="";return;}
+        long sampleNow=Environment.TickCount64;
+        if(detail||target!=null||advisory!=null){
         var recording=MachineFor(target);var shared=NamedRuntimePilot.ReadV14SystemOnDemand();
         var before=detail||recording!=null?ReadOnlySystemCounters.Cpu(shared):default;
         double? cpu=hubCpu.Observe(before);var observedRam=ReadOnlySystemCounters.MemoryObservation(shared);var ram=observedRam.Value;
-        long sampleNow=Environment.TickCount64;
+        sampleNow=Environment.TickCount64;
         if(advisory!=null){ApplyRamPressure(advisory,observedRam,sampleNow);UpdatePressureLabel(advisory);}
         if(recording!=null&&MachineFor(target)==recording)AcceptMachineSystem(recording,before,observedRam,sampleNow);
         hubSystem.Text=!HubSensorDemand?"":"Весь компьютер · CPU "+(cpu is {} c?$"{c:0.#} %":Missing)+"  ·  RAM "+
             (ram is {} m?$"{(m.Total-m.Available)/1073741824d:0.0} / {m.Total/1073741824d:0.0} ГиБ":Missing);
+        }else{hubCpu.Reset();hubSystem.Text="";}
         hubDevice.Text=HubSensorDemand?"GPU устройства · "+Missing:"";
         if(profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Full){
             if(advisory!=null)gamingMemoryPressure.Read(advisory.Id,advisory.Generation,GameMemoryPool.BoardVram,null,null,sampleNow,sampleNow);
@@ -165,6 +168,7 @@ public partial class MainWindow
         try{
             var sample=await ProcessLoad.SharedGpu.Read();
             long now=Environment.TickCount64;
+            if(revision==hubHardwareRevision && board!=null && now-started is >=0 and <=4000){AcceptBoardSample(board,sample,now);PublishGamingIslandContext();}
             if(revision==hubHardwareRevision && advisory!=null && PressureTarget() is {} verified && verified.Id==advisory.Id && verified.Generation==advisory.Generation &&
                 now-started is >=0 and <=4000 && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full){
                 ApplyGpuPressure(advisory,sample,now);UpdatePressureLabel(advisory);PublishGamingIslandContext();
@@ -176,6 +180,7 @@ public partial class MainWindow
                 now-started is >=0 and <=4000 && now-sample.Tick is >=0 and <=6000)
                 hubDevice.Text=sample.Value is {Usage:null,UsedBytes:null,GraphicsMHz:null,TemperatureC:null,MemoryMHz:null,BoardWatts:null}?"GPU: недоступно (нет показаний NVML).":"NVIDIA #0 · показатели всей видеокарты, не процесса игры\n"+sample.Value.Text+"\nМощность платы: "+(sample.Value.BoardWatts is {} watts?$"{watts:0.#} Вт":Missing);
         }catch(Exception e) when(e is Win32Exception or InvalidOperationException or NotSupportedException){
+            if(revision==hubHardwareRevision&&board!=null){boardSample=null;PublishGamingIslandContext();}
             if(revision==hubHardwareRevision && advisory!=null){
                 long n=Environment.TickCount64;gamingMemoryPressure.Read(advisory.Id,advisory.Generation,GameMemoryPool.BoardVram,null,null,n,n);
                 UpdatePressureLabel(advisory);PublishGamingIslandContext();

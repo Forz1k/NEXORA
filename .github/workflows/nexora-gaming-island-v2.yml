@@ -1,12 +1,12 @@
 name: Gaming Island native gallery and fixed K regression
 on:
   push:
-    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v10-foreground-lease, feature/gaming-hub-v11-hardware-and-reports]
+    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v10-foreground-lease, feature/gaming-hub-v11-hardware-and-reports, feature/gaming-hub-v13-device-slots]
 permissions:
   contents: read
 jobs:
   gallery:
-    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart' && github.ref != 'refs/heads/feature/gaming-hub-v8-lifecycle' && github.ref != 'refs/heads/feature/gaming-hub-v9-profile-insights' && github.ref != 'refs/heads/feature/gaming-hub-v10-foreground-lease' && github.ref != 'refs/heads/feature/gaming-hub-v11-hardware-and-reports'
+    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart' && github.ref != 'refs/heads/feature/gaming-hub-v8-lifecycle' && github.ref != 'refs/heads/feature/gaming-hub-v9-profile-insights' && github.ref != 'refs/heads/feature/gaming-hub-v10-foreground-lease' && github.ref != 'refs/heads/feature/gaming-hub-v11-hardware-and-reports' && github.ref != 'refs/heads/feature/gaming-hub-v13-device-slots'
     runs-on: windows-2025
     timeout-minutes: 24
     defaults:
@@ -65,6 +65,86 @@ jobs:
             ${{ runner.temp }}/GamingGallery/morph-*.png
             ${{ runner.temp }}/GamingGallery/fixed-phase-illustration.gif
             ${{ runner.temp }}/GamingGallery/gallery.json
+          retention-days: 1
+          if-no-files-found: warn
+  board-slots:
+    if: github.ref == 'refs/heads/feature/gaming-hub-v13-device-slots'
+    runs-on: windows-2025
+    timeout-minutes: 24
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Pinned ordinary native target and compatible decoders
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'Pinned toolchain unavailable'}
+          foreach($arm in @('runtime','island')){
+            $m=if($arm -eq 'island'){'native/media-experiment/Cargo.toml'}else{'native/Cargo.toml'}
+            $pkg=if($arm -eq 'island'){'nexora-island-media-host'}else{'nexora-host'}
+            cargo +1.100.1 clippy --locked --release --target-dir "$env:RUNNER_TEMP/gh13-$arm" --manifest-path $m -p $pkg --all-targets -- -D warnings
+            if($LASTEXITCODE){throw 'Ordinary strict Clippy failed'}
+          }
+          cargo +1.100.1 test --locked --release --target-dir "$env:RUNNER_TEMP/gh13-island" --manifest-path native/media-experiment/Cargo.toml --bin nexora-host gaming_snapshot::
+          if($LASTEXITCODE){throw 'Source projection regression'}
+      - name: Verified two-pass ordinary package pair and separately pinned private-state sentinel fixture
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+          NEXORA_ISLAND_PACKAGE_EXPECT_AUTH: '1'
+          NEXORA_GAMING_ISLAND_LINK_QA: '1'
+        run: |
+          foreach($arm in @('runtime','island')){
+            $m=if($arm -eq 'island'){'native/media-experiment/Cargo.toml'}else{'native/Cargo.toml'}
+            $pkg=if($arm -eq 'island'){'nexora-island-media-host'}else{'nexora-host'}
+            cargo +1.100.1 build --locked --release --target-dir "$env:RUNNER_TEMP/gh13-$arm" --manifest-path $m -p $pkg --bin nexora-host
+            if($LASTEXITCODE){throw 'Ordinary package failed'}
+          }
+          $runtime="$env:RUNNER_TEMP/gh13-runtime/release/nexora-host.exe"
+          $provider="$env:RUNNER_TEMP/gh13-island/release/nexora-host.exe"
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island $provider -Runtime $runtime -First "$env:RUNNER_TEMP/gh13-first" -Final "$env:RUNNER_TEMP/gh13-final" -Manifest "$env:RUNNER_TEMP/gh13.sha256"
+          ./tests/gaming-island/Test-OwnedGamingLink.ps1 -Exe "$env:RUNNER_TEMP/gh13-final/Nexora.exe" -Mode ordinary
+          $env:RUSTFLAGS='--cfg nexora_gaming_pair_probe'
+          try{
+            cargo +1.100.1 build --locked --release --target-dir "$env:RUNNER_TEMP/gh13-proof" --manifest-path native/media-experiment/Cargo.toml --bin nexora-host
+            if($LASTEXITCODE){throw 'Pinned test-only target failed'}
+          }finally{Remove-Item Env:RUSTFLAGS}
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island "$env:RUNNER_TEMP/gh13-proof/release/nexora-host.exe" -Runtime $runtime -First "$env:RUNNER_TEMP/gh13-p-first" -Final "$env:RUNNER_TEMP/gh13-p-final" -Manifest "$env:RUNNER_TEMP/gh13-p.sha256"
+          $env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA='1'
+          try{./tests/gaming-island/Test-OwnedGamingLink.ps1 -Exe "$env:RUNNER_TEMP/gh13-p-final/Nexora.exe" -Mode instrumented}
+          finally{Remove-Item Env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA}
+      - name: Actual synthetic private own-HWND board cells, absent, measured zero, expiry and revoke
+        if: success() || failure()
+        run: |
+          $env:NX_GH13_BOARD_FIXTURE='1'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'GH13-EmptyLocal'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA -ErrorAction Stop | Out-Null
+          $filter='tray::island::paint::gaming::live_qa::verified_board_slots_owned_focus_and_geometry'
+          cargo +1.100.1 test --locked --release --target-dir "$env:RUNNER_TEMP/gh13-island" --manifest-path native/media-experiment/Cargo.toml --bin nexora-host $filter -- --exact --ignored --test-threads=1
+          if($LASTEXITCODE){throw 'Own HWND focus, printing, geometry or shutdown failed'}
+          python -m pip install --only-binary=:all: Pillow==11.3.0
+          if($LASTEXITCODE){throw 'Image verifier unavailable'}
+          python -B tests/gaming-island/board_images.py "$env:RUNNER_TEMP/gaming-board-fixture"
+          if($LASTEXITCODE){throw 'Slot visual verifier failed'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: GamingHub-Board-Slot-Review
+          path: |
+            ${{ runner.temp }}/GamingHub-Pair-ordinary.json
+            ${{ runner.temp }}/GamingHub-Pair-instrumented.json
+            ${{ runner.temp }}/gaming-board-fixture/board-qa.json
+            ${{ runner.temp }}/gaming-board-fixture/ordinary.png
+            ${{ runner.temp }}/gaming-board-fixture/unavailable.png
+            ${{ runner.temp }}/gaming-board-fixture/measured.png
+            ${{ runner.temp }}/gaming-board-fixture/zero.png
+            ${{ runner.temp }}/gaming-board-fixture/expired.png
+            ${{ runner.temp }}/gaming-board-fixture/withdrawn.png
           retention-days: 1
           if-no-files-found: warn
   k-fixed-raw:

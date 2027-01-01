@@ -58,3 +58,15 @@ if rows and "ram_capacity" in rows[0]:
         kind=(2*watch[0]-(0 if watch[1][0] else 1)) if watch else 0
         assert r["pressure_kind"]==kind and r["pressure_stamp"]==(watch[1][1] if watch else None)
     print("Independently reconstructed all real RAM/device-pressure decisions; no fabricated up/down event.")
+
+if rows and "board_temperature" in rows[0]:
+    for r in rows:
+        t=r["gpu_tick"];fresh=0<=t<=r["now_ms"] and r["now_ms"]-t<5000
+        c,b,u,cap=(r[k] for k in ["gpu_temperature","gpu_usage","gpu_used_bytes","gpu_total_bytes"])
+        c=c if fresh and c is not None and 0<=c<=130 else None
+        b=int(b) if fresh and b is not None and 0<=b<=100 and int(b)==b else None
+        if not (fresh and u is not None and cap and 0<cap<=2**48 and 0<=u<=cap):u,cap=None,None
+        assert [c,b,u,cap]==[r[k] for k in ("board_temperature","board_busy","board_used","board_capacity")]
+        assert [255 if c is None else c,255 if b is None else b,u or 0,cap or 0]==[r[k] for k in ("board_wire_temp","board_wire_busy","board_wire_used","board_wire_capacity")]
+        assert r["board_tick"]==(t if any(v is not None for v in (c,b,cap)) else None)
+    print("Independently checked native wire sensor representation against real Windows vendor source (unsupported is not measured zero).")

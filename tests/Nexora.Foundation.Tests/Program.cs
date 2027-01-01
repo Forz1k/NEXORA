@@ -473,6 +473,7 @@ var tests = new (string Name, Action<string> Run)[]
     ("Gaming Hub: native PresentMon raw intervals, scope and minimum coverage", PresentMonGamingChecks.Run),
     ("Gaming Hub hardware: opt-in boundaries, true sampled coverage and device-only retained summaries",MachineHistoryChecks.Run),
     ("Gaming Hub memory warnings: sustained fresh global capacity with hysteresis and no false recovery",GamingPressureChecks.Run),
+    ("Gaming Hub compact board slots: source timestamps, independent consent, nullable values and legacy compatibility",GamingBoardSlotsChecks.Run),
     ("Gaming overlay: strict eligibility, geometry, ordinary fallback and bounded suppression records",_=>GamingOverlayChecks.Run()),
     ("Gaming profile display priorities are private, bounded, durable and do not grant sensors",GamingCompactChecks.Run),
     ("Gaming Insights: scoped facts, retained-window weights, no fabricated causes or disclosure",GamingInsightsChecks.Run),

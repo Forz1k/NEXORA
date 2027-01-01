@@ -9,7 +9,7 @@ pub(super) fn write(island:&Island)->io::Result<()> {
         std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1") ||
         std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true") || std::env::var("RUNNER_ENVIRONMENT").as_deref()!=Ok("github-hosted") ||
         std::env::var("GITHUB_REPOSITORY").as_deref()!=Ok("Forz1k/NEXORA") ||
-        !matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"|"refs/heads/feature/gaming-hub-v3-measured-reports"|"refs/heads/feature/gaming-hub-v5-live-alerts"|"refs/heads/feature/gaming-hub-v8-lifecycle")) {
+        !matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"|"refs/heads/feature/gaming-hub-v3-measured-reports"|"refs/heads/feature/gaming-hub-v5-live-alerts"|"refs/heads/feature/gaming-hub-v8-lifecycle"|"refs/heads/feature/gaming-hub-v13-device-slots")) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let w=island.data.window.get(); let mut r=Rect::default(); let mut pid=0;
@@ -35,6 +35,10 @@ pub(super) fn write(island:&Island)->io::Result<()> {
     }
     if both==b'P' && let Some(n)=super::paint::visible_game(&island.data).and_then(|v|v.cue){
         both=if n.phase==2{b'L'}else{b'E'};
+    }
+    if both==b'P' && std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/feature/gaming-hub-v13-device-slots") &&
+        let Some(v)=super::paint::visible_game(&island.data) && v.priority==501{
+        both=if v.board.is_some_and(|b|b.temp==Some(64)&&b.busy==Some(0)&&b.vram==Some((0,3u64<<30))){b'D'}else if v.board.is_none(){b'U'}else{b'?'};
     }
     io::stdout().write_all(&[both])?;io::stdout().flush()
 }
