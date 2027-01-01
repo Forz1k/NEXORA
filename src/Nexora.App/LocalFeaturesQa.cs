@@ -36,11 +36,17 @@ public partial class App
             Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} refSha || !refSha.All(char.IsAsciiHexDigit)))
         {Stop(2);return;}
 
+        // A separate push-only, authenticated Gaming Hub package fixture. No branch substitution,
+        // legacy-unanchored/tamper variant or production launch permission is accepted here.
+        bool gamingPairFixture=Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LINK_QA")=="1" &&
+            Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_AUTH")=="1" &&
+            Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_REJECT")!= "1" &&
+            Environment.GetEnvironmentVariable("GITHUB_REF") is "refs/heads/feature/gaming-hub-v1-island-snapshot" or "refs/heads/feature/gaming-hub-v3-measured-reports";
         if(clipboardIslandOnly && (!hosted || Environment.GetEnvironmentVariable("NEXORA_ISOLATED_CLIPBOARD_QA")!="1" ||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
             Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
             Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} clipboardSha || !clipboardSha.All(char.IsAsciiHexDigit) ||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/island-clipboard-foundation" or "refs/heads/feature/island-clipboard-ui-v1" or "refs/heads/feature/island-clipboard-copy-v1" or "refs/heads/integration/dynamic-island-2-p4-p5" or "refs/heads/integration/dynamic-island-2-p4-p5-toast-qa" or "refs/heads/design/island-3-1-2-clipboard-toast" or "refs/heads/design/island-3-1-2-living-glass" or "refs/heads/design/island-3-1-3-art-qa" or "refs/heads/design/island-3-1-4-premium-motion-living-glass" or "refs/heads/design/island-3-1-5-motion-composition-final-art" or "refs/heads/design/island-3-1-6-final-readiness" or "refs/heads/design/island-3-1-7-visual-perfection" or "refs/heads/design/island-3-1-8-visual-performance")))
+            !gamingPairFixture && Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/island-clipboard-foundation" or "refs/heads/feature/island-clipboard-ui-v1" or "refs/heads/feature/island-clipboard-copy-v1" or "refs/heads/integration/dynamic-island-2-p4-p5" or "refs/heads/integration/dynamic-island-2-p4-p5-toast-qa" or "refs/heads/design/island-3-1-2-clipboard-toast" or "refs/heads/design/island-3-1-2-living-glass" or "refs/heads/design/island-3-1-3-art-qa" or "refs/heads/design/island-3-1-4-premium-motion-living-glass" or "refs/heads/design/island-3-1-5-motion-composition-final-art" or "refs/heads/design/island-3-1-6-final-readiness" or "refs/heads/design/island-3-1-7-visual-perfection" or "refs/heads/design/island-3-1-8-visual-performance")))
         {Stop(2);return;}
 
         if(homeOnly && (!hosted || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||

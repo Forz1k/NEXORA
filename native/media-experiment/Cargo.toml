@@ -30,4 +30,4 @@ windows-future = { version = '=0.3.2', optional = true }
 panic = "unwind"
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nexora_clipboard_hosted_qa)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nexora_clipboard_hosted_qa)','cfg(nexora_gaming_pair_probe)'] }

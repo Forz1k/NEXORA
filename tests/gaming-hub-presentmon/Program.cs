@@ -26,6 +26,13 @@ try
     var positive=Measure(deadline.Token);var concurrent=await Measure(deadline.Token);var result=await positive;
     var status=Status(result);var summary=result.GetType().GetProperty("Summary")!.GetValue(result);
     int? frames=summary==null?null:Convert.ToInt32(summary.GetType().GetProperty("Frames")!.GetValue(summary));
+    if(summary!=null){
+        const BindingFlags fl=BindingFlags.Instance|BindingFlags.NonPublic;
+        var accepted=summary.GetType().GetProperty("Accepted",fl)!.GetValue(summary);
+        var frequency=summary.GetType().GetProperty("QpcFrequency",fl)!.GetValue(summary);
+        // Only intervals and relative ticks from our synthetic DXGI window; never process paths/IDs or HWND.
+        File.WriteAllText(Path.Combine(dir,"intervals.json"),JsonSerializer.Serialize(new{schema=1,frequency,accepted}));
+    }
     using var cancel=new CancellationTokenSource(1500);var cancelled=await Measure(cancel.Token);
     var admin=new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
     bool passed=status=="measured-window" && Status(concurrent)=="busy" && Status(cancelled)=="cancelled" && frames>=100;

@@ -1,5 +1,6 @@
 //! Double-buffered GDI render; no desktop capture, transparency or render loop.
 //! WM_PRINTCLIENT paints only our own scene, also used by synthetic hosted QA.
+pub(in crate::tray) mod gaming;
 use super::glass;
 use super::scene::{self, Icon, Page, Target};
 use super::{
@@ -231,9 +232,9 @@ fn draw_label(dc: Raw, text: LabelText<'_>, mut r: Rect, size: i32, weight: i32,
         };
     }
 }
-#[cfg(test)]
+#[cfg(any(test,nexora_gaming_pair_probe))]
 pub(super) struct PaintTestDib{pub(super) dc:Raw,bitmap:Raw,old:Raw,pixels:*mut u32,len:usize}
-#[cfg(test)]
+#[cfg(any(test,nexora_gaming_pair_probe))]
 impl PaintTestDib{
     pub(super) fn new(w:i32,h:i32)->Self{
         #[link(name="gdi32")]
@@ -248,7 +249,7 @@ impl PaintTestDib{
     pub(super) fn reset(&self,color:u32){Self::flush();unsafe{std::slice::from_raw_parts_mut(self.pixels,self.len)}.fill(color);}
     pub(super) fn snapshot(&self)->Vec<u32>{Self::flush();unsafe{std::slice::from_raw_parts(self.pixels,self.len)}.to_vec()}
 }
-#[cfg(test)]
+#[cfg(any(test,nexora_gaming_pair_probe))]
 impl Drop for PaintTestDib{fn drop(&mut self){unsafe{SelectObject(self.dc,self.old);DeleteObject(self.bitmap);DeleteDC(self.dc);}}}
 #[cfg(test)]
 #[test]
@@ -1168,6 +1169,61 @@ impl PassiveStyle{
         }
     }
 }
+// The compact model contains no preview values, identifiers or executable names.
+fn live_game_caption(sample: Option<(u32,Option<u16>,std::time::Instant)>, now:std::time::Instant)->Option<String>{
+    let (seconds,fps,at)=sample?;
+    if now.checked_duration_since(at)? >= std::time::Duration::from_secs(6){return None}
+    Some(match fps{
+        Some(n)=>format!("{} FPS",(u32::from(n)+5)/10),
+        None if seconds>=86_400=>format!("{} д",seconds/86_400),
+        None if seconds>=3_600=>format!("{}:{:02} ч",seconds/3_600,(seconds/60)%60),
+        None=>format!("{:02}:{:02}",seconds/60,seconds%60),
+    })
+}
+fn live_game_lanes(c:Rect,hc:bool)->(i32,i32,i32){
+    let left=c.l+if c.r-c.l>=88&&!hc{38}else{5};
+    (left,left+47,c.r-10)
+}
+#[cfg(test)]
+mod gaming_live_tests{
+    use super::*;
+    #[test]fn no_fabricated_fps_on_loss_or_stale(){
+        use std::time::{Duration,Instant};
+        let now=Instant::now();
+        assert_eq!(live_game_caption(None,now),None);
+        assert_eq!(live_game_caption(Some((354,None,now)),now).as_deref(),Some("05:54"));
+        assert_eq!(live_game_caption(Some((4169,None,now)),now).as_deref(),Some("1:09 ч"));
+        for (x,expected) in [(0,"0 FPS"),(90,"9 FPS"),(990,"99 FPS"),(9990,"999 FPS")]{
+            let sample=Some((354,Some(x),now));
+            assert_eq!(live_game_caption(sample,now+Duration::from_millis(5999)).as_deref(),Some(expected));
+            assert_eq!(live_game_caption(sample,now+Duration::from_secs(6)),None);
+        }
+    }
+    #[test]fn digit_width_never_changes_anchor_or_reserves_another_lane(){
+        let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
+        for dpi in [96,120,144,192]{
+            let dp=|v:i32|(v*dpi+48)/96;
+            let f=super::super::typography::make_font(dp(13),600);assert!(!f.is_null());
+            let old=unsafe{SelectObject(dc,f)};assert!(!old.is_null() && old as isize != -1);
+            for width in [340,388,480,604]{for hc in [false,true]{
+                let c=scene::pill(width,scene::COMPACT_W);
+                let (left,start,end)=live_game_lanes(c,hc);
+                assert!(start>left && end-start>=80);
+                for digits in ["9","99","999","6553","05:54"] {
+                    let available=if digits.contains(':'){end-start}else{end-27-start};
+                    let mut size=Extent{x:0,y:0};
+                    let words=wide(digits);
+                    assert_ne!(unsafe{GetTextExtentPoint32W(dc,words.as_ptr(),(words.len()-1)as i32,&mut size)},0);
+                    let width=numeric_run(dc,digits).map_or(size.x,|n|n.width);
+                    assert!(width>0 && width<=dp(available),"real GDI fit: {digits} @ {dpi}");
+                }
+            }}
+            unsafe{SelectObject(dc,old);DeleteObject(f);}
+        }
+        unsafe{DeleteDC(dc);}
+
+    }
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -1243,8 +1299,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if c.r-c.l>=88 && !hc {
             let _=glass::mark(dc,dp(c.l+12),dp((c.t+c.b)/2-10),dp(20));
         }
+        if let Some(sample)=d.live_gaming.get() && let Some(value)=live_game_caption(Some(sample),std::time::Instant::now()) {
+            let (left,start,end)=live_game_lanes(c,hc);
+            label(dc,"Игра",rect(left,c.t,start-1,c.b),dp(12),600,ink);
+            if let Some((number,unit))=value.rsplit_once(' '){
+                label_right(dc,number,rect(start,c.t,end-27,c.b),dp(13),600,ink);
+                label_right(dc,unit,rect(end-25,c.t,end,c.b),dp(11),500,ink);
+            } else {label_right(dc,&value,rect(start,c.t,end,c.b),dp(13),600,ink);}
+        } else {
         let caption=super::clock_caption(d.clock());
         label_center(dc,&caption,rect(c.l+if c.r-c.l>=88&&!hc{38}else{5},c.t,c.r-9,c.b),dp(13),600,ink);
+        }
         #[cfg(feature="gsmtc-media")]
         if let Some(m)=layout.media && d.track_pill() {
             let v=d.media_view.borrow();

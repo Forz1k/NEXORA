@@ -6,6 +6,12 @@ internal static class GamingHubChecks
     internal static void Run(string root)
     {
         static void Check(bool state,string why){if(!state)throw new InvalidOperationException(why);}
+        byte[] wire=GamingIslandWire.Encode(1,10,2);
+        Check(Convert.ToHexString(wire)=="4E5847310101000001000000000000000A0000000000000002000000FFFF0000","canonical no-FPS wire");
+        Check(GamingIslandWire.Encode(2,20,null)[5]==0,"clear opcode");
+        foreach(var bad in new Action[]{()=>GamingIslandWire.Encode(0,0,1),()=>GamingIslandWire.Encode(1,0,31_536_001),()=>GamingIslandWire.Encode(1,0,null,10)}){
+            try{bad();throw new InvalidDataException("invalid gaming wire accepted");}catch(ArgumentOutOfRangeException){}
+        }
         var hub=new GamingHubSessions();
         var game=new GameProfile("Игра",Path.Combine(root,"game.exe"),false){ForegroundOnly=true,RecordSessions=true};
         var other=new GameProfile("Игра",Path.Combine(root,"game2.exe")){RecordSessions=true};

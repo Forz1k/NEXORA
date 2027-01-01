@@ -125,14 +125,18 @@ public partial class MainWindow
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){return false;}
     }
 
-    private readonly record struct IslandStartResult(string? Problem, int Pid, long Generation, bool Authenticated);
+    private readonly record struct IslandStartResult(string? Problem, int Pid, long Generation, bool Authenticated,GamingWriteLink? Link=null);
     private async Task<string?> StartIslandAsync()
     {
         startedIslandPid = 0; startedIslandGeneration = 0; startedIslandAuthenticated = false;
         if (safeMode || IslandDigest is null) return "В этой сборке нет острова.";
         string digest = IslandDigest;
         bool anchored = NamedRuntimePilot.HasIslandPortableAnchor;
-        IslandStartResult result = await Task.Run(() => LaunchIslandAsync(digest, anchored));
+        bool gamingLink=anchored && CanEditGames && shareHubIsland.IsChecked==true;
+        IslandStartResult result = await Task.Run(() => LaunchIslandAsync(digest, anchored,gamingLink));
+        hubLink?.Dispose();hubLink=result.Link;
+        if(islandUiClosed){hubLink?.Dispose();hubLink=null;}
+        PublishGamingIslandContext();
         startedIslandPid = result.Pid;
         startedIslandGeneration = result.Generation;
         startedIslandAuthenticated = result.Authenticated;
@@ -150,7 +154,7 @@ public partial class MainWindow
         nonce.CopyTo(frame, 32);
         return frame;
     }
-    private static async Task<IslandStartResult> LaunchIslandAsync(string expectedDigest, bool anchored)
+    private static async Task<IslandStartResult> LaunchIslandAsync(string expectedDigest, bool anchored,bool gamingLink)
     {
         Process? launched = null;
         try
@@ -165,7 +169,7 @@ public partial class MainWindow
                 // A declared package anchor must validate; do not downgrade
                 // corrupted authenticated package to ordinary standalone.
                 string identity = NamedRuntimePilot.IslandLaunchIdentity();
-                info.ArgumentList.Add("--owned-island-session-v1");
+                info.ArgumentList.Add(gamingLink?"--owned-island-gaming-session-v1":"--owned-island-session-v1");
                 info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 info.ArgumentList.Add(identity);
                 info.RedirectStandardInput = true; info.RedirectStandardOutput = true;
@@ -181,14 +185,19 @@ public partial class MainWindow
                 byte[] nonce = RandomNumberGenerator.GetBytes(16);
                 var hello = IslandHello(1,(uint)Environment.ProcessId,
                     (ulong)parent.StartTime.ToFileTimeUtc(),(ulong)created,nonce);
+                if(gamingLink)hello[5]=2; // must receive mode-specific response, no legacy downgrade
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 await launched.StandardInput.BaseStream.WriteAsync(hello.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
                 await launched.StandardInput.BaseStream.FlushAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
                 byte[] reply = new byte[48];
                 await launched.StandardOutput.BaseStream.ReadExactlyAsync(reply.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
-                hello[5] = 0x81;
+                hello[5] = gamingLink?(byte)0x82:(byte)0x81;
                 if(!CryptographicOperations.FixedTimeEquals(hello,reply) || launched.HasExited)
                     throw new InvalidDataException("Unexpected verified Island handshake.");
+            }
+            if(gamingLink){
+                var link=new GamingWriteLink(launched,launched.StandardInput.BaseStream);
+                launched=null;return new(null,pid,created,true,link);
             }
             return new(null,pid,created,anchored);
         }
@@ -214,7 +223,10 @@ public partial class MainWindow
         bool expect = Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_AUTH")=="1";
         if (expect!=NamedRuntimePilot.HasIslandPortableAnchor)
             throw new InvalidOperationException("Expected package anchor state differs.");
+        bool gamingFixture=Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LINK_QA")=="1";
+        if(gamingFixture)File.WriteAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"ANCHORED_FIXTURE_VALIDATED\n");
         string? failure = await StartIslandAsync();
+        if(gamingFixture && failure==null)File.AppendAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"BASELINE_LAUNCH_RETURNED\n");
         if (Environment.GetEnvironmentVariable("NEXORA_ISLAND_PACKAGE_EXPECT_REJECT")=="1")
         {
             if(!expect || failure is null || startedIslandPid!=0 || IslandWindow!=IntPtr.Zero)throw new InvalidOperationException("Tampered anchored package did not reject.");
@@ -249,6 +261,10 @@ public partial class MainWindow
         {
             // QA process only, exact handle once verified above.
             if(!exact.HasExited){exact.Kill();exact.WaitForExit(3000);}
+        }
+        if(expect && gamingFixture){
+            File.AppendAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"BASELINE_OWNED_EXIT\n");
+            await VerifyGamingIslandSourceHosted(fixtureDirectory);
         }
         File.WriteAllText(Path.Combine(fixtureDirectory,"clipboard-island-package-route.txt"),
             expect?"AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED":"LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED");

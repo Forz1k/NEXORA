@@ -4,10 +4,15 @@ namespace Nexora.Core;
 
 // Input is emitted by one hash-locked PresentMon CLI. Input is not a trusted assertion of
 // target identity: the adapter separately holds and verifies the live process kernel object.
+internal sealed record PresentMonAcceptedInterval(long RelativeQpc, double PresentMs, int Run);
 internal sealed record PresentMonPoint(double SecondsFromStart, double Fps, double MeanFrameMs);
 internal sealed record PresentMonFrameSummary(double AverageFps, double? Low1Fps, double? Low01Fps,
     double? PeakWindowFps, int Frames, double CoveredSeconds, int ExcludedIntervals,
-    IReadOnlyList<PresentMonPoint> Trend,string[] ActualSourceColumns);
+    IReadOnlyList<PresentMonPoint> Trend,string[] ActualSourceColumns)
+{
+    internal IReadOnlyList<PresentMonAcceptedInterval> Accepted { get; init; }=[];
+    internal long QpcFrequency { get; init; }
+}
 internal sealed record PresentMonCaptureResult(string Status, PresentMonFrameSummary? Summary);
 internal readonly record struct PresentMonFocus(long Tick, nint Window);
 internal readonly record struct PresentMonFrame(long Tick,double IntervalMs);
@@ -56,6 +61,7 @@ internal sealed class PresentMonFrames
     internal PresentMonFrameSummary Finish(IReadOnlyList<PresentMonFocus> focus,long frequency)
     {
         Require(frequency>0 && focus.Count is >=2 and <=600,"focus-coverage");
+        var accepted=new List<PresentMonAcceptedInterval>(rows.Count);
         // Endpoints bracket actual frame timestamps, not the later arrival of buffered stdout.
         // No bridging Alt+Tab, unobserved/stalled sampler, or a switch between game windows.
         var runs=new List<(long Start,long End)>();
@@ -76,6 +82,7 @@ internal sealed class PresentMonFrames
             while(run<runs.Count && runs[run].End<b.Tick)run++;
             if(run==runs.Count || a.Tick<runs[run].Start)continue;
             if(run!=lastRun){bucketMs=0;bucketFrames=0;lastRun=run;}
+            accepted.Add(new(b.Tick-focus[0].Tick,b.IntervalMs,run));
             total+=b.IntervalMs;values.Add(b.IntervalMs);bucketMs+=b.IntervalMs;bucketFrames++;
             if(bucketMs>=1000)
             {
@@ -93,6 +100,6 @@ internal sealed class PresentMonFrames
             return 1000*n/sum;
         }
         return new(1000*values.Count/total,Tail(100),Tail(1000),trend.Count==0?null:trend.Max(x=>x.Fps),
-            values.Count,total/1000,rows.Count-1-values.Count,trend,header);
+            values.Count,total/1000,rows.Count-1-values.Count,trend,header){Accepted=accepted,QpcFrequency=frequency};
     }
 }

@@ -1,7 +1,7 @@
 name: Gaming Hub V1 - isolated Windows qualification
 on:
   push:
-    branches: [feature/gaming-hub-v1-core]
+    branches: [feature/gaming-hub-v1-core, feature/gaming-hub-v1-island-snapshot]
 permissions:
   contents: read
 jobs:
@@ -40,6 +40,9 @@ jobs:
             if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')){throw 'No final marker'}
             $log=Join-Path $dir 'nexora.log'
             if(!(Select-String -Quiet -LiteralPath $log -Pattern ' gaming_hub_empty_and_safe_controls_verified$')){throw 'No Gaming Hub product UI marker'}
+            $dark=Get-Item (Join-Path $dir 'smoke-gaming-hub-dark.png')
+            if($dark.Length -lt 1000){throw 'Dark Gaming Hub screenshot missing'}
+            Copy-Item -LiteralPath $dark.FullName -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Studio-Dark.png')
             $png=Get-Item (Join-Path $dir 'smoke-gaming-hub.png')
             if($png.Length -lt 1000){throw 'Screenshot missing/empty'}
             Copy-Item -LiteralPath $png.FullName -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Studio-Safe.png')
@@ -54,6 +57,7 @@ jobs:
           name: GamingHub-Studio-Safe
           path: |
             ${{ runner.temp }}/GamingHub-Studio-Safe.png
+            ${{ runner.temp }}/GamingHub-Studio-Dark.png
             ${{ runner.temp }}/GamingHub-Compact.png
             ${{ runner.temp }}/GamingHub-Compact.json
           retention-days: 1
@@ -76,7 +80,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: GamingHub-Hosted-PresentMon
-          path: ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
+          path: |
+            ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
+            ${{ runner.temp }}/GamingHub-Hosted-Intervals.json
           retention-days: 1
           if-no-files-found: warn
   restored-native-regression:
@@ -100,3 +106,54 @@ jobs:
             cargo +1.100.1 test --locked --manifest-path $m -p $p -- --test-threads=1
             if($LASTEXITCODE){throw "Tests failed $p"}
           }
+  verified-studio-island-link:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+      NEXORA_ISLAND_PACKAGE_EXPECT_AUTH: '1'
+      NEXORA_GAMING_ISLAND_LINK_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Ephemeral pinned WPF and native packages; no distribution
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if($LASTEXITCODE){throw 'No pinned toolchain'}
+          cargo +1.100.1 build --locked --release --manifest-path native/media-experiment/Cargo.toml
+          if($LASTEXITCODE){throw 'Island build'}
+          cargo +1.100.1 build --locked --release --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native runtime build'}
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island native/media-experiment/target/release/nexora-host.exe -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/gh-island-first" -Final "$env:RUNNER_TEMP/gh-island-final" -Manifest "$env:RUNNER_TEMP/gh-island.sha256"
+      - name: Build separately pinned hosted-only DIB probe (never distributed or installed)
+        run: |
+          $env:RUSTFLAGS='--cfg nexora_gaming_pair_probe'
+          try{
+            cargo +1.100.1 build --locked --release --target-dir "$env:RUNNER_TEMP/gh-native-print-proof" --manifest-path native/media-experiment/Cargo.toml
+            if($LASTEXITCODE){throw 'Instrumented Island compile failed'}
+          }finally{Remove-Item Env:RUSTFLAGS}
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island "$env:RUNNER_TEMP/gh-native-print-proof/release/nexora-host.exe" -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/gh-proof-first" -Final "$env:RUNNER_TEMP/gh-proof-final" -Manifest "$env:RUNNER_TEMP/gh-proof.sha256"
+      - name: Ordinary transport and independent real WndProc proof, separate packages
+        run: |
+          $fixtureScript=(Resolve-Path tests/gaming-island/Test-OwnedGamingLink.ps1).Path
+          & $fixtureScript -Exe "$env:RUNNER_TEMP/gh-island-final/Nexora.exe" -Mode ordinary
+          $env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA='1'
+          try{& $fixtureScript -Exe "$env:RUNNER_TEMP/gh-proof-final/Nexora.exe" -Mode instrumented}
+          finally{Remove-Item Env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA}
+      - name: Numeric and fixed-stage receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-Verified-Pair
+          path: |
+            ${{ runner.temp }}/GamingHub-Pair-ordinary.json
+            ${{ runner.temp }}/GamingHub-Pair-instrumented.json
+          retention-days: 1
+          if-no-files-found: warn

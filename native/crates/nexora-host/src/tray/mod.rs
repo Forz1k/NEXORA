@@ -6,6 +6,8 @@ mod clipboard_broker;
 mod clipboard_session;
 mod island_package_route;
 pub(crate) fn run_verified_island_session(owner:u32,identity:&str)->u8{island_package_route::run(owner,identity)}
+pub(crate) fn run_verified_island_gaming_session(owner:u32,identity:&str)->u8{island_package_route::run_gaming(owner,identity)}
+pub(crate) fn run_gaming_preview()->u8{island::run_gaming_preview()}
 pub(crate) fn run_clipboard_worker()->u8{clipboard_worker::child_main()}
 #[cfg(nexora_clipboard_hosted_qa)]
 pub(crate) fn qa_clipboard_worker(owner:u32,identity:&str)->u8{clipboard_worker::hosted_qa(owner,identity)}

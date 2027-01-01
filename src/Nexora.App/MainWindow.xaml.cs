@@ -727,9 +727,13 @@ public partial class MainWindow : Window
         GamingNav.IsChecked=true;hubSection.IsExpanded=true;UpdateLayout();
         if(!hubSection.IsVisible || !hubLive.IsVisible || !hubLive.Text.Contains("Нет подтверждённых") ||
             recordHub.IsEnabled || hubSensors.IsEnabled || frameMeasure.IsEnabled || frameTarget.Items.Count!=0 ||
-            gameProbeTimer.IsEnabled || hubDevice.Text.Length!=0 || hubSystem.Text.Length!=0)
+            hubActions.Any(x=>x.IsEnabled) || hubPast.Visibility!=Visibility.Collapsed || gameProbeTimer.IsEnabled || hubDevice.Text.Length!=0 || hubSystem.Text.Length!=0)
             throw new InvalidOperationException("Gaming Hub exposed capture or hardware in safe mode.");
         hubSection.BringIntoView();UpdateLayout();CaptureWindow(Path.Combine(store.DirectoryPath,"smoke-gaming-hub.png"));
+        DarkTheme.IsChecked=true;UpdateLayout();
+        PageScroll.ScrollToVerticalOffset(PageScroll.VerticalOffset+hubSection.TranslatePoint(new Point(),PageScroll).Y-8);
+        UpdateLayout();CaptureWindow(Path.Combine(store.DirectoryPath,"smoke-gaming-hub-dark.png"));
+        LightTheme.IsChecked=true;UpdateLayout();
         log.Write("gaming_hub_empty_and_safe_controls_verified");
         hubSection.IsExpanded=false;
         VerifyCompactGamingProfileForSmoke(store.DirectoryPath);

@@ -5,7 +5,7 @@ namespace Nexora.Core;
 
 internal enum HubEnd { NoLongerRunning=1, GenerationChanged, ObservationStopped }
 internal sealed record HubRecord(Guid Id,string Game,DateTimeOffset StartUtc,int ElapsedSeconds,int ForegroundSeconds,HubEnd End);
-internal sealed record HubLive(Guid Id,string Game,GameProcessGeneration Generation,GameFocusState Focus,string? MatchedExecutable,int ElapsedSeconds,int ForegroundSeconds,DateTimeOffset LastConfirmedUtc);
+internal sealed record HubLive(Guid Id,string Game,GameProcessGeneration Generation,GameFocusState Focus,string? MatchedExecutable,int ElapsedSeconds,int ForegroundSeconds,DateTimeOffset LastConfirmedUtc,long LastConfirmedTick);
 internal sealed record HubUpdate(HubLive[] Live, HubRecord[] Ended);
 
 // Session observations are independent of whether NEXORA currently owns a Boost hold.
@@ -93,7 +93,7 @@ internal sealed class GamingHubSessions
         var ended=new List<HubRecord>();foreach(var s in slots.Values)End(s,HubEnd.ObservationStopped,ended);
         slots.Clear();return ended.ToArray();
     }
-    private static HubLive Snapshot(Slot s)=>new(s.Id,s.Name,s.Active,s.Focus,s.PreviousObserved?s.Matched:null,Seconds(s.StartTick,s.LastVerified),Seconds(0,s.FocusTicks),s.LastConfirmedUtc);
+    private static HubLive Snapshot(Slot s)=>new(s.Id,s.Name,s.Active,s.Focus,s.PreviousObserved?s.Matched:null,Seconds(s.StartTick,s.LastVerified),Seconds(0,s.FocusTicks),s.LastConfirmedUtc,s.LastVerified);
     private static void End(Slot s,HubEnd why,List<HubRecord> ended)
     {
         if(!s.Active.IsVerified)return;
