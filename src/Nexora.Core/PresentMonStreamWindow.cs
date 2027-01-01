@@ -4,7 +4,8 @@ namespace Nexora.Core;
 // Each point is one completed contiguous ≈1 second observed-focus window; missing time stays missing.
 internal readonly record struct StreamFramePoint(long StartQpc,long EndQpc,int Frames,double PresentFps,double MeanMs,int Run);
 internal sealed record StreamFrameView(long SourceQpc,StreamFramePoint? Current,StreamFramePoint[] Recent,long Frames,
-    long Excluded,double CoveredSeconds,bool Active);
+    long Excluded,double CoveredSeconds,bool Active)
+{ internal GamingFrameNotice? Alert {get;init;} }
 internal sealed record StreamFrameTotals(long Frames,long Excluded,double CoveredSeconds,double? AveragePresentFps,
     double? Low1PresentFps,double? Low01PresentFps,double? MaxWindowPresentFps,int CompletedWindows);
 
@@ -26,16 +27,31 @@ internal sealed class PresentMonStreamWindow
     private int inBlock,run,windows;
     private double blockMs,totalMs,maxFps;
     private bool finished;
-    internal PresentMonStreamWindow(long frequency)
+    private readonly GamingFrameEvents? advisories;
+    private readonly GamingEventScope? alertScope;
+    private readonly CancellationToken alertAuthority;
+    private GamingFrameNotice? notice;
+    internal PresentMonStreamWindow(long frequency,GamingEventScope? scope=null,CancellationToken alertPermission=default)
     {
         if(frequency is <=0 or >10_000_000_000L)throw new ArgumentOutOfRangeException(nameof(frequency));
         hz=frequency;
+        if(scope is {Valid:true} && alertPermission.CanBeCanceled && !alertPermission.IsCancellationRequested){
+            alertScope=scope;alertAuthority=alertPermission;advisories=new(frequency);
+        }
     }
     private void CheckOpen(){if(finished)throw new InvalidOperationException("closed-stream");}
     internal void Observe(PresentMonFocus f)
     {
         CheckOpen();
         if(f.Tick<0 || (focus.Count>0 && f.Tick<=focus[^1].Tick))throw new InvalidDataException("focus-order");
+        if(advisories!=null){
+            if(f.Window==0 || alertAuthority.IsCancellationRequested ||
+               (focus.Count>0 && (focus[^1].Window!=f.Window || (f.Tick-focus[^1].Tick)/(double)hz>0.25))){
+                advisories.SourceLost();notice=null;
+            }
+            advisories.SetScope(alertScope,!alertAuthority.IsCancellationRequested,
+                f.Window==0?GameFocusState.Background:GameFocusState.Foreground,f.Tick);
+        }
         focus.Add(f);
         // Keep 12 s to absorb service/stdio delivery lag; never interpolate across forgotten observations.
         int remove=0;while(remove+1<focus.Count && (focus[remove+1].Tick < f.Tick-12*hz || focus.Count-remove>160))remove++;
@@ -60,10 +76,15 @@ internal sealed class PresentMonStreamWindow
         while(pending.TryPeek(out var pair) && pair.End.Tick<=focus[^1].Tick){
             pending.Dequeue();var (a,b)=pair;
             if(a<focus[0].Tick || Math.Abs((b.Tick-a)*1000d/hz-b.IntervalMs)>0.25 || !Bracket(a,b.Tick)){
-                Discontinuity();excluded++;continue;
+                Discontinuity();advisories?.SourceLost();notice=null;excluded++;continue;
             }
             if(runEnd!=a){Discontinuity();run++;}
+            if(latestEnd>0 && (b.Tick-latestEnd)/(double)hz>=2)notice=null;
             runEnd=b.Tick;latestEnd=b.Tick;
+            if(advisories!=null && alertScope is {} scope && !alertAuthority.IsCancellationRequested && focus[^1].Window!=0){
+                var n=advisories.Observe(scope,new(b.Tick,b.IntervalMs,run),focus[^1].Tick);
+                if(n!=null)notice=n;
+            }
             if(inBlock==0)blockStart=a;
             inBlock++;blockMs+=b.IntervalMs;blockEnd=b.Tick;
             count++;totalMs+=b.IntervalMs;
@@ -102,11 +123,14 @@ internal sealed class PresentMonStreamWindow
         if(!finished && focus.Count>=2 && focus[^1].Window!=0 && now>=focus[^1].Tick && now-focus[^1].Tick<=hz*0.25 &&
            trend.Length>0 && trend[^1] is var p && p.Run==run && runEnd>=0 && now>=p.EndQpc && now-p.EndQpc<2*hz &&
            Bracket(p.EndQpc,focus[^1].Tick))current=p;
-        return new(latestEnd,current,trend,count,excluded,totalMs/1000,!finished);
+        bool fresh=!finished && focus.Count>=2 && focus[^1].Window!=0 && runEnd>=0 && latestEnd>0 && now>=latestEnd &&
+            now-latestEnd<2*hz && now>=focus[^1].Tick && now-focus[^1].Tick<=0.25*hz && !alertAuthority.IsCancellationRequested;
+        if(!fresh || (notice is {} n && (now<n.SourceTick || now-n.SourceTick>=4*hz)))notice=null;
+        return new(latestEnd,current,trend,count,excluded,totalMs/1000,!finished){Alert=notice};
     }
     internal StreamFrameTotals Finish()
     {
-        CheckOpen();Drain();excluded+=pending.Count;pending.Clear();finished=true;focus.Clear();recent.Clear();
+        CheckOpen();Drain();excluded+=pending.Count;pending.Clear();finished=true;advisories?.SourceLost();notice=null;focus.Clear();recent.Clear();
         var worst=slow.UnorderedItems.Select(x=>x.Element).OrderDescending().ToArray();slow.Clear();
         double? Tail(int divisor,int min){if(count<min)return null;
             int k=checked((int)((count+divisor-1)/divisor));return 1000*k/worst.AsSpan(0,k).ToArray().Sum();}

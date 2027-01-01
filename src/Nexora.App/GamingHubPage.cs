@@ -60,12 +60,12 @@ public partial class MainWindow
         recordHub.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         recordHub.Click+=(_,_)=>{
             if(syncingHub || !CanEditGames || SelectedGame is not {} p || !GamingHubSessions.IsSupported(p))return;
-            ConfigureGameLibrary(gameLibrary.Put(p with {RecordSessions=recordHub.IsChecked==true, RecoveryGrant=recordHub.IsChecked==true?p.RecoveryGrant:Guid.Empty}),p.Executable);
+            ConfigureGameLibrary(gameLibrary.Put(p with {RecordSessions=recordHub.IsChecked==true, RecoveryGrant=recordHub.IsChecked==true?p.RecoveryGrant:Guid.Empty,WorkerGrant=recordHub.IsChecked==true?p.WorkerGrant:Guid.Empty}),p.Executable);
         };
-        GameRuleContents.Children.Add(recordHub);InstallHubRecoveryControl();
+        GameRuleContents.Children.Add(recordHub);InstallHubRecoveryControl();InstallWorkerControl();
         var panel=new StackPanel{Margin=new(12,2,12,12)};
         BuildGamingHubHeading(panel,"Сейчас");
-        panel.Children.Add(new TextBlock{Text="Сессия сохраняется отдельно от интервалов Gaming Boost. Alt + Tab не завершает запись. Наблюдение работает, пока открыта Studio.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text="Сессия сохраняется отдельно от интервалов Gaming Boost. Alt + Tab не завершает запись. По умолчанию запись работает только в Studio. Отдельно можно поручить историю уже включённому фоновому процессу.",TextWrapping=TextWrapping.Wrap});
         hubLive.Margin=new(0,6,0,5);hubLive.FontWeight=FontWeights.SemiBold;
         panel.Children.Add(hubLive);BuildGamingHubHeading(panel,"История на этом ПК");
         hubPast.SelectionChanged+=(_,_)=>UpdateHubActions();panel.Children.Add(hubPast);
@@ -76,7 +76,7 @@ public partial class MainWindow
         {
             var b=new Button{Content=label,Margin=new(0,4,6,2)};b.Click+=(_,_)=>doIt();actions.Children.Add(b);hubActions.Add(b);
         }
-        panel.Children.Add(actions);panel.Children.Add(hubNotice);InstallSessionReport(panel);
+        panel.Children.Add(actions);panel.Children.Add(workerImport);panel.Children.Add(hubNotice);InstallSessionReport(panel);
         BuildGamingHubHeading(panel,"Датчики и измерения");
         hubSensors.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         panel.Children.Add(hubSensors);panel.Children.Add(hubSystem);panel.Children.Add(hubCoreText);panel.Children.Add(hubDevice);
@@ -90,7 +90,7 @@ public partial class MainWindow
         GamingPage.Children.Insert(1,hubSection);
         if(CanEditGames) try { savedHub=GameLibrary.LoadHubHistory(); }
         catch(Exception ex) when(HubError(ex)){hubHistoryDamaged=true;hubNotice.Text="История недоступна. Исходный файл оставлен без изменений.";}
-        InitializeHubCheckpoints();RenderHubHistory();RenderHubLive();
+        InitializeHubCheckpoints();ImportWorkerHistory(false);RenderHubHistory();RenderHubLive();
     }
 
     // Actual isolated smoke window, not a rescaled preview. No desktop capture and no real game.
@@ -128,13 +128,13 @@ public partial class MainWindow
         syncingHub=true;
         try {
             var p=SelectedGame;recordHub.IsEnabled=CanEditGames && !hubHistoryDamaged && p!=null && GamingHubSessions.IsSupported(p);
-            recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
+            recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);SyncWorkerControl(p);hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
         }finally{syncingHub=false;}
     }
     private void ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)
     {
         if(hubHistoryDamaged)return;
-        var update=hubSessions.Advance(samples,consecutive,DateTimeOffset.UtcNow,tick);
+        var update=hubSessions.Advance(samples.Where(s=>s.Profile.WorkerGrant==Guid.Empty).ToArray(),consecutive,DateTimeOffset.UtcNow,tick);
         activeHub=update.Live;SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();AppendHubSessions(update.Ended);SyncEndpointBatch();
     }
     private bool HubSensorDemand=>!gameWindowClosed && CanEditGames && !hubHistoryDamaged && hubSection.IsVisible && hubSection.IsExpanded &&
@@ -200,7 +200,9 @@ public partial class MainWindow
         if(MessageBox.Show(this,all?"Очистить завершённые и ожидающие сохранения записи Gaming Hub? Активная сессия продолжит записываться.":"Удалить выбранную сессию?","Gaming Hub",
             MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         try{
-            var expected=savedHub;var current=GameLibrary.LoadHubHistory();
+            var expected=savedHub;
+            var current=GameLibrary.ImportWorker().Rows; // Include durable pending receipts before resolving the deletion.
+            if(all)expected=current;
             if(!expected.SequenceEqual(current)){savedHub=current;RenderHubHistory();hubNotice.Text="История изменилась. Выбери запись ещё раз.";return;}
             var next=all?Array.Empty<HubRecord>():current.Where(r=>r.Id!=expected[i].Id).ToArray();
             RetireBeforeDelete(all?null:expected[i].Id);RemoveFrameHistory(all?null:expected[i].Id);GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();

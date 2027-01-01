@@ -18,37 +18,11 @@ internal static class HubFrameAnalysis
     {
         if(s.Frames<2 || s.Accepted.Count!=s.Frames || s.QpcFrequency<=0)throw new InvalidDataException("frame provenance");
         var points=s.Trend.Select(p=>new HubFramePoint((int)Math.Round(p.SecondsFromStart*1000),p.MeanFrameMs)).ToArray();
-        int drops=0,hitches=0;double dropMs=0;
-        // A whole-second trend can detect sustained changes, but cannot prove their cause.
-        // Never join across an Alt+Tab/unknown interval. Recovery uses a lower threshold.
-        foreach(var run in s.Accepted.GroupBy(r=>r.Run)){
-            var stable=new Queue<double>();double bucket=0,poorMs=0,activeMs=0,reference=0,cachedMedian=0,recoveryMs=0;int count=0,recovered=0;bool active=false;
-            var recentHitches=new Queue<long>();long cooldown=-1;
-            foreach(var r in run){
-                if(stable.Count>=6 && r.PresentMs>=Math.Max(60,3*cachedMedian)){
-                    while(recentHitches.Count>0 && (r.RelativeQpc-recentHitches.Peek())/(double)s.QpcFrequency>10)recentHitches.Dequeue();
-                    recentHitches.Enqueue(r.RelativeQpc);
-                    if(recentHitches.Count>=3 && r.RelativeQpc>=cooldown){hitches++;recentHitches.Clear();cooldown=r.RelativeQpc+10*s.QpcFrequency;}
-                }
-                bucket+=r.PresentMs;count++;if(bucket<1000)continue;
-                double mean=bucket/count;
-                if(stable.Count>=6){
-                    double baseline=active?reference:cachedMedian;
-                    if(active){
-                        activeMs+=bucket;
-                        if(mean<=baseline*1.2){recovered++;recoveryMs+=bucket;}else{recovered=0;recoveryMs=0;}
-                        if(recovered>=2){active=false;dropMs+=Math.Max(0,activeMs-recoveryMs);activeMs=0;poorMs=0;recovered=0;recoveryMs=0;}
-                    }else if(mean>=Math.Max(1.7*baseline,baseline+5)){
-                        poorMs+=bucket;
-                        if(poorMs>=3000){active=true;reference=baseline;activeMs=poorMs;drops++;}
-                    }else poorMs=0;
-                }
-                if(!active && poorMs==0){stable.Enqueue(mean);if(stable.Count>8)stable.Dequeue();var sorted=stable.Order().ToArray();cachedMedian=(sorted[(sorted.Length-1)/2]+sorted[sorted.Length/2])/2;}
-                bucket=0;count=0;
-            }
-            if(active)dropMs+=activeMs;
-        }
-        var result=new HubFrameWindow(Guid.NewGuid(),utc,s.Frames,s.CoveredSeconds,s.Low1Fps,s.Low01Fps,s.PeakWindowFps,s.ExcludedIntervals,points,drops,dropMs/1000,hitches);
+        var meter=new GamingFrameIncidentMeter(s.QpcFrequency);
+        foreach(var frame in s.Accepted)meter.Feed(frame);
+        var incidents=meter.Counts;
+        var result=new HubFrameWindow(Guid.NewGuid(),utc,s.Frames,s.CoveredSeconds,s.Low1Fps,s.Low01Fps,s.PeakWindowFps,s.ExcludedIntervals,
+            points,incidents.SlowRuns,incidents.SlowSeconds,incidents.HitchClusters);
         if(!Valid(result))throw new InvalidDataException("invalid frame window");return result;
     }
     private static bool Positive(double x)=>double.IsFinite(x)&&x>0;

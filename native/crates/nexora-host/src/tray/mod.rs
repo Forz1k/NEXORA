@@ -54,6 +54,14 @@ const PASS_ISLAND: u32 = 14;
 const MEDIA_ISLAND: u32 = 15;
 const STOP_WORKER_TIMER: usize = 0x4e54;
 const RESTORE_TIMER: usize = 0x4e53;
+#[cfg(nexora_gaming_worker_menu_qa)]
+fn worker_menu_fixture(isolated: bool) -> bool {
+    isolated && [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
+        ("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
+        ("GITHUB_REF","refs/heads/feature/gaming-hub-v5-live-alerts"),("NEXORA_OWN_WORKER_MENU_QA","1")]
+        .iter().all(|(k,v)|std::env::var(k).as_deref()==Ok(*v))
+}
+
 use crate::tray_retry::{ShellStep, shell_step};
 
 #[repr(C)]
@@ -599,6 +607,19 @@ unsafe extern "system" fn window_proc(
                 context.resume(window);
                 Some(1)
             }
+            #[cfg(nexora_gaming_worker_menu_qa)]
+            0x0113 if left==0x5e31 && worker_menu_fixture(context.isolated) => {
+                // SAFETY: this test-only one-shot is installed on the fixture tray HWND itself.
+                unsafe { KillTimer(window,0x5e31); }
+                if context.signals.icon_ready.load(Ordering::Acquire) { context.start_desktop(); }
+                Some(0)
+            }
+            #[cfg(nexora_gaming_worker_menu_qa)]
+            0x0113 if left==0x5e32 && worker_menu_fixture(context.isolated) => {
+                // Bounded lifetime for this one synthetic CI tray only.
+                unsafe { KillTimer(window,0x5e32); PostMessageW(window,CLOSE,0,0); }
+                Some(0)
+            }
             0x0113 if left == STOP_WORKER_TIMER => {
                 // SAFETY: single timer on our own HWND; do not retire a freshly re-started child.
                 unsafe { KillTimer(window, STOP_WORKER_TIMER) };
@@ -792,6 +813,12 @@ fn run(
     // Explorer may be rebuilding when the user explicitly starts the Runtime. Use
     // the same bounded message-driven restore path before acknowledging readiness.
     state.restore(window);
+    #[cfg(nexora_gaming_worker_menu_qa)]
+    if state.persistent && worker_menu_fixture(state.isolated) {
+        // Exercise the existing native menu implementation after its pipe is available. The
+        // ordinary product never compiles these timers; worker still authenticates exact parent.
+        unsafe { SetTimer(window,0x5e31,4500,null_mut()); SetTimer(window,0x5e32,85000,null_mut()); }
+    }
     let mut message = Msg {
         window: null_mut(),
         msg: 0,

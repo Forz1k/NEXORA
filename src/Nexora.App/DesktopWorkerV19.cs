@@ -38,12 +38,16 @@ internal static class DesktopWorkerV19
                 widgets.SetHeld(held);
                 NamedRuntimePilot.SetGamingCadence(held);
             });
+            using var observer = new DesktopGameObserverV19(profile, holds.SetGaming,()=>!fence.Stopped.IsCancellationRequested);
             void SessionChanged(object sender, SessionSwitchEventArgs e)
             {
+                if(e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect)
+                    Application.Current.Dispatcher.BeginInvoke((Action)(()=>observer.SetSensitiveState(isLocked:true)));
+                if(e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
+                    Application.Current.Dispatcher.BeginInvoke((Action)(()=>observer.SetSensitiveState(isLocked:false)));
                 if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)) return;
                 Application.Current.Dispatcher.BeginInvoke((Action)(() => holds.SetLocked(e.Reason == SessionSwitchReason.SessionLock)));
             }
-            using var observer = new DesktopGameObserverV19(profile, holds.SetGaming);
             async Task<bool> Reload()
             {
                 bool visual = await wallpaper.ApplyConfiguredAsync();
@@ -53,6 +57,7 @@ internal static class DesktopWorkerV19
             try
             {
                 SystemEvents.SessionSwitch += SessionChanged;
+                observer.SetSensitiveState(isSuspended:(opening.Flags & DesktopControlV20.Suspended)!=0);
                 holds.SetSuspended((opening.Flags & DesktopControlV20.Suspended) != 0);
                 if (!await Reload()) return 3;
                 observer.Start();
@@ -63,7 +68,7 @@ internal static class DesktopWorkerV19
                     holds.Batch(() =>
                     {
                         if ((flags & DesktopControlV20.Power) != 0)
-                            holds.SetSuspended((flags & DesktopControlV20.Suspended) != 0);
+                        {   bool sleeping=(flags & DesktopControlV20.Suspended)!=0;observer.SetSensitiveState(isSuspended:sleeping);holds.SetSuspended(sleeping); }
                         if ((flags & (DesktopControlV20.ManualOn | DesktopControlV20.ManualOff)) != 0)
                             observer.SetManual((flags & DesktopControlV20.ManualOn) != 0);
                     });

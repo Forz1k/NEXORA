@@ -122,19 +122,22 @@ internal static partial class PresentMonGameCapture
     internal static Task<PresentMonCaptureResult> RunAsync(string executable,GameProcessGeneration generation,CancellationToken cancel)=>
         RunWindow(executable,generation,null,cancel);
     // Outcome still refers only to the 30s bounded window. Reports are transient, source-timestamped and may become unavailable.
-    internal static async Task<PresentMonCaptureResult> RunLiveWindowAsync(string executable,GameProcessGeneration generation,
-        Action<StreamFrameView?> publish,CancellationToken cancel)
+    internal static Task<PresentMonCaptureResult> RunLiveWindowAsync(string executable,GameProcessGeneration generation,
+        Action<StreamFrameView?> publish,CancellationToken cancel)=>
+        RunLiveAdvisoryWindowAsync(executable,generation,publish,cancel,null,default);
+    internal static async Task<PresentMonCaptureResult> RunLiveAdvisoryWindowAsync(string executable,GameProcessGeneration generation,
+        Action<StreamFrameView?> publish,CancellationToken cancel,GamingEventScope? alertScope=null,CancellationToken alertPermission=default)
     {
-        try{return await RunWindow(executable,generation,publish,cancel).ConfigureAwait(false);}
+        try{return await RunWindow(executable,generation,publish,cancel,alertScope,alertPermission).ConfigureAwait(false);}
         finally{publish(null);} // EOF, cancel, busy, exception or rejected source synchronously revoke this sample
     }
     private static async Task<PresentMonCaptureResult> RunWindow(string executable,GameProcessGeneration generation,
-        Action<StreamFrameView?>? publish,CancellationToken cancel)
+        Action<StreamFrameView?>? publish,CancellationToken cancel,GamingEventScope? alertScope=null,CancellationToken alertPermission=default)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045) || !generation.IsVerified || !GameProcessProbe.IsLocalGamePath(executable))
             return new("target-unavailable",null);
         if(!Single.Wait(0))return new("busy",null);
-        try {return await Task.Run(()=>CaptureAsync(executable,generation,publish,cancel)).ConfigureAwait(false);}
+        try {return await Task.Run(()=>CaptureAsync(executable,generation,publish,cancel,alertScope,alertPermission)).ConfigureAwait(false);}
         catch(OperationCanceledException){return new(cancel.IsCancellationRequested?"cancelled":"deadline",null);}
         catch(FileNotFoundException){return new("provider-not-installed",null);}
         catch(DirectoryNotFoundException){return new("provider-not-installed",null);}
@@ -145,7 +148,7 @@ internal static partial class PresentMonGameCapture
     }
 
     private static async Task<PresentMonCaptureResult> CaptureAsync(string executable,GameProcessGeneration gen,
-        Action<StreamFrameView?>? publish,CancellationToken cancel)
+        Action<StreamFrameView?>? publish,CancellationToken cancel,GamingEventScope? alertScope=null,CancellationToken alertPermission=default)
     {
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(TimeSpan.FromSeconds(38));
         var ct=limit.Token;ct.ThrowIfCancellationRequested();
@@ -165,7 +168,7 @@ internal static partial class PresentMonGameCapture
             "--timed","30","--terminate_after_timed","--terminate_on_proc_exit"})info.ArgumentList.Add(arg);
         ct.ThrowIfCancellationRequested();
         using var child=Process.Start(info) ?? throw new InvalidDataException("provider-start");
-        var online=publish==null?null:new PresentMonStreamWindow(Stopwatch.Frequency);
+        var online=publish==null?null:new PresentMonStreamWindow(Stopwatch.Frequency,alertScope?.Generation==gen?alertScope:null,alertPermission);
         var gate=new object();long lastReport=0;
         var focus=new List<PresentMonFocus>(360);var frames=new PresentMonFrames(Path.GetFileName(executable),gen.Pid,
             online==null?null:v=>{lock(gate)online.Frame(v);});

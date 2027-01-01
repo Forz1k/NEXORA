@@ -1,7 +1,7 @@
 name: Gaming Hub V1 - isolated Windows qualification
 on:
   push:
-    branches: [feature/gaming-hub-v1-core, feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v3-measured-reports]
+    branches: [feature/gaming-hub-v1-core, feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v3-measured-reports, feature/gaming-hub-v5-live-alerts]
 permissions:
   contents: read
 jobs:
@@ -76,7 +76,7 @@ jobs:
         shell: pwsh
         run: ./tests/gaming-hub-presentmon/Invoke-Hosted.ps1
       - name: Measure and render the actual synthetic WARP session report in isolated Studio
-        if: github.ref == 'refs/heads/feature/gaming-hub-v3-measured-reports'
+        if: github.ref == 'refs/heads/feature/gaming-hub-v3-measured-reports' || github.ref == 'refs/heads/feature/gaming-hub-v5-live-alerts'
         env:
           NEXORA_GAMING_REPORT_SCREENSHOT: '1'
         run: |

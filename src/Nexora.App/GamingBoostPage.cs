@@ -117,9 +117,9 @@ internal static class GameProcessProbe
 
     // Used by both Studio and the explicitly started desktop worker. No process mutation.
     internal static (GameProfileObservation[] Observations, (IntPtr Window, int Pid) Foreground) ReadBatch(
-        GameProfile[] watched, long started,bool hub=false)
+        GameProfile[] watched, long started,bool hub=false,Func<GameProfile,bool>? inHub=null)
     {
-        bool observeFocus=watched.Any(game=>game.ForegroundOnly || (hub && game.RecordSessions));
+        bool observeFocus=watched.Any(game=>game.ForegroundOnly || (hub && game.RecordSessions && (inHub?.Invoke(game)??true)));
         var foreground=observeFocus?GameProcessProbe.Foreground():default;
         var observations = new GameProfileObservation[watched.Length];
         for (int i = 0; i < watched.Length; i++)
@@ -132,7 +132,7 @@ internal static class GameProcessProbe
             string? matched=null;
             int preferredPid=game.ForegroundOnly?foreground.Pid:0;
             bool preferredUnconfirmed=false,ambiguous=false,legacyComplete=false;
-            bool inspectAll=hub && game.RecordSessions;
+            bool inspectAll=hub && game.RecordSessions && (inHub?.Invoke(game)??true);
             GameProcessGeneration firstVerified=default;
             foreach (var path in game.Paths())
             {
@@ -164,7 +164,7 @@ internal static class GameProcessProbe
                 else if (probe.State==GamePresence.Unknown && state!=GamePresence.Running)
                     state=GamePresence.Unknown;
             }
-            var focusPid=game.ForegroundOnly || (hub && game.RecordSessions) ? foreground.Pid : 0;
+            var focusPid=game.ForegroundOnly || (hub && game.RecordSessions && (inHub?.Invoke(game)??true)) ? foreground.Pid : 0;
             var focus=focusPid==0 ? GameFocusState.Unknown :
                 generation.Pid==focusPid ? GameFocusState.Foreground :
                 preferredUnconfirmed ? GameFocusState.Unknown : GameFocusState.Background;
@@ -174,16 +174,16 @@ internal static class GameProcessProbe
     }
 
     internal static void ValidateFreshness(GameProfileObservation[] observations,
-        (IntPtr Window,int Pid) foreground,long started,bool hub=false)
+        (IntPtr Window,int Pid) foreground,long started,bool hub=false,Func<GameProfile,bool>? inHub=null)
     {
         bool stale=Stopwatch.GetElapsedTime(started)>TimeSpan.FromSeconds(4);
-        bool crossedFocus=observations.Any(item=>item.Profile.ForegroundOnly || (hub && item.Profile.RecordSessions)) &&
+        bool crossedFocus=observations.Any(item=>item.Profile.ForegroundOnly || (hub && item.Profile.RecordSessions && (inHub?.Invoke(item.Profile)??true))) &&
             (foreground.Pid==0 || Foreground()!=foreground);
         for (int i=0;i<observations.Length;i++)
         {
             if (stale) observations[i]=observations[i] with {
                 Presence=GamePresence.Unknown,Generation=default,Focus=GameFocusState.Unknown,MatchedExecutable=null };
-            else if (crossedFocus && (observations[i].Profile.ForegroundOnly || (hub && observations[i].Profile.RecordSessions)))
+            else if (crossedFocus && (observations[i].Profile.ForegroundOnly || (hub && observations[i].Profile.RecordSessions && (inHub?.Invoke(observations[i].Profile)??true))))
                 observations[i]=observations[i] with { Focus=GameFocusState.Unknown };
         }
     }
@@ -222,7 +222,7 @@ public partial class MainWindow
     private GameProfile? SelectedGame => GamePicker.SelectedItem as GameProfile;
     private bool CanEditGames => desktopAllowed && !gameLibraryReadOnly;
     private GameProfile[] ArmedGames => CanEditGames
-        ? gameLibrary.Games.Where(game => game.Auto || (game.RecordSessions && GamingHubSessions.IsSupported(game))).ToArray()
+        ? gameLibrary.Games.Where(game => game.Auto || (game.RecordSessions && game.WorkerGrant==Guid.Empty && GamingHubSessions.IsSupported(game))).ToArray()
         : [];
 
     private GameSessionRestrictions profileRestrictions;
@@ -361,7 +361,7 @@ public partial class MainWindow
         RefreshGamingHubControls();
         RenderGameCards();
         var armed=ArmedGames;
-        var retained=hubSessions.Retain(armed); // Synchronous revoke on edit, not on the next timer.
+        var retained=hubSessions.Retain(armed.Where(g=>g.WorkerGrant==Guid.Empty)); // Synchronous revoke on edit, not on the next timer.
         activeHub=activeHub.Where(s=>retained.Contains(s.Id)).ToArray();RetainWindows(retained);SyncEndpointBatch(checkGrant:true);SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();
         bool hasArmed=armed.Length>0,hasAuto=armed.Any(g=>g.Auto);
         if(!hasAuto && hasArmed){
@@ -574,11 +574,11 @@ public partial class MainWindow
         try
         {
             bool observeFocus=watched.Any(game=>game.ForegroundOnly);
-            var (observation,focusSample)=await Task.Run(()=>GameProcessProbe.ReadBatch(watched,started,hub:true));
+            var (observation,focusSample)=await Task.Run(()=>GameProcessProbe.ReadBatch(watched,started,hub:true,inHub:p=>p.WorkerGrant==Guid.Empty));
             if (revision != gameProbeRevision || ArmedGames.Length == 0 || Dispatcher.HasShutdownStarted) return;
             bool consecutive = lastGameProbe is long prior && Stopwatch.GetElapsedTime(prior, started) <= TimeSpan.FromSeconds(9);
             lastGameProbe = started;
-            GameProcessProbe.ValidateFreshness(observation, focusSample, started,hub:true);
+            GameProcessProbe.ValidateFreshness(observation,focusSample,started,hub:true,inHub:p=>p.WorkerGrant==Guid.Empty);
             ObserveHub(observation,consecutive,started);
             observation=observation.Where(o=>o.Profile.Auto).ToArray();
             if(observation.Length==0){GameDetectionStatus.Text="Авто-режим выключен. Наблюдение Gaming Hub не включает Boost.";return;}

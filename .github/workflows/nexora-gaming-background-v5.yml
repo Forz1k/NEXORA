@@ -1,0 +1,48 @@
+name: Gaming Hub E5 - actual isolated desktop worker
+on:
+  push:
+    branches: [feature/gaming-hub-v5-live-alerts]
+permissions:
+  contents: read
+jobs:
+  background-history:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Pinned package and fixed synthetic observer subject
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if($LASTEXITCODE){throw 'No pinned Rust'}
+          cargo +1.100.1 build --locked --release --manifest-path native/media-experiment/Cargo.toml
+          if($LASTEXITCODE){throw 'Island build'}
+          $env:RUSTFLAGS='--cfg nexora_gaming_worker_menu_qa'
+          cargo +1.100.1 build --locked --release --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Worker menu harness build'}
+          Remove-Item Env:RUSTFLAGS
+          $root=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-v19-desktop-'+[guid]::NewGuid().ToString('N'))
+          [void][IO.Directory]::CreateDirectory($root)
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island native/media-experiment/target/release/nexora-host.exe -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/gh-worker-first" -Final "$root/app-local" -Manifest "$env:RUNNER_TEMP/gh-worker.sha256"
+          dotnet publish tests/gaming-worker/StandIn.csproj -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP/gh-worker-standin"
+          if($LASTEXITCODE){throw 'Synthetic game stand-in build'}
+          "NEXORA_STAGED_WORKER_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Real isolated native owner, independent worker, Studio closed, real process exit
+        env:
+          NEXORA_OWN_WORKER_MENU_QA: '1'
+        run: |
+          ./tests/gaming-worker/Invoke-Isolated.ps1 -Root $env:NEXORA_STAGED_WORKER_ROOT -Fixture "$env:RUNNER_TEMP/gh-worker-standin/NexoraHubTestOnly.exe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: GamingHub-Worker-Numeric-Receipt
+          path: ${{ runner.temp }}/GamingHub-Worker-Proof.json
+          retention-days: 1
+          if-no-files-found: warn

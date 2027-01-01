@@ -56,6 +56,19 @@ public partial class MainWindow
                 Mark("SILENCE_RESTORED");
                 link.Publish(10,0);await Expect((byte)'P',3000);
                 link.Publish(null,0);await Expect((byte)'C',3000);Mark("REVOKE_RESTORED");
+                if(Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v5-live-alerts"){
+                    // Same protected owner channel/ordinary setter and two unchanged WM_PRINT sentinels.
+                    ulong now=(ulong)Environment.TickCount64;var zero=Stopwatch.GetTimestamp();
+                    link.Publish(19,0,null,new Nexora.Core.GamingWireDetails(new(now-800,500,2000),
+                        new(now,Nexora.Core.GamingNoticeKind.SustainedPresentSlowdown,100,200)));
+                    await Expect((byte)'B',3000);await Expect((byte)'A',3000);
+                    if(Stopwatch.GetElapsedTime(zero).TotalMilliseconds<1050)throw new IOException("Meter expired too early");
+                    await Expect((byte)'P',3000);
+                    if(Stopwatch.GetElapsedTime(zero).TotalMilliseconds<1850)throw new IOException("Advisory expired too early");
+                    await Expect((byte)'C',6500);
+                    if(Stopwatch.GetElapsedTime(zero).TotalMilliseconds<5700)throw new IOException("Context expired too early");
+                    Mark("V2_FIELDS_INDEPENDENTLY_EXPIRED");
+                }
                 link.Publish(11,0);await Expect((byte)'P',3000);
                 link.EndInputForHostedProof();await Expect((byte)'C',3500);Mark("EOF_RESTORED");
             }else{

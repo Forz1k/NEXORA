@@ -1,0 +1,117 @@
+// Source-stamped, bounded projection; never contains a PID, HWND, game title, path or command.
+use std::io::{self, Read};
+const MISSING:u16=u16::MAX;
+const SESSION_LIMIT:u32=31_536_000;
+pub(crate) const CONTEXT_TTL:u64=6000;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct Alert {pub kind:u8,pub baseline10:u16,pub observed10:u16}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct View {pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct Snapshot {context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>}
+impl Snapshot{
+    pub(crate) fn project(self,now:u64)->Option<(View,u64)>{
+        if now<self.context || now-self.context>=CONTEXT_TTL{return None}
+        let mut view=View{seconds:self.seconds,fps10:None,mean100:None,alert:None};
+        let mut left=CONTEXT_TTL-(now-self.context);
+        if let Some((tick,ttl,fps,mean))=self.meter && now>=tick && now-tick<ttl{
+            left=left.min(ttl-(now-tick));view.fps10=Some(fps);view.mean100=mean;
+        }
+        if let Some((tick,a))=self.alert && now>=tick && now-tick<4000{
+            // A notice alone proves one event, not ongoing source availability. A newer measured
+            // bin can extend source liveness, never the independent original 4s advisory deadline.
+            let proof=tick.max(self.meter.map_or(0,|m|m.0));
+            if now>=proof && now-proof<2000{
+                left=left.min(4000-(now-tick)).min(2000-(now-proof));view.alert=Some(a);
+            }
+        }
+        Some((view,left))
+    }
+}
+pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
+    let mut b=[0;56];r.read_exact(&mut b[..8])?;
+    if &b[..4]!=b"NXG1" || !matches!(b[4],1|2){return Err(io::ErrorKind::InvalidData.into())}
+    let len=if b[4]==1{32}else{56};r.read_exact(&mut b[8..len])?;
+    decode(&b[..len],prior,clock()).ok_or(io::ErrorKind::InvalidData.into())
+}
+fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
+    let seq=u64::from_le_bytes(b[8..16].try_into().ok()?);
+    let context=u64::from_le_bytes(b[16..24].try_into().ok()?);
+    let seconds=u32::from_le_bytes(b[24..28].try_into().ok()?);
+    let fps=u16::from_le_bytes(b[28..30].try_into().ok()?);
+    if seq<=prior || context>now || seconds>SESSION_LIMIT || b[7]!=0 || b[30..32]!=[0;2]{return None}
+    let mut s=Snapshot{context,seconds,meter:None,alert:None};
+    if b[4]==1{
+        if b[6]!=0{return None}
+        match b[5]{
+            0 if seconds==0 && fps==MISSING=>return Some((seq,None)),
+            1=>{if fps!=MISSING{s.meter=Some((context,CONTEXT_TTL,fps,None));}},
+            _=>return None,
+        }
+    }else{
+        if b[5]!=1{return None}
+        let mt=u64::from_le_bytes(b[32..40].try_into().ok()?);
+        let at=u64::from_le_bytes(b[40..48].try_into().ok()?);
+        let base=u16::from_le_bytes(b[48..50].try_into().ok()?);
+        let seen=u16::from_le_bytes(b[50..52].try_into().ok()?);
+        let mean=u32::from_le_bytes(b[52..56].try_into().ok()?);
+        match (mt,fps,mean){
+            (0,MISSING,u32::MAX)=>{},
+            (1..,1..=65534,1..=125_000) if mt<=now=>{
+                let f=u64::from(fps)*2;let ms=u64::from(mean)*2;
+                if (f-1)*(ms-1)>4_000_000 || (f+1)*(ms+1)<=4_000_000{return None}
+                s.meter=Some((mt,2000,fps,Some(mean)));
+            },
+            _=>return None,
+        }
+        match (at,b[6],base,seen){
+            (0,0,MISSING,MISSING)=>{},
+            (1..,1..=3,1..=65534,1..=65534) if at<=now=>s.alert=Some((at,Alert{kind:b[6],baseline10:base,observed10:seen})),
+            _=>return None,
+        }
+        if s.meter.is_none() && s.alert.is_none(){return None}
+    }
+    Some((seq,s.project(now).map(|_|s)))
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn packet(version:u8,sequence:u64)->Vec<u8>{
+        let mut b=vec![0;if version==2{56}else{32}];b[..4].copy_from_slice(b"NXG1");b[4]=version;b[5]=1;
+        b[8..16].copy_from_slice(&sequence.to_le_bytes());b[16..24].copy_from_slice(&1000u64.to_le_bytes());
+        b[24]=12;b[28..30].copy_from_slice(&MISSING.to_le_bytes());
+        if version==2{b[6]=1;b[28..30].copy_from_slice(&500u16.to_le_bytes());
+            b[32..40].copy_from_slice(&1200u64.to_le_bytes());b[40..48].copy_from_slice(&1250u64.to_le_bytes());
+            b[48..50].copy_from_slice(&100u16.to_le_bytes());b[50..52].copy_from_slice(&200u16.to_le_bytes());
+            b[52..56].copy_from_slice(&2000u32.to_le_bytes());}
+        b
+    }
+    fn parse(b:&[u8],prior:u64,now:u64)->io::Result<(u64,Option<Snapshot>)>{read_one(&mut &b[..],prior,||now)}
+    #[test]fn fixed_boundary_monotonic_and_independent_source_expiry(){
+        let a=packet(2,1);let mut clear=packet(1,2);clear[5]=0;clear[24]=0;
+        let batch=[&a[..],&clear,&packet(2,3)].concat();let mut input=&batch[..];
+        let (seq,s)=read_one(&mut input,0,||1800).unwrap();let s=s.unwrap();
+        let (v,left)=s.project(1800).unwrap();assert_eq!((v.seconds,v.fps10,v.mean100,v.alert.unwrap().kind,left),(12,Some(500),Some(2000),1,1400));
+        let (v,left)=s.project(3200).unwrap();assert!(v.fps10.is_none()&&v.mean100.is_none()&&v.alert.is_some());assert_eq!(left,50);
+        let (v,left)=s.project(3250).unwrap();assert!(v.alert.is_none());assert_eq!(left,3750);
+        let (v,left)=s.project(5250).unwrap();assert!(v.fps10.is_none()&&v.alert.is_none());assert_eq!(left,1750);
+        assert!(s.project(7000).is_none());
+        let (seq,s)=read_one(&mut input,seq,||1801).unwrap();assert!(s.is_none());
+        assert_eq!(read_one(&mut input,seq,||1802).unwrap().0,3);assert!(input.is_empty());
+    }
+    #[test]fn malformed_or_truncated_never_resync(){
+        let a=packet(2,5);
+        for n in 0..56{assert!(parse(&a[..n],4,1800).is_err());}
+        assert!(parse(&a,5,1800).is_err());assert!(parse(&a,4,1100).is_err());
+        for (off,x) in [(0,0),(4,3),(5,0),(6,4),(7,1),(30,1),(31,1)]{
+            let mut b=a.clone();b[off]=x;assert!(parse(&b,4,1800).is_err());
+        }
+        let mut b=a.clone();b[32..40].fill(0);assert!(parse(&b,4,1800).is_err());
+        let mut b=a.clone();b[40..48].fill(0);assert!(parse(&b,4,1800).is_err());
+        let mut b=a.clone();b[48..50].fill(255);assert!(parse(&b,4,1800).is_err());
+        let mut b=a.clone();b[52..56].copy_from_slice(&4500u32.to_le_bytes());assert!(parse(&b,4,1800).is_err());
+        let mut b=a.clone();b[52..56].fill(255);assert!(parse(&b,4,1800).is_err());
+        let mut c=packet(1,6);c[7]=3;assert!(parse(&c,5,1800).is_err());c[7]=0;c[5]=0;assert!(parse(&c,5,1800).is_err());
+        assert_eq!(parse(&a,4,9000).unwrap().1,None);
+    }
+}

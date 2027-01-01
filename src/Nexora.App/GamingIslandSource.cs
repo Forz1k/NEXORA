@@ -33,22 +33,31 @@ public partial class MainWindow
         bool fresh=active.Length==1 && age is >=0 and <GamingIslandWire.MaxAgeMs;
         int? sec=null;
         if(allow && fresh && GameProcessProbe.Foreground().Pid==active[0].Generation.Pid)sec=active[0].ElapsedSeconds;
-        ushort? fps=null;
+        GamingWireMeter? meter=null;GamingWireAlert? alert=null;
         if(sec!=null && liveFrameOpt.IsChecked==true && visibleFrames is {} v && v.Choice==measuring &&
             active[0].Id==v.Choice.Session && active[0].Generation==v.Choice.Generation &&
-            v.View?.Current is {} current && FrameChoiceIsCurrent(v.Choice)){
-            long ms=(long)Math.Ceiling(Stopwatch.GetElapsedTime(current.EndQpc).TotalMilliseconds);
-            if(ms is >=0 and <2000 && double.IsFinite(current.PresentFps) && current.PresentFps is >0 and <6553.45){
-                fps=checked((ushort)Math.Round(current.PresentFps*10,MidpointRounding.AwayFromZero));
-                // The receiver's shared 6s TTL must never extend 2s FPS source freshness.
-                age=Math.Max(age,GamingIslandWire.MaxAgeMs-2000+ms);
+            v.View is {Active:true} view && FrameChoiceIsCurrent(v.Choice)){
+            long qpc=Stopwatch.GetTimestamp(),uptime=Environment.TickCount64;
+            ulong? Stamp(long end,int ttl){
+                if(end<=0 || end>qpc)return null;
+                long ageMs=(long)Math.Ceiling(Stopwatch.GetElapsedTime(end,qpc).TotalMilliseconds);
+                return ageMs<ttl && uptime>ageMs?(ulong)(uptime-ageMs):null;
             }
+            if(view.Current is {} cur && Stamp(cur.EndQpc,2000) is ulong mt &&
+               cur.PresentFps is >=0.1 and <6553.45 && cur.MeanMs is >=0.01 and <=1250)
+                meter=new(mt,(ushort)Math.Round(cur.PresentFps*10,MidpointRounding.AwayFromZero),
+                    (uint)Math.Round(cur.MeanMs*100,MidpointRounding.AwayFromZero));
+            if(frameAdvisories.IsChecked==true && advisoryLease is {IsCancellationRequested:false} &&
+               view.Alert is {} n && Stamp(n.SourceTick,4000) is ulong et && Stamp(view.SourceQpc,2000)!=null &&
+               n.BaselineMs is >=0.1 and <6553.45 && n.ObservedMs is >=0.1 and <6553.45)
+                alert=new(et,n.Kind,(ushort)Math.Round(n.BaselineMs*10,MidpointRounding.AwayFromZero),
+                    (ushort)Math.Round(n.ObservedMs*10,MidpointRounding.AwayFromZero));
         }
         string state=!shareHubIsland.IsEnabled?"Игровой канал недоступен в этой сборке." : !allow?"Передача выключена.":
             link==null || link.Closed ? "Канал не подключён. После включения открой свой остров в NEXORA." :
-            sec==null?"Игровой контекст не подтверждён." : fps!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
+            sec==null?"Игровой контекст не подтверждён." : meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
         shareHubState.Text=state;
-        link?.Publish(sec,sec!=null?age:0,fps);
+        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
@@ -58,13 +67,13 @@ public partial class MainWindow
         private byte[]? pending;
         private ulong sequence;
         internal bool Closed { get{lock(gate)return closed;} }
-        internal void Publish(int? elapsed,long age,ushort? fps=null)
+        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null)
         {
             lock(gate)
             {
                 if(closed || (elapsed==null && cleared))return;
                 var stamp=Math.Max(0,Environment.TickCount64-age);cleared=elapsed==null;
-                pending=GamingIslandWire.Encode(++sequence,(ulong)stamp,elapsed,fps); // one latest, no growing backlog
+                pending=elapsed is {} e && detail is {} d?GamingIslandWire.EncodeDetails(++sequence,(ulong)stamp,e,d):GamingIslandWire.Encode(++sequence,(ulong)stamp,elapsed,fps); // one latest, no growing backlog
                 if(writing)return;writing=true;
             }
             _=Task.Run(Pump);
