@@ -27,7 +27,7 @@ public partial class MainWindow{
     partial void OnHubVerifiedLongWindow(Guid session,GameProcessGeneration generation,StreamFrameTotals totals,string endReason,Guid saveAtStart){
         if(saveAtStart==Guid.Empty||CaptureLongPreference()!=saveAtStart||gameWindowClosed||hubHistoryDamaged||
             measuring is not {} m||runningProfileLease?.Ticket.Session!=session||m.Session!=session||m.Generation!=generation||
-            measureToken is not {IsCancellationRequested:false} || !FrameChoiceIsCurrent(m) || !activeHub.Any(s=>s.Id==session&&s.Generation==generation))return;
+            measureToken is not {IsCancellationRequested:false} || (!FrameChoiceIsCurrent(m) && !CleanProfileCompletion(m,true)))return;
         if(LongFrameReceipt.From(session,totals,endReason) is not {} r||pendingLong.ContainsKey(session)||pendingLong.Count>=GameLibraryData.HistoryLimit)return;
         pendingLong.Add(session,r);
     }

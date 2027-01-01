@@ -13,6 +13,7 @@ internal sealed record ProfileWindowResult(string Status,StreamFrameTotals? Tota
 internal sealed class ProfileLeaseAuthority(NextFrameLeasePolicy.Ticket ticket)
 {
     internal NextFrameLeasePolicy.Ticket Ticket=>ticket;
+    internal readonly GamingLeaseTermination End=new();
     private long refreshed=ticket.Started;
     internal void Heartbeat(long verified)=>Interlocked.Exchange(ref refreshed,verified);
     internal bool Fresh(long now)=>now>=ticket.Started && now>=Volatile.Read(ref refreshed) && now-Volatile.Read(ref refreshed)<=6000;
@@ -49,7 +50,7 @@ internal static partial class PresentMonGameCapture
                 bool Alive()=>!target.IsInvalid && GetProcessTimes(target,out long born,out _,out _,out _) &&
                     born==gen.CreationFileTime && WaitForSingleObject(target,0)==258;
                 bool Authorised()=>!ct.IsCancellationRequested && Alive() && (grant==null ||
-                    (grant.Fresh(Environment.TickCount64)&&Environment.TickCount64<grant.Ticket.Deadline&&GameProcessProbe.Foreground().Pid==gen.Pid));
+                    (grant.End.Pending==null&&grant.Fresh(Environment.TickCount64)&&Environment.TickCount64<grant.Ticket.Deadline&&GameProcessProbe.Foreground().Pid==gen.Pid));
                 if(!Authorised() || GameProcessProbe.Observe(executable,gen.Pid).Generation!=gen)return new ProfileWindowResult("target-changed",null,true);
                 using var file=LockTool(out string exe);
                 StreamFrameTotals? totals=null;string reason="unavailable";
@@ -80,12 +81,24 @@ internal static partial class PresentMonGameCapture
                             if(stdout.IsFaulted)await stdout.ConfigureAwait(false);if(stderr.IsFaulted)await stderr.ConfigureAwait(false);
                             if(!watch.Alive)throw new InvalidDataException("watchdog-lost");
                             var (w,pid)=GameProcessProbe.Foreground();long tick=Stopwatch.GetTimestamp(),now=Environment.TickCount64;
-                            if(!Alive()){reason="target-exited";break;}
+                            bool alive=Alive();
+                            if(!alive&&WaitForSingleObject(target,0)!=0)throw new InvalidDataException("held-target-unknown");
                             if(grant!=null){
-                                if(!grant.Fresh(now))throw new InvalidDataException("profile-observation-lost");
+                                var stop=grant.End.Pending;
+                                if(stop is {Signal:LeaseSignal.Denied}||!grant.Fresh(now)&&!(grant.End.Clean(now)))throw new InvalidDataException("profile-observation-lost");
+                                if(!alive){reason="target-exited";break;}
+                                if(stop?.Signal==LeaseSignal.Exited)throw new InvalidDataException("target-exit-not-confirmed");
                                 if(now>=grant.Ticket.Deadline){reason="lease-limit";break;}
-                                if(w==0||pid!=gen.Pid){reason="foreground-ended";break;}
-                            }
+                                if(stop?.Signal==LeaseSignal.Deadline)throw new InvalidDataException("deadline-not-confirmed");
+                                // A positively observed loss brackets only the preceding prefix. Unknown is not a background sighting.
+                                if(stop?.Signal==LeaseSignal.Background){reason="foreground-ended";break;}
+                                if(w==0||pid==0){
+                                    // No focus samples or new coverage during this short disambiguation.
+                                    if(WaitForSingleObject(target,120)==0){reason="target-exited";break;}
+                                    throw new InvalidDataException("foreground-unknown");
+                                }
+                                if(pid!=gen.Pid){reason="foreground-ended";break;}
+                            } else if(!alive){reason="target-exited";break;}
                             StreamFrameView? v=null;
                             lock(gate){
                                 stream.Observe(new(tick,pid==gen.Pid?w:0));
@@ -102,7 +115,7 @@ internal static partial class PresentMonGameCapture
                         }
                         ct.ThrowIfCancellationRequested();
                         if(reason=="unavailable" && child.Exited){
-                            reason=grant==null?"measured-lease":!Alive()?"target-exited":
+                            reason=grant==null?"measured-lease":WaitForSingleObject(target,0)==0?"target-exited":
                                 Environment.TickCount64>=grant.Ticket.Deadline-2000?"lease-limit":"source-ended-early";
                             if(reason=="source-ended-early")throw new InvalidDataException(reason);
                         }
@@ -139,6 +152,8 @@ internal static partial class PresentMonGameCapture
                     }
                 }
                 quiet=true;
+                if(cancel.IsCancellationRequested || grant?.End.Pending?.Signal==LeaseSignal.Denied)
+                    return new ProfileWindowResult("cancelled",null,true);
                 return new ProfileWindowResult(reason,totals,true);
             }).ConfigureAwait(false);
         }catch(OperationCanceledException){return new(cancel.IsCancellationRequested?"cancelled":"deadline",null,Quiet());}

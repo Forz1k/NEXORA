@@ -13,9 +13,10 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     internal async Task VerifyProfileWindowHosted(string output){
+        bool race=Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v12-clean-prefix" && Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="race";
         bool history=Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v11-hardware-and-reports" && Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="history";
         if(IsHitTestVisible||ShowActivated||CanEditGames||Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_LEASE_PROOF")!="1"||
-           (!history&&Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v10-foreground-lease")||
+           (!race&&!history&&Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v10-foreground-lease")||
            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||!NamedRuntimePilot.HasIslandPortableAnchor)
             throw new InvalidDataException("e10-proof-scope");
@@ -24,7 +25,7 @@ public partial class MainWindow
         string target=Path.Combine(dir.FullName,"NexoraSyntheticPresent.exe");
         if(!File.Exists(target)||(File.GetAttributes(target)&FileAttributes.ReparsePoint)!=0)throw new IOException("fixture-executable");
         bool crash=Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="crash";
-        int[] spans=history?[1]:crash?[0]:[1,2,3];
+        int[] spans=race?[1,4]:history?[1]:crash?[0]:[1,2,3];
         void Write(string name,object o){string tmp=Path.Combine(output,name+".pending");File.WriteAllText(tmp,JsonSerializer.Serialize(o));File.Move(tmp,Path.Combine(output,name),true);}
         if(nextGameFrameOpt.IsChecked==true||nextGameFrameOpt.IsEnabled||runningProfileLease!=null)throw new InvalidDataException("safe-ui-not-off");
         var profile=new GameProfile("Synthetic DXGI E10",target){RecordSessions=true};
@@ -41,13 +42,15 @@ public partial class MainWindow
         }
         foreach(int i in spans){
             HubRecord? realClosed=null;
+            GameProfileObservation[] sampled=[];HubLive[] latest=[];long began=0;
             var grant=new NextFrameLeasePolicy.Grant(Guid.NewGuid(),target);
             gate.Observe(grant,[],false,default,0,Environment.TickCount64,true,true);
             (NextFrameLeasePolicy.Decision Decision,GameProcessGeneration Target,long Now) Scan(bool free){
                 long begin=Stopwatch.GetTimestamp();var (observed,focus)=GameProcessProbe.ReadBatch([profile],begin,hub:true);
                 GameProcessProbe.ValidateFreshness(observed,focus,begin,hub:true);
                 var update=reducer.Advance(observed,true,DateTimeOffset.UtcNow,begin);
-                if(history && update.Ended.Length==1)realClosed=update.Ended[0];
+                if(race){sampled=observed;latest=update.Live;began=begin;}
+                if((history||race) && update.Ended.Length==1)realClosed=update.Ended[0];
                 return ProfileLeaseScan(gate,grant,update.Live,observed,true,begin,free);
             }
             if(GameProcessProbe.Observe(target).State!=GamePresence.NotRunning)throw new InvalidDataException("no-clean-renderer");
@@ -79,29 +82,41 @@ public partial class MainWindow
             },cancel.Token,chart:cancel.Token);
             var busy=await PresentMonGameCapture.RunAsync(target,ticket.Target,CancellationToken.None);
             if(busy.Status!="busy"||busy.Summary!=null)throw new InvalidDataException("single-provider-gate");
-            long wall=Environment.TickCount64,nextScan=wall+1000,resource=wall+10000;bool revoked=false;
+            long wall=Environment.TickCount64,nextScan=wall+1000,resource=wall+10000;bool revoked=false,scanRetired=false;
             while(!source.IsCompleted){
                 long now=Environment.TickCount64;
                 if(now>=nextScan){
                     var scan=Scan(false);
-                    if(scan.Target==ticket.Target&&scan.Decision.Action!=NextFrameLeasePolicy.Action.Stop)authority.Heartbeat(scan.Now);
-                    nextScan=now+1000;
+                    if(race){
+                        ApplyLeaseScan(authority,grant,latest,sampled,true,began,scan.Target,scan.Now,scan.Decision,cancel,()=>{scanRetired=true;});
+                    }else if(scan.Target==ticket.Target&&scan.Decision.Action!=NextFrameLeasePolicy.Action.Stop)authority.Heartbeat(scan.Now);
+                    nextScan=now+(race?95:1000);
                 }
                 if(now>=resource){Snapshot("active-"+i);resource=now+10000;}
                 if(i==2 && !revoked && now-wall>=10000){revoked=true;cancel.Cancel();}
                 if(now-wall>611500)throw new InvalidDataException("window-ceiling");
                 await Task.WhenAny(source,Task.Delay(100));
             }
-            var result=await source;gate.Quiesced(ticket,result.Quiet);
+            var result=await source;
+            if(race){
+                // If native convergence won the race, still re-enter the exact dispatcher reducer once.
+                // Receipt distinguishes that order from an actually concurrent closing callback.
+                var scan=Scan(false); ApplyLeaseScan(authority,grant,latest,sampled,true,began,scan.Target,scan.Now,scan.Decision,cancel,()=>{});
+            }
+            gate.Quiesced(ticket,result.Quiet);
             bool measured=result.Totals is {Frames:>100,AveragePresentFps:>0} p1 && p1.CoveredSeconds>2 && p1.CoveredSeconds<=600.01;
             bool valid=i switch{
                 1=>result.Status.StartsWith("foreground-ended",StringComparison.Ordinal) && measured,
+                4=>race&&result.Status.StartsWith("target-exited",StringComparison.Ordinal)&&measured,
                 2=>result.Status=="cancelled" && result.Totals==null && revoked,
                 3=>result.Status.StartsWith("lease-limit",StringComparison.Ordinal) && measured && result.Totals!.CoveredSeconds>=565&&maxCoverage>560000 && maxBins>=55,
                 _=>false};
-            bool passed=result.Quiet && valid && chartV6 && live && terminal==1 && bins>=3;
+            bool raceProof=!race||(authority.End.Clean(Environment.TickCount64)&& !cancel.IsCancellationRequested&&
+                authority.End.Pending?.Signal==(i==1?LeaseSignal.Background:LeaseSignal.Exited));
+            bool passed=raceProof && result.Quiet && valid && chartV6 && live && terminal==1 && bins>=3;
             Write("cycle-"+i+".json",new{passed,source=result.Status,totals=result.Totals,quiet=result.Quiet,wall_s=(Environment.TickCount64-wall)/1000d,
                 meter_bins=bins,terminal_clear=terminal,source_fresh=live,max_chart_count=maxBins,max_chart_coverage_ms=maxCoverage,same_process_concurrency_blocked=true,
+                dispatcher_terminal_seen=scanRetired,dispatcher_end=authority.End.Pending?.Signal.ToString(),hard_cancel=cancel.IsCancellationRequested,
                 source_sample_frames=lastFrames,source_sample_s=retainedPrefix,last_measured_positive=lastMeasuredQpc>0});
             Write("bins-"+i+".json",new{hz=Stopwatch.Frequency,bins=rawBins.Select(b=>new{start=b.Start,end=b.End,frames=b.Frames,mean_ms=b.Ms})});
             if(!passed)throw new InvalidDataException("ordinary-profile-observation-failed");

@@ -1,7 +1,8 @@
 [CmdletBinding()]param([string]$Renderer)
 $ErrorActionPreference='Stop'
+$race=$env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v12-clean-prefix'
 $history=$env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v11-hardware-and-reports'
-if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or (!$history -and $env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v10-foreground-lease') -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:NexoraPresentMonV2Qa -or $env:RUSTFLAGS){throw 'Only boxed ordinary profile fixture permitted'}
+if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or (!$race -and !$history -and $env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v10-foreground-lease') -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:NexoraPresentMonV2Qa -or $env:RUSTFLAGS){throw 'Only boxed ordinary profile fixture permitted'}
 $dir=Join-Path $env:RUNNER_TEMP 'NX-Gaming-Profile-QA'
 if(Test-Path $dir){throw 'Fresh fixture required'}
 [void](New-Item $dir -ItemType Directory)
@@ -9,7 +10,6 @@ $target=Join-Path $dir 'NexoraSyntheticPresent.exe';Copy-Item -LiteralPath $Rend
 $studio=(Resolve-Path "$env:RUNNER_TEMP/gh10-final/Nexora.exe").Path
 $guard=(Resolve-Path "$env:RUNNER_TEMP/gh10-final/island/nexora-host.exe").Path
 $provider=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'NEXORA-PresentMon/PresentMon-2.6.1-x64.exe'
-$env:NEXORA_GAMING_PROFILE_LEASE_PROOF='1';$env:NEXORA_ISOLATED_CLIPBOARD_QA='1'
 if($env:NEXORA_GAMING_ISLAND_LINK_QA -or $env:NEXORA_GAMING_30S_PROOF){throw 'Another fixture active'}
 $stages=@()
 function Step($phase,$data){
@@ -25,6 +25,10 @@ Add-Type -TypeDefinition @'
 using System;using System.Runtime.InteropServices;
 public static class OwnWarpWindow10 {
  [DllImport("user32.dll")]private static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+ [DllImport("user32.dll")]private static extern IntPtr GetForegroundWindow();
+ public static bool IsOwnForeground(IntPtr h,int e){return h!=IntPtr.Zero && e>0 && GetForegroundWindow()==h && GetWindowThreadProcessId(h,out uint p)!=0 && p==e;}
+ [DllImport("user32.dll",EntryPoint="PostMessageW")]private static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+ public static bool End(IntPtr h,int expected){return h!=IntPtr.Zero && expected>0 && GetWindowThreadProcessId(h,out uint p)!=0 && p==expected && PostMessage(h,0x8000+286,IntPtr.Zero,IntPtr.Zero);}
  [DllImport("user32.dll")]private static extern bool ShowWindowAsync(IntPtr h,int cmd);
  public static bool Minimize(IntPtr h,int expected){uint p;return h!=IntPtr.Zero && expected>0 && GetWindowThreadProcessId(h,out p)!=0 && p==expected && ShowWindowAsync(h,6);}
 }
@@ -50,12 +54,18 @@ function Witness($owner,$ownTarget){
  throw 'No exact live source'
 }
 Step 'begin' @{fixture_sha=(Get-FileHash $target).Hash;studio_sha=(Get-FileHash $studio).Hash;guard_sha=(Get-FileHash $guard).Hash;provider_sha=(Get-FileHash $provider).Hash}
-$arms=if($history){,'history'}else{@('crash','cycles')}
+if($race){
+ & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -STA -NoProfile -File "$PSScriptRoot/../gaming-hub-profile-v12/Read-OrdinaryControl.ps1" -Studio $studio -Target $target
+ if($LASTEXITCODE){throw 'Ordinary UI scope probe failed'}
+}
+$env:NEXORA_GAMING_PROFILE_LEASE_PROOF='1';$env:NEXORA_ISOLATED_CLIPBOARD_QA='1'
+$arms=if($race){,'race'}elseif($history){,'history'}else{@('crash','cycles')}
 foreach($arm in $arms){
+ $aux=$null
  $env:NEXORA_GAMING_PROFILE_ARM=$arm
  $dst=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
  $s=Start-Process $studio -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dst+'"')) -PassThru
- $indices=if($history){,1}elseif($arm -ceq 'crash'){,0}else{@(1,2,3)}
+ $indices=if($race){@(1,4)}elseif($history){,1}elseif($arm -ceq 'crash'){,0}else{@(1,2,3)}
  try{
   foreach($i in $indices){
    WaitFile (Join-Path $dst "ready-$i.json") $s 24
@@ -68,22 +78,32 @@ foreach($arm in $arms){
     $held=Witness $s $r;Step "witness-$i" $held.proof
     if($i -eq 0){$s.Kill($false);if(!$s.WaitForExit(5500)){throw 'Only own parent did not stop'}}
     else{
-     if($i -eq 1){Start-Sleep -Seconds 11;$r.Refresh();if(![OwnWarpWindow10]::Minimize($r.MainWindowHandle,$r.Id)){throw 'Own window minimize not confirmed'}}
+     if($i -eq 1){
+      Start-Sleep -Seconds 11;$r.Refresh()
+      if($race){
+       $focusExe=Join-Path $dir 'NexoraSyntheticFocusE12.exe';Copy-Item -LiteralPath $Renderer -Destination $focusExe
+       $aux=Start-Process -FilePath $focusExe -ArgumentList '--focus-only' -PassThru -WorkingDirectory $dir;$fg=$false
+       for($k=0;$k -lt 24 -and !$aux.HasExited;$k++){$aux.Refresh();if([OwnWarpWindow10]::IsOwnForeground($aux.MainWindowHandle,$aux.Id)){$fg=$true;break};Start-Sleep -Milliseconds 60}
+       if(!$fg){throw 'No positively observed owned alternate foreground; do not treat unknown as background'}
+      }elseif(![OwnWarpWindow10]::Minimize($r.MainWindowHandle,$r.Id)){throw 'Own window minimize not confirmed'}
+     }
+     if($race -and $i -eq 4){Start-Sleep -Seconds 11;$r.Refresh();if(![OwnWarpWindow10]::End($r.MainWindowHandle,$r.Id) -or !$r.WaitForExit(3500) -or $r.ExitCode -ne 0){throw 'Exact own target did not exit naturally with direct-call evidence'}}
      WaitFile (Join-Path $dst "cycle-$i.json") $s $(if($i -eq 3){627}else{34})
      $cycle=Get-Content -Raw (Join-Path $dst "cycle-$i.json")|ConvertFrom-Json
      Copy-Item (Join-Path $dst "cycle-$i.json") "$env:RUNNER_TEMP/GamingHub-e10-cycle-$i.json"
      if(!$cycle.passed){throw ('Product capture did not qualify: '+$cycle.source)}
     }
-    if(!$held.watch.WaitForExit(8500) -or $held.watch.ExitCode -ne 0 -or !$held.collector.WaitForExit(1500) -or $r.HasExited){throw 'Guard/provider or target lifetime invalid'}
-    $absent=Get-ExactTraceProof $held.trace 4201;Step "quiescent-$i" @{query=$absent;provider_exit=$held.collector.ExitCode;guard_exit=$held.watch.ExitCode;target_survived=$true;wall_s=$sw.Elapsed.TotalSeconds}
+    if(!$held.watch.WaitForExit(8500) -or $held.watch.ExitCode -ne 0 -or !$held.collector.WaitForExit(1500) -or $r.HasExited -ne ($race -and $i -eq 4)){throw 'Guard/provider or target lifetime invalid'}
+    $absent=Get-ExactTraceProof $held.trace 4201;Step "quiescent-$i" @{query=$absent;provider_exit=$held.collector.ExitCode;guard_exit=$held.watch.ExitCode;target_survived=!$r.HasExited;wall_s=$sw.Elapsed.TotalSeconds}
     if(!$absent.success){throw 'Unconfirmed ordinary trace cleanup'}
-    if(!$r.CloseMainWindow() -or !$r.WaitForExit(5000) -or $r.ExitCode -ne 0){throw 'Controlled WARP did not close normally'}
+    if(!$r.HasExited -and (!$r.CloseMainWindow() -or !$r.WaitForExit(5000) -or $r.ExitCode -ne 0)){throw 'Controlled WARP did not close normally'}
     if($i -gt 0){
      WaitFile (Join-Path $dst "bins-$i.json") $s 3
      python -B "$PSScriptRoot/verify_profile.py" $run $dst $i "$env:RUNNER_TEMP/GamingHub-e10-direct-$i.json"
      if($LASTEXITCODE){throw 'Independent DXGI observation did not reconcile'}
     }
    }finally{
+    if($aux){if(!$aux.HasExited){$aux.CloseMainWindow()|Out-Null;if(!$aux.WaitForExit(2000)){$aux.Kill($false);[void]$aux.WaitForExit(2000)}};$aux.Dispose();$aux=$null}
     if(!$r.HasExited){$r.CloseMainWindow()|Out-Null;if(!$r.WaitForExit(2000)){$r.Kill($false);[void]$r.WaitForExit(2000)}};$r.Dispose()
     if($held){$held.watch.Dispose();$held.collector.Dispose()}
    }
@@ -103,6 +123,12 @@ foreach($arm in $arms){
  }
 }
 Step 'finished' @{physical='NOT_RUN';ordinary_package=$true;real_game=$false}
+if($race){
+ $cycles=@(1,4 | ForEach-Object {Get-Content -Raw "$env:RUNNER_TEMP/GamingHub-e10-cycle-$_.json"|ConvertFrom-Json})
+ if($cycles.Count -ne 2 -or @($cycles | Where-Object { !$_.quiet -or !$_.passed -or $_.hard_cancel -or $_.terminal_clear -ne 1}).Count -ne 0){throw 'Terminal handling failed'}
+ if(@($cycles|Where-Object {$_.dispatcher_terminal_seen}).Count -eq 0){throw 'No concurrent dispatcher/collector closing callbacks witnessed'}
+ return
+}
 if($history){return}
 python -B "$PSScriptRoot/verify_profile.py" --memory "$env:RUNNER_TEMP/GamingHub-e10-memory-cycles.json"
 if($LASTEXITCODE){throw 'Same-Studio resource series incomplete'}

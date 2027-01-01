@@ -468,6 +468,7 @@ var tests = new (string Name, Action<string> Run)[]
         var restarted = new GameRecoveryEngine(dir, new SamplingCadence());
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
+    ("Gaming Hub: verified foreground/end/ceiling retire the lease without renewing it; ambiguous or changed scope cancels", _=>LeaseTerminationChecks.Run()),
     ("Gaming Hub: bounded long measured receipts survive reopen and obey revoke/delete/schema limits", _=>LongFrameHistoryChecks.Run()),
     ("Gaming Hub: native PresentMon raw intervals, scope and minimum coverage", PresentMonGamingChecks.Run),
     ("Gaming Hub hardware: opt-in boundaries, true sampled coverage and device-only retained summaries",MachineHistoryChecks.Run),

@@ -35,7 +35,7 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(() => {
             Volatile.Write(ref frameDispatch,0);var v=Interlocked.Exchange(ref pendingFrames,null);
             if(v==null || v.Capture!=frameEpoch || v.Choice!=measuring)return;
-            visibleFrames=liveFrameOpt.IsChecked==true && measureToken is {IsCancellationRequested:false} && FrameChoiceIsCurrent(v.Choice)?v:null;
+            visibleFrames=liveFrameOpt.IsChecked==true && runningProfileLease?.End.Pending==null && measureToken is {IsCancellationRequested:false} && FrameChoiceIsCurrent(v.Choice)?v:null;
             if(visibleFrames?.View is {} snapshot){
                 var last=snapshot.Current;
                 frameReceipt.Text=last is {} p && Stopwatch.GetElapsedTime(p.EndQpc).TotalSeconds is >=0 and <2?
@@ -145,7 +145,7 @@ public partial class MainWindow
     partial void SyncFrameCaptureTargets()
     {
         if(!frameControlsInstalled)return;RefreshProfileLeaseControl();PublishGamingIslandContext();
-        if(measuring!=null && !FrameChoiceIsCurrent(measuring)){
+        if(measuring!=null && !FrameChoiceIsCurrent(measuring) && !CleanProfileCompletion(measuring)){
             measureToken?.Cancel();visibleFrames=null;frameReceipt.Text="Целевой процесс изменился. Текущее значение FPS скрыто.";
         }
         var previous=frameTarget.SelectedItem as FrameChoice;
