@@ -32,6 +32,8 @@ jobs:
           path: |
             ${{ runner.temp }}/V11-Preview-Demo/compact.png
             ${{ runner.temp }}/V11-Preview-Demo/alt-tab.png
+            ${{ runner.temp }}/V11-Preview-Demo/morph-*.png
+            ${{ runner.temp }}/V11-Preview-Demo/fixed-phase-illustration.gif
             ${{ runner.temp }}/V11-Preview-Demo/gallery.json
           retention-days: 1
           if-no-files-found: error

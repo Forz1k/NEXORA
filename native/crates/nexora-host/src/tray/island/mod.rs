@@ -2691,10 +2691,42 @@ impl Data {
             self.redraw();
         }
     }
+    // Only the quiet, visible gaming readout gets the lower contour rate. Keep
+    // normal K timings on every public page, on events, and while interacting.
+    fn steady_gaming_contour(&self, compact: bool) -> bool {
+        let Some(s) = self.live_gaming.get() else {
+            return false;
+        };
+        let now = Instant::now();
+        if self.suspended.get()
+            || !self.frame.get().is_some_and(|g| !g.morph)
+            || self.curve.get().animating(now)
+            || self.light_since.get().is_some()
+            || self.sides.get().iter().any(liquid::SideMotion::moving)
+            || (self.cursor_allowed() && self.cursor_glow.get().sample(now).1)
+        {
+            return false;
+        }
+        let Some((v, _)) = s.project(gaming_snapshot::now()) else {
+            return false;
+        };
+        !v.hide_owned
+            && v.cue.is_none()
+            && v.alert.is_none()
+            && v.pressure.is_none()
+            && (compact
+                || (self.page.get() == Page::Pc
+                    && self.game_chart_axis.get().is_some()
+                    && v.chart.is_some()
+                    && self.logical(self.size.get().0) >= 340))
+    }
     fn sync_border(&self) {
         let w = self.window.get();
         let interval = if self.border_motion() {
-            if self.border_cache_eligible() || self.frame.get().is_some_and(|g| g.compact()) {
+            let compact = self.frame.get().is_some_and(|g| g.compact());
+            if self.steady_gaming_contour(compact) {
+                if compact { 60 } else { 100 }
+            } else if self.border_cache_eligible() || compact {
                 40
             } else {
                 80

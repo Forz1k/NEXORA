@@ -197,6 +197,26 @@ internal static class GameProcessProbe
         }
     }
 
+    // A manifest hint is advisory. Check every existing directory from the drive root down
+    // before setting a shell dialog's initial directory or opening an executable resource.
+    internal static bool IsLocalGameDirectory(string? folder)
+    {
+        if(string.IsNullOrWhiteSpace(folder))return false;
+        try{
+            var full=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            if(!string.Equals(full,Path.TrimEndingDirectorySeparator(folder),StringComparison.OrdinalIgnoreCase)||
+               !IsLocalGamePath(Path.Combine(full,"NexoraHint.exe")))return false;
+            var root=Path.GetPathRoot(full)!;string current=root;
+            static bool DirectoryOnly(string p){var a=File.GetAttributes(p);return (a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==FileAttributes.Directory;}
+            if(!DirectoryOnly(root))return false;
+            var rel=Path.GetRelativePath(root,full);
+            if(rel!=".")foreach(var part in rel.Split(Path.DirectorySeparatorChar)){
+                if(part is "" or "." or "..")return false;
+                current=Path.Combine(current,part);if(!DirectoryOnly(current))return false;
+            }
+            return true;
+        }catch(Exception ex) when(ex is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException){return false;}
+    }
     internal static bool IsLocalGamePath(string? path)
     {
         if (string.IsNullOrEmpty(path) || path.Length is < 7 or > 350 || !Path.IsPathFullyQualified(path) ||
@@ -458,9 +478,9 @@ public partial class MainWindow
             Multiselect = false,
             DereferenceLinks = false
         };
-        if (hint?.Folder is { } folder && GameProcessProbe.IsLocalGamePath(Path.Combine(folder, "NexoraHint.exe")) && Directory.Exists(folder))
+        if (hint?.Folder is { } folder && GameProcessProbe.IsLocalGameDirectory(folder))
             dialog.InitialDirectory = folder;
-        if (hint?.Executable is { } executable && GameProcessProbe.IsLocalGamePath(executable) && File.Exists(executable))
+        if (hint?.Executable is { } executable && SafeChosenGame(executable))
         {
             dialog.InitialDirectory = Path.GetDirectoryName(executable)!;
             dialog.FileName = Path.GetFileName(executable);
@@ -480,8 +500,8 @@ public partial class MainWindow
     }
 
     private static bool SafeChosenGame(string path){
-        if(!GameProcessProbe.IsLocalGamePath(path)||GamingExecutableCatalog.IsInfrastructure(path)||!File.Exists(path))return false;
-        try{WallpaperLibrary.RequireLocal(path);return true;}
+        if(!GameProcessProbe.IsLocalGamePath(path)||GamingExecutableCatalog.IsInfrastructure(path)||!GameProcessProbe.IsLocalGameDirectory(Path.GetDirectoryName(path)))return false;
+        try{var a=File.GetAttributes(path);return (a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0;}
         catch(Exception ex) when(IsWallpaperError(ex)){return false;}
     }
     private void UpdateAlternateGameControls()

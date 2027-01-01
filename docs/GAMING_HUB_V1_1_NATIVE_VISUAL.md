@@ -30,3 +30,8 @@ The scoped Windows workflow `.github/workflows/nexora-gaming-v1-1-visual.yml` ru
 | gaming-v11-chart | Demo: FPS, frametime, narrow, details, return after withdrawal; includes an explicit gap |
 
 A successful Windows workflow is required before marking these files passed. Performance impact, display Hz, comparison with Alt+R and physical gameplay remain separate physical qualifications.
+
+
+### V1.1 B • steady gaming effects
+
+Only an enabled dynamic RGB contour on a stationary, fresh private gaming pill / opened measured chart uses a 60 / 100 ms timer instead of the ordinary 40 / 80 ms private paths. Same shader/gradient, elapsed-time continuous perimeter and lighting, no cached private scene. Warnings, notice, moving sides, interaction and morph retain ordinary behavior; no new autonomous expansion or timer. Public K pages, reduced/high-contrast/energy policies and the existing 15 ms motion timer are unchanged. Clearing, hiding, expiring or leaving the gaming readout restores normal policy through the existing redraw lifecycle. Hosted `v11_chart` additionally checks the actual owned HWND's registered timer intervals and restoration; these requested periods are not measured OS wake frequency, FPS or proof of the physical 2% budget.

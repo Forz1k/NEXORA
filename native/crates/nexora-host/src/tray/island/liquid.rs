@@ -690,6 +690,9 @@ impl SideMotion {
         }
         self.start.is_some()
     }
+    pub fn moving(&self) -> bool {
+        self.start.is_some()
+    }
     pub fn visible_width(self) -> i32 {
         if self.alpha < 5 { 0 } else { self.width }
     }

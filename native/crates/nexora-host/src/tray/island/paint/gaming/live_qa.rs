@@ -868,6 +868,43 @@ fn v11_chart() {
     assert!(d.game_chart_axis.get().is_none() && !d.game_chart_details.get());
     capture(&island, &out.join("returned.bmp"));
     assert_eq!(unsafe { GetForegroundWindow() }, fg);
+
+    // Real SetTimer return / active interval on this owned HWND. No game or
+    // system settings touched; this classifies requested wakeups, not perf.
+    d.no_motion.set(false);
+    d.light_since.set(None);
+    d.set_behavior(behavior::Behavior {
+        magnet: 0,
+        border: 1,
+        ..Default::default()
+    });
+    d.paint_layout(true);
+    d.sync_border();
+    let ordinary = d.border_interval.get();
+    assert!(matches!(ordinary, 40 | 80) && d.border_timer.get());
+    d.game_chart_axis.set(Some(false));
+    island.set_live_gaming(Some(packet()), true);
+    assert_eq!(d.border_interval.get(), 100);
+    assert!(d.border_timer.get() && d.border_cache.borrow().is_none());
+    island.set_live_gaming(None, true);
+    assert_eq!(d.border_interval.get(), ordinary);
+    // Test the compact endpoint without a simulated transition clock. The
+    // original pressure fixture separately records a genuinely timed morph.
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.no_motion.set(false);
+    d.paint_layout(true);
+    d.sync_border();
+    assert!(d.frame.get().unwrap().compact());
+    assert_eq!(d.border_interval.get(), 40);
+    island.set_live_gaming(Some(packet()), true);
+    assert_eq!(d.border_interval.get(), 60);
+    island.set_live_gaming(Some(snapshot(360, 1)), true);
+    assert_eq!(d.border_interval.get(), 40); // urgent alert retains the ordinary cadence
+    island.set_live_gaming(None, true);
+    assert_eq!(d.border_interval.get(), 40);
+    assert_eq!(unsafe { GetForegroundWindow() }, fg);
+    std::fs::write(out.join("cadence.json"),format!(r#"{{"scope":"hosted synthetic owned HWND; requested RGB contour timer ms, not FPS or measured wake frequency","private_compact":60,"ordinary_compact":40,"alert_compact":40,"private_expanded_chart":100,"ordinary_expanded_restored":{ordinary},"morph_timer_unchanged":true}}"#)).unwrap();
     drop(island);
     assert_eq!(unsafe { IsWindow(hwnd as Raw) }, 0);
 }

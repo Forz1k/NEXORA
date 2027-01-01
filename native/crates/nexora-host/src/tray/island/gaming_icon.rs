@@ -69,15 +69,23 @@ pub(crate) fn read<R: Read>(
     }
     r.read_exact(&mut bytes)?;
     let now = clock(); // timestamp after the last byte
-    if tick == 0 || tick < order.tick || tick > now || now - tick >= TTL {
+    if tick == 0 || tick < order.tick || tick > now {
         return Err(invalid());
     }
     let mut payload = &inner[..len];
     let (seq, sample) = read_one(&mut payload, prior, || now)?;
+    // Even when projection has expired a revoke/hide/finish is not an allowed
+    // carrier. V9 validates that its nested record is an active V1/2/3/6/8.
+    let active_carrier = match inner[4] {
+        4 => inner[5] == 2, // start cue only
+        7 => false,         // hide
+        _ => inner[5] == 1, // active, not a clear
+    };
     if !payload.is_empty()
-        || !sample
+        || !active_carrier
+        || sample
             .and_then(|s| s.project(now))
-            .is_some_and(|(v, _)| !v.hide_owned && v.cue.is_none_or(|c| c.phase == 2))
+            .is_some_and(|(v, _)| v.hide_owned || v.cue.is_some_and(|c| c.phase != 2))
     {
         return Err(invalid());
     }
@@ -93,18 +101,30 @@ pub(crate) fn read<R: Read>(
     if !ink {
         return Err(invalid());
     }
-    let tile = if tick == order.tick {
-        let prior = order.live.upgrade().ok_or_else(invalid)?;
-        if prior.pbgra != pbgra {
+    let repeat = if tick == order.tick {
+        let old = order.live.upgrade().ok_or_else(invalid)?;
+        if old.pbgra != pbgra {
             return Err(invalid());
         }
-        prior
+        Some(old)
     } else {
+        None
+    };
+    // A correctly authenticated, shaped and ordered message may legitimately
+    // arrive late. Withdraw only that optional leaf; never refresh stale pixels
+    // or tear down independently valid numerical telemetry merely due to delay.
+    // Advance the proof floor even when the previous Arc is held by the UI.
+    if now - tick >= TTL || sample.is_none() {
+        order.tick = tick;
+        order.live = Weak::new();
+        return Ok((seq, Packet { sample, tile: None }));
+    }
+    let tile = repeat.unwrap_or_else(|| {
         let t = Arc::new(Tile { tick, pbgra });
         order.tick = tick;
         order.live = Arc::downgrade(&t);
         t
-    };
+    });
     Ok((
         seq,
         Packet {
@@ -177,7 +197,8 @@ mod tests {
             .unwrap();
         assert!(Arc::ptr_eq(&i, &repeat));
         assert_eq!(repeat.remaining(4399), Some(1));
-        assert!(read(&mut &next[..], true, 2, &mut last, || 4400).is_err());
+        let expired = read(&mut &next[..], true, 2, &mut last, || 4400).unwrap().1;
+        assert!(expired.tile.is_none() && expired.sample.is_some());
         let mut tamper = next.clone();
         tamper[56] = 10;
         assert!(read(&mut &tamper[..], true, 2, &mut last, || 3001).is_err());
@@ -188,7 +209,7 @@ mod tests {
             .is_err()
         );
         assert!(read(&mut &src[..], true, 2, &mut SourceOrder::default(), || 3000).is_err());
-        for tick in [0, 1, 1000, 3100] {
+        for tick in [0, 3100] {
             assert!(
                 read(
                     &mut &packet(tick)[..],
@@ -248,6 +269,81 @@ mod tests {
         assert!(
             read(&mut &next[..], true, 2, &mut last, || 3002).is_err(),
             "re-arm old stamp after plain"
+        );
+    }
+    #[test]
+    fn late_valid_icon_preserves_its_inner_stream_but_never_rearms_its_pixels() {
+        let mut order = SourceOrder::default();
+        let stale = packet(2000);
+        let (seq, p) = read(&mut &stale[..], true, 0, &mut order, || 4000).unwrap();
+        assert_eq!(seq, 2);
+        assert!(p.sample.is_some() && p.tile.is_none());
+        let mut duplicate = stale.clone();
+        duplicate[32] = 3;
+        assert!(read(&mut &duplicate[..], true, 2, &mut order, || 4001).is_err());
+        assert!(read(&mut &duplicate[..], true, 2, &mut order, || 3999).is_err()); // no resurrection
+        let mut fresh = packet(4002);
+        fresh[32] = 3;
+        assert!(
+            read(&mut &fresh[..], true, 2, &mut order, || 4003)
+                .unwrap()
+                .1
+                .tile
+                .is_some()
+        );
+        assert!(read(&mut &stale[..], true, 3, &mut order, || 4004).is_err()); // replay
+        for now in [4000, 9010] {
+            for (off, bad) in [(0, 0), (12, 1), (29, 0), (56, 255), (59, 0)] {
+                let mut x = stale.clone();
+                x[off] = bad;
+                assert!(read(&mut &x[..], true, 0, &mut SourceOrder::default(), || now).is_err());
+            }
+        }
+        // A structurally valid but prohibited end-cue must fail even when
+        // read_one can no longer project its elapsed context.
+        let mut end = vec![0u8; 24 + 64 + 1600];
+        end[..24].copy_from_slice(&stale[..24]);
+        end[8..10].copy_from_slice(&64u16.to_le_bytes());
+        let cue = &mut end[24..88];
+        cue[..8].copy_from_slice(b"NXG1\x04\x03\x01\x02");
+        cue[8..16].copy_from_slice(&4u64.to_le_bytes());
+        cue[16..24].copy_from_slice(&3000u64.to_le_bytes());
+        cue[32..40].copy_from_slice(&3000u64.to_le_bytes());
+        cue[40..42].copy_from_slice(&5000u16.to_le_bytes());
+        cue[52..62].fill(255);
+        end[88..].copy_from_slice(&stale[56..]);
+        assert!(read_one(&mut &end[24..88], 0, || 4000).unwrap().1.is_some());
+        assert!(read_one(&mut &end[24..88], 0, || 9010).unwrap().1.is_none());
+        for now in [4000, 9010] {
+            assert!(read(&mut &end[..], true, 0, &mut SourceOrder::default(), || now).is_err());
+            // A hide packet is a 24-byte V7 record and cannot be a wrapped V10 inner.
+            let mut hidden = stale.clone();
+            hidden[28] = 7;
+            hidden[29] = 2;
+            assert!(
+                read(
+                    &mut &hidden[..],
+                    true,
+                    0,
+                    &mut SourceOrder::default(),
+                    || now
+                )
+                .is_err()
+            );
+        }
+        let mut obsolete = SourceOrder::default();
+        let (seq, p) = read(&mut &stale[..], true, 0, &mut obsolete, || 9100).unwrap();
+        assert_eq!(seq, 2);
+        assert!(p.sample.is_none() && p.tile.is_none()); // whole inner source expired, valid stream
+        let mut newer = packet(9200);
+        newer[32] = 3;
+        newer[40..48].copy_from_slice(&9200u64.to_le_bytes());
+        assert!(
+            read(&mut &newer[..], true, 2, &mut obsolete, || 9201)
+                .unwrap()
+                .1
+                .tile
+                .is_some()
         );
     }
 }

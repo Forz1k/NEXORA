@@ -26,7 +26,7 @@ internal static class LocalGameIcon
             NotSupportedException or COMException or InvalidOperationException or FormatException){return null;}
     }
     private static BitmapSource? ReadExe(string path,int size){
-            if(!GameProcessProbe.IsLocalGamePath(path)||GamingExecutableCatalog.IsInfrastructure(path))return null;
+            if(!GameProcessProbe.IsLocalGamePath(path)||GamingExecutableCatalog.IsInfrastructure(path)||!GameProcessProbe.IsLocalGameDirectory(Path.GetDirectoryName(path)))return null;
             WallpaperLibrary.RequireLocal(path);
             using var pin=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
             if(pin.Length is <64 or >536870912)return null;
