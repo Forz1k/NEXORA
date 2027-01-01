@@ -12,4 +12,7 @@ foreach(string invalid in new[]{row.Replace("221,","222,"),row.Replace("NexoraSy
  row.Replace("0.0000,20.0000,NA","-1,20.0000,NA")})rejects(()=>table().Add(invalid));
 rejects(()=>p.Add(row));rejects(()=>p.Add(row.Replace("0xF00","0xF01").Replace("888888","888889")));
 rejects(()=>p.Complete([]));
+try{new PresentV2Fixture(221).Complete([(1,true),(2,true)]);throw new Exception("No header should fail");}
+catch(InvalidDataException e){check(e.Message=="v2-stdout-empty-at-clean-eof");}
+check(p.SawHeader && p.CompleteLines==4 && p.Rows.Count==1);
 Console.WriteLine("v2 fixture reader: positive zero, missing, source schema/resource/clock/identity and ambiguity rejection passed");

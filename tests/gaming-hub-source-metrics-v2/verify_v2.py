@@ -81,4 +81,17 @@ def main(root,out):
     (out/'GamingHub-v2-measurements.json').write_text(json.dumps(redacted,allow_nan=False),encoding='utf-8')
     (out/'GamingHub-v2-receipt.json').write_text(json.dumps(receipt,indent=2,allow_nan=False),encoding='utf-8')
     print(json.dumps(receipt,ensure_ascii=True,allow_nan=False))
-if __name__=='__main__':main(Path(sys.argv[1]),Path(sys.argv[2]))
+def direct_only(root,out):
+    p=root/'calls.csv';check(p.is_file() and 0<p.stat().st_size<=3_000_000,'invalid own observer')
+    with p.open(newline='',encoding='ascii') as f:
+        rd=csv.reader(f);k,hz=next(rd);hz=int(hz);check(k=='qpc_frequency' and 1e4<=hz<=1e10 and next(rd)==['before','after','hr','foreground'],'observed columns')
+        calls=[tuple(map(int,row)) for row in rd]
+    check(1<=len(calls)<=65536 and all(0<a<=z and fg in (0,1) and (not i or calls[i-1][1]<=a)
+          for i,(a,z,_,fg) in enumerate(calls)),'target clock/order')
+    r={'scope':'own D3D11 renderer lifetime; not filtered into PM measurement span and never a fallback for PM data',
+       'calls':len(calls),'successful_calls':sum(hr==0 for _,_,hr,_ in calls),
+       'successful_foreground_calls':sum(hr==0 and fg==1 for _,_,hr,fg in calls),'seconds_observed':(calls[-1][1]-calls[0][0])/hz}
+    (out/'GamingHub-v2-direct-only.json').write_text(json.dumps(r,allow_nan=False),encoding='utf-8')
+if __name__=='__main__':
+    if len(sys.argv)==4 and sys.argv[1]=='--direct-only':direct_only(Path(sys.argv[2]),Path(sys.argv[3]))
+    else:main(Path(sys.argv[1]),Path(sys.argv[2]))

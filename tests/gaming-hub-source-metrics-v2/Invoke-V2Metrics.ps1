@@ -40,7 +40,12 @@ try{
  if($state -notmatch '^[A-Za-z0-9_-]{1,60}$'){$state='unclassified'}
  $schema=if(Test-Path "$dir/schema.txt"){Get-Content -Raw "$dir/schema.txt"}else{$null}
  if($schema -and ($schema.Length -gt 2500 -or $schema -notmatch '^[A-Za-z0-9]+(,[A-Za-z0-9]+){4,63}$')){$schema=$null}
- Step 'studio-exit' @{exit=$s.ExitCode;stage=$state;observed_vendor_schema=$schema}
+ $count=$null
+ if(Test-Path "$dir/quality-counts.json"){
+  $q=Get-Content -Raw "$dir/quality-counts.json"|ConvertFrom-Json
+  $count=@{known_header=[bool]$q.known_header;complete_lines=[int]$q.complete_lines;parsed_rows=[int]$q.parsed_rows;focus_observations=[int]$q.focus_observations;focused_observations=[int]$q.focused_observations}
+ }
+ Step 'studio-exit' @{exit=$s.ExitCode;stage=$state;observed_vendor_schema=$schema;source_counter=$count}
  if(!$trace -or $s.ExitCode -ne 0 -or $state -cne 'complete'){throw 'No qualified v2 source'}
  if(!$watch.WaitForExit(8500) -or $watch.ExitCode -ne 0 -or !$collector.WaitForExit(2000) -or $collector.ExitCode -ne 0 -or $r.HasExited){throw 'Scope lifetime failed'}
  $absent=Get-ExactTraceProof $trace 4201;Step 'exact-source-absent' $absent
@@ -54,4 +59,9 @@ try{
  if($watch){$watch.Dispose()};if($collector){$collector.Dispose()}
  if(!$r.HasExited){$r.CloseMainWindow()|Out-Null;if(!$r.WaitForExit(3000)){$r.Kill($false);[void]$r.WaitForExit(2000)}};$r.Dispose()
  if($trace){$final=Get-ExactTraceProof $trace 4201;Step 'final-query' $final;if(!$final.success){throw 'Cleanup unconfirmed; no unrelated session stopped'}}
+ if(Test-Path -LiteralPath "$dir/calls.csv"){
+  # Independent target evidence even when Intel emitted zero records. This does NOT qualify a display or game FPS.
+  python -B "$PSScriptRoot/verify_v2.py" --direct-only $dir $env:RUNNER_TEMP
+  if($LASTEXITCODE){throw 'Independent own-target observer receipt rejected'}
+ }
 }

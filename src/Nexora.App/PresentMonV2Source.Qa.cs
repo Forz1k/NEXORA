@@ -38,6 +38,9 @@ public partial class App
             File.WriteAllText(Path.Combine(dir,"state.txt"),"complete");code=0;
         }catch(Exception e){if(dir!=null)File.WriteAllText(Path.Combine(dir,"state.txt"),e is InvalidDataException?e.Message:e.GetType().Name);}
         finally{
+            if(dir!=null && data!=null)File.WriteAllText(Path.Combine(dir,"quality-counts.json"),JsonSerializer.Serialize(new{
+                complete_lines=data.CompleteLines,known_header=data.SawHeader,parsed_rows=data.Rows.Count,
+                focus_observations=data.Focus.Length,focused_observations=data.Focus.Count(x=>x.Foreground)}));
             if(dir!=null && data?.ObservedHeader is {} header)
                 File.WriteAllText(Path.Combine(dir,"schema.txt"),header);
             Stop(code);

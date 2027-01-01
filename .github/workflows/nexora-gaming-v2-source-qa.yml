@@ -46,5 +46,6 @@ jobs:
             ${{ runner.temp }}/GamingHub-v2-stages.json
             ${{ runner.temp }}/GamingHub-v2-receipt.json
             ${{ runner.temp }}/GamingHub-v2-measurements.json
+            ${{ runner.temp }}/GamingHub-v2-direct-only.json
           retention-days: 1
           if-no-files-found: warn

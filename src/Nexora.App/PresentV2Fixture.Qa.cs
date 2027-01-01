@@ -14,6 +14,7 @@ internal sealed class PresentV2Fixture(int pid)
     private long previous;
     internal string? ObservedHeader {get;private set;}
     internal bool SawHeader {get;private set;}
+    internal int CompleteLines {get;private set;}
     internal sealed record Row(long Qpc,string Type,double FrameMs,double BusyMs,double WaitMs,double? ToDisplayMs,double? DisplayedMs);
     internal List<Row> Rows {get;}=[];
     internal (long Tick, bool Foreground)[] Focus {get;private set;}=[];
@@ -23,6 +24,7 @@ internal sealed class PresentV2Fixture(int pid)
         return v;
     }
     internal void Add(string line){
+        CompleteLines++;
         if(!SawHeader){
             string names=line.TrimStart('\uFEFF');
             var fields=names.Split(',');
@@ -50,8 +52,11 @@ internal sealed class PresentV2Fixture(int pid)
     }
     internal void Complete(IEnumerable<(long Tick,bool Foreground)> points){
         Focus=points.Take(602).ToArray();
-        if(!SawHeader || Rows.Count<100 || Focus.Length is <20 or >600 || Focus.Any(x=>x.Tick<=0) ||
-            Focus.Zip(Focus.Skip(1),(a,b)=>a.Tick>=b.Tick).Any(x=>x))throw new InvalidDataException("v2-source-incomplete");
+        if(!SawHeader)throw new InvalidDataException(CompleteLines==0?"v2-stdout-empty-at-clean-eof":"v2-no-valid-header");
+        if(Rows.Count<100)throw new InvalidDataException("v2-insufficient-real-rows");
+        if(Focus.Length is <20 or >600)throw new InvalidDataException("v2-focus-count-outside-bounds");
+        if(Focus.Any(x=>x.Tick<=0)||Focus.Zip(Focus.Skip(1),(a,b)=>a.Tick>=b.Tick).Any(x=>x))
+            throw new InvalidDataException("v2-focus-clock-invalid");
     }
 }
 #endif
