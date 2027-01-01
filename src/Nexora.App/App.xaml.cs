@@ -403,7 +403,12 @@ public partial class App : Application
                             await window.RunEffectsBenchmarkAsync(directory, "windows-server-ci", hosted: true);
                             log.Write("effects_benchmark_hosted_verified");
                         }
-                        else window.RunSmoke();
+                        else {
+#if NEXORA_GAMING_MACHINE_QA
+                            if(Environment.GetEnvironmentVariable("NEXORA_GAMING_MACHINE_PROOF")=="1")await window.VerifyMachineSummaryForSmokeAsync(directory);
+#endif
+                            window.RunSmoke();
+                        }
                         log.Write("smoke_passed");
                         Stop(0);
                     }

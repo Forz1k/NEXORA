@@ -25,6 +25,8 @@ fn capture(island:&Island,path:&Path)->(i32,i32){
     let (x0,y0,x1,y1)=if d.curve.get().to==0.{
         let c=d.compact_layout(width).core;let (left,_,end)=super::super::live_game_lanes(c,false);
         (left,c.t+3,end,c.b-3)
+    }else if std::env::var("NX_GH7_GRAPH").as_deref()==Ok("1"){
+        (54,226,width-32,312)
     }else{
         assert!(!super::scene::narrow(width),"EC5 wide frame strip is the intended test screen");
         (30,244,width-30,270)
@@ -78,4 +80,64 @@ fn verified_private_pixels_stable_geometry_no_focus(){
     island.set_live_gaming(None,true);assert!(!d.private_pixel_surface());capture(&island,&dir.join("expanded-cleared.bmp"));
     assert_eq!(unsafe{GetForegroundWindow()},foreground);
     drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
+}
+
+#[test]
+#[ignore="hosted real WARP frame packet, owned native HWND and explicit local input only"]
+fn verified_measured_chart_no_focus(){
+    use super::super::super::{scene::Target,UpdateWindow};
+    use std::{fs,thread,time::{Duration,Instant}};
+    for (key,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_EVENT_NAME","push"),
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/feature/gaming-hub-v7-frame-chart"),("NX_GH7_GRAPH","1")]{
+        assert_eq!(std::env::var(key).as_deref(),Ok(value));
+    }
+    let base=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap());
+    let stream=base.join("NX-Gaming-Short-QA/chart.packet");
+    let dir=base.join("gaming-measured-chart");fs::create_dir(&dir).unwrap();
+    let get=|minimum:usize|{
+        let start=Instant::now();
+        loop{
+            if let Ok(bytes)=fs::read(&stream) && bytes.len()==680{
+                let now=unsafe{super::super::GetTickCount64()};
+                if let Ok((seq,Some(s)))=gaming_snapshot::read_one(&mut &bytes[..],0,||now)
+                    && s.project(now).and_then(|v|v.0.chart).is_some_and(|c|usize::from(c.count)>=minimum)
+                {return (seq,s,bytes)}
+            }
+            assert!(start.elapsed()<Duration::from_secs(85),"no fresh chart from current ordinary WARP collector");
+            thread::sleep(Duration::from_millis(32));
+        }
+    };
+    fs::write(dir.join("listener-ready"),b"1").unwrap();
+    let (mut seq,initial,_)=get(6);
+    let foreground=unsafe{GetForegroundWindow()};let island=Island::open(false).unwrap();let d=&island.data;
+    let hwnd=d.window.get();assert!(!foreground.is_null() && foreground!=hwnd);
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));d.no_motion.set(true);d.media_enabled.set(false);
+    d.set_behavior(behavior::Behavior{magnet:0,border:0,..Default::default()});island.set_live_gaming(Some(initial),true);
+    assert_eq!(d.curve.get().to,0.);assert_eq!(d.game_chart_axis.get(),None);
+    island.toggle_pin();d.page.set(Page::Pc);*d.pc_view.borrow_mut()=pc::View::Unavailable;d.qa_width.set(Some(760));d.paint_layout(true);
+    let click=|t|unsafe{UpdateWindow(hwnd);SendMessageW(hwnd,0x202,0,d.test_point(Target::GameChart(t)));};
+    let mut latest=initial;
+    for (name,width,axis) in [("pc-before",760,None),("fps-wide",760,Some(false)),("frametime-wide",760,Some(true)),
+        ("frametime-small",360,Some(true)),("fps-small",360,Some(false)),("pc-return",760,None)]{
+        let (q,s,bytes)=get(6);assert!(q>=seq);seq=q;latest=s;island.set_live_gaming(Some(s),true);
+        d.qa_width.set(Some(width));d.paint_layout(true);
+        if name!="pc-before"{click(axis);}
+        assert_eq!(d.game_chart_axis.get(),axis,"actual button did not switch graph");
+        capture(&island,&dir.join(format!("{name}.bmp")));fs::write(dir.join(format!("{name}.bin")),bytes).unwrap();
+        assert_eq!(unsafe{GetForegroundWindow()},foreground);
+    }
+    // Real paint on source expiry, without sending ANY clear/updating source ticks.
+    click(Some(false));thread::sleep(Duration::from_millis(2050));
+    island.set_live_gaming(Some(latest),true);assert!(d.game_chart_axis.get().is_none());
+    capture(&island,&dir.join("pc-after-expiry.bmp"));
+    let timeout=Instant::now()+Duration::from_secs(55);
+    loop{
+        if let Ok(bytes)=fs::read(&stream) && bytes.len()==32 && let Ok((q,None))=
+            gaming_snapshot::read_one(&mut &bytes[..],seq,||unsafe{super::super::GetTickCount64()}) {
+            assert!(q>seq);island.set_live_gaming(None,true);break
+        }
+        assert!(Instant::now()<timeout,"missing genuine terminal revoke");thread::sleep(Duration::from_millis(100));
+    }
+    assert!(d.live_gaming.get().is_none());capture(&island,&dir.join("pc-terminal.bmp"));
+    assert_ne!(unsafe{GetForegroundWindow()},hwnd);drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
 }

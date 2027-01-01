@@ -1,11 +1,12 @@
 name: Gaming Island native gallery and fixed K regression
 on:
   push:
-    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts]
+    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart]
 permissions:
   contents: read
 jobs:
   gallery:
+    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart'
     runs-on: windows-2025
     timeout-minutes: 24
     defaults:

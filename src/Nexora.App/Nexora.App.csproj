@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup Condition="'$(NexoraGamingMachineQa)'=='true'">
+    <DefineConstants>$(DefineConstants);NEXORA_GAMING_MACHINE_QA</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(NexoraPresentMonLongQa)'=='true'">
     <DefineConstants>$(DefineConstants);NEXORA_PM_WATCH_QA</DefineConstants>
   </PropertyGroup>

@@ -1,21 +1,22 @@
 // Source-stamped, bounded projection; never contains a PID, HWND, game title, path or command.
 use std::io::{self, Read};
+use super::gaming_chart::{self,Chart};
 const MISSING:u16=u16::MAX;
 const SESSION_LIMIT:u32=31_536_000;
 pub(crate) const CONTEXT_TTL:u64=6000;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Alert {pub kind:u8,pub baseline10:u16,pub observed10:u16}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct View {pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>}
+pub(crate) struct View {pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct Snapshot {context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>}
+pub(crate) struct Snapshot {context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>}
 impl Snapshot{
     pub(crate) fn project(self,now:u64)->Option<(View,u64)>{
         if now<self.context || now-self.context>=CONTEXT_TTL{return None}
-        let mut view=View{seconds:self.seconds,fps10:None,mean100:None,alert:None};
+        let mut view=View{seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None};
         let mut left=CONTEXT_TTL-(now-self.context);
         if let Some((tick,ttl,fps,mean))=self.meter && now>=tick && now-tick<ttl{
-            left=left.min(ttl-(now-tick));view.fps10=Some(fps);view.mean100=mean;
+            left=left.min(ttl-(now-tick));view.fps10=Some(fps);view.mean100=mean;view.chart=self.chart;
         }
         if let Some((tick,a))=self.alert && now>=tick && now-tick<4000{
             // A notice alone proves one event, not ongoing source availability. A newer measured
@@ -29,10 +30,14 @@ impl Snapshot{
     }
 }
 pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
-    let mut b=[0;56];r.read_exact(&mut b[..8])?;
-    if &b[..4]!=b"NXG1" || !matches!(b[4],1|2){return Err(io::ErrorKind::InvalidData.into())}
-    let len=if b[4]==1{32}else{56};r.read_exact(&mut b[8..len])?;
+    let mut b=[0;gaming_chart::BYTES];r.read_exact(&mut b[..8])?;
+    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=3){return Err(io::ErrorKind::InvalidData.into())}
+    let len=match b[4]{1=>32,2=>56,_=>gaming_chart::BYTES};r.read_exact(&mut b[8..len])?;
     decode(&b[..len],prior,clock()).ok_or(io::ErrorKind::InvalidData.into())
+}
+pub(super) fn compatible(fps:u16,mean:u32)->bool{
+    let f=u64::from(fps)*2;let ms=u64::from(mean)*2;
+    (1..=65534).contains(&fps)&&(1..=125000).contains(&mean)&&(f-1)*(ms-1)<=4_000_000&&(f+1)*(ms+1)>4_000_000
 }
 fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
     let seq=u64::from_le_bytes(b[8..16].try_into().ok()?);
@@ -40,7 +45,7 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
     let seconds=u32::from_le_bytes(b[24..28].try_into().ok()?);
     let fps=u16::from_le_bytes(b[28..30].try_into().ok()?);
     if seq<=prior || context>now || seconds>SESSION_LIMIT || b[7]!=0 || b[30..32]!=[0;2]{return None}
-    let mut s=Snapshot{context,seconds,meter:None,alert:None};
+    let mut s=Snapshot{context,seconds,meter:None,alert:None,chart:None};
     if b[4]==1{
         if b[6]!=0{return None}
         match b[5]{
@@ -58,8 +63,7 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
         match (mt,fps,mean){
             (0,MISSING,u32::MAX)=>{},
             (1..,1..=65534,1..=125_000) if mt<=now=>{
-                let f=u64::from(fps)*2;let ms=u64::from(mean)*2;
-                if (f-1)*(ms-1)>4_000_000 || (f+1)*(ms+1)<=4_000_000{return None}
+                if !compatible(fps,mean){return None}
                 s.meter=Some((mt,2000,fps,Some(mean)));
             },
             _=>return None,
@@ -69,6 +73,7 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
             (1..,1..=3,1..=65534,1..=65534) if at<=now=>s.alert=Some((at,Alert{kind:b[6],baseline10:base,observed10:seen})),
             _=>return None,
         }
+        if b[4]==3{s.chart=Some(gaming_chart::decode(b,s.meter)?);}
         if s.meter.is_none() && s.alert.is_none(){return None}
     }
     Some((seq,s.project(now).map(|_|s)))

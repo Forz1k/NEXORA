@@ -5,7 +5,7 @@ internal static class GamingSmartEventChecks
     {
         static void Check(bool ok,string name){if(!ok)throw new Exception("smart-frame: "+name);}
         var session=new GamingEventScope(Guid.NewGuid(),new GameProcessGeneration(501,700));
-        StreamIntegration(session,Check);
+        GamingChartChecks.Run();StreamIntegration(session,Check);
         var f=new Fixture(session);
         f.Feed(800,10);f.Feed(150,30);f.Feed(500,10);
         Check(f.Events.Select(e=>e.Kind).SequenceEqual([GamingNoticeKind.SustainedPresentSlowdown,GamingNoticeKind.PresentCadenceRecovered]),

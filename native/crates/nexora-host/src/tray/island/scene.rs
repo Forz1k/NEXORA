@@ -137,6 +137,7 @@ pub(super) enum Target {
     Aurora,
     WidgetEditor,
     NotesLanding,
+    GameChart(Option<bool>),
     Clipboard(super::clipboard_ui::Action),
     Refresh,
     #[cfg(feature = "gsmtc-media")]
@@ -796,6 +797,17 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             }
         }
         Page::Pc => {
+            if super::paint::visible_game(d).is_some_and(|v|v.chart.is_some()) && w>=340{
+                if let Some(axis)=d.game_chart_axis.get(){
+                    let bw=(w-56)/3;
+                    for (i,(a,name)) in [(Some(false),"Present FPS"),(Some(true),"Время кадра"),(None,"К ресурсам ПК")].into_iter().enumerate(){
+                        let x=20+(bw+8)*i as i32;
+                        add(rect(x,481,x+bw,523),Target::GameChart(a),name,None,a==Some(axis));
+                    }
+                    return v;
+                }
+                add(rect(18,497,150,532),Target::GameChart(Some(false)),"График игры",Some(Icon::Options),false);
+            }
             let [power,volume]=pc_group_actions(w);
             add(
                 power,

@@ -1,6 +1,7 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 pub(in crate::tray) mod gaming_snapshot;
+mod gaming_chart;
 mod behavior;
 mod keyboard;
 mod route_cycle;
@@ -461,6 +462,7 @@ struct Data {
     suppressed: Cell<bool>,
     game: Cell<bool>,
     live_gaming: Cell<Option<gaming_snapshot::Snapshot>>,
+    game_chart_axis:Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
     suspended: Cell<bool>,
     position: Cell<u8>,
     page: Cell<Page>,
@@ -1036,6 +1038,7 @@ impl Data {
         self.drawn.set(None);
     }
     fn to_page(&self, p: Page) {
+        self.game_chart_axis.set(None);
         self.keyboard.clear();
         if p == Page::Pc && self.page.get() == Page::Pc {
             self.request_pc();
@@ -1252,6 +1255,11 @@ impl Data {
         self.hover.set(false);
         if scene::is_home_tile(self.page.get(),b.target){self.activate_home_route(b.target);return;}
         match b.target {
+            Target::GameChart(axis) => {
+                if self.page.get()==Page::Pc && (axis.is_none() || paint::visible_game(self).is_some_and(|v|v.chart.is_some())){
+                    self.game_chart_axis.set(axis);self.drawn.set(None);self.prepared.borrow_mut().take();self.redraw();
+                }
+            }
             Target::Tab(p) => {
                 self.pinned.set(true);
                 self.to_page(p);
@@ -1945,6 +1953,7 @@ impl Data {
         }
     }
     fn dismiss_expansion(&self) {
+        self.game_chart_axis.set(None);
         self.leave_route_keyboard(self.window.get(),true);
         self.cancel_auto_leave();
         self.pinned.set(false);
@@ -2309,7 +2318,7 @@ impl Island {
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
             game: Cell::new(false),
-            live_gaming:Cell::new(None),
+            live_gaming:Cell::new(None),game_chart_axis:Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
             page: Cell::new(Page::Home),
@@ -2461,6 +2470,9 @@ impl Island {
     pub(in crate::tray) fn qualify_owned_gaming_paint(&self)->std::io::Result<()>{gaming_pair_proof::write(self)}
     pub(in crate::tray) fn set_live_gaming(&self, sample: Option<gaming_snapshot::Snapshot>,pixels_changed:bool) {
         let prior=self.data.live_gaming.replace(sample);
+        if self.data.game_chart_axis.get().is_some() && paint::visible_game(&self.data).is_none_or(|v|v.chart.is_none()){
+            self.data.game_chart_axis.set(None);self.data.drawn.set(None);
+        }
         if pixels_changed || (prior.is_some() && sample.is_none()) {
             self.data.prepared.borrow_mut().take();
             self.data.redraw();
