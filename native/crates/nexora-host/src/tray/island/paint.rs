@@ -1309,6 +1309,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let mid=(c.t+c.b)/2;
             txt(title,left,c.t+2,end,mid+1,12,650,ink);
             txt(sub,left,mid,end,c.b-1,10,500,tint);
+        } else if let Some(m)=visible_game(d).filter(|v|v.alert.is_none()).and_then(|v|v.pressure){
+            let (left,_,end)=live_game_lanes(c,hc);
+            let name=if m.kind<=2{"VRAM платы"}else{"Память ПК"};
+            let recovered=matches!(m.kind,2|4);
+            let sub=format!("{} · {}%",if recovered{"Снизилось"}else{"Заполнено"},(m.used*100+m.total/2)/m.total);
+            let tint=if hc{ink}else{theme(if recovered{0x71d7bb}else{0xffbf79},8)};
+            let mid=(c.t+c.b)/2;
+            txt(name,left,c.t+2,end,mid+1,12,650,ink);txt(&sub,left,mid,end,c.b-1,10,550,tint);
         } else if let Some(v)=visible_game(d).filter(|v|v.priority!=0 && v.alert.is_none()){
             let left=c.l+if c.r-c.l>=88&&!hc{37}else{5};let right=c.r-6;let mid=(c.t+c.b)/2;
             let ids=[v.priority&7,(v.priority>>3)&7,(v.priority>>6)&7];

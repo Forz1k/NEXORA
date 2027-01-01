@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,16 +27,19 @@ public partial class MainWindow
         if(CanEditGames)try{hardwareSaved=GameLibrary.LoadMachineHistory();}
         catch(Exception e)when(HubError(e)){hardwareStorageFailed=true;}
         recordMachine.IsEnabled=CanEditGames&&!hardwareStorageFailed;
+        InstallMemoryAlerts(host);
     }
-    private HubLive? HardwareTarget(){
-        if(gameWindowClosed||!CanEditGames||hubHistoryDamaged||hardwareStorageFailed||recordMachine.IsChecked!=true||
+    private HubLive? HardwareTarget()=>recordMachine.IsChecked==true&&!hardwareStorageFailed?VerifiedMachineForeground():null;
+    private HubLive? VerifiedMachineForeground(){
+        if(gameWindowClosed||!CanEditGames||hubHistoryDamaged||
             profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Paused)return null;
         HubLive? one=null;
         foreach(var x in activeHub){
             if(x.Focus!=GameFocusState.Foreground||x.MatchedExecutable==null)continue;
             if(one!=null)return null;one=x;
         }
-        return one!=null&&GameProcessProbe.IsSameForegroundGeneration(one.Generation)?one:null;
+        long age=one==null?long.MaxValue:(long)Stopwatch.GetElapsedTime(one.LastConfirmedTick).TotalMilliseconds;
+        return age is >=0 and <GamingIslandWire.MaxAgeMs&&one!=null&&GameProcessProbe.IsSameForegroundGeneration(one.Generation)?one:null;
     }
     private void ReconcileHardware(){
         Guid? target=HardwareTarget()?.Id;var keep=activeHub.Select(x=>x.Id).Concat(unsavedHub.Select(s=>s.Id)).ToHashSet();
@@ -94,6 +98,6 @@ public partial class MainWindow
         string Unit(HubSensor s)=>s switch{HubSensor.CpuPercent or HubSensor.GpuBusyPercent=>"%",HubSensor.RamUsedMiB or HubSensor.VramUsedMiB=>" МиБ",HubSensor.GpuTemperatureC=>" °C",HubSensor.GraphicsMHz=>" МГц",_=>" Вт"};
         var lines=m.Metrics.Select(x=>$"{Label(x.Sensor)}: пик {x.Maximum:0.#}{Unit(x.Sensor)} · {x.Samples} отсч. · {x.SampledSeconds:0.#} с между свежими отсчётами.");
         string advice=m.HighVramSampledSeconds>=12&&m.BoardCapacityMiB is {} cap?$"\nVRAM платы была занята ≥95% на соседних отсчётах суммарно {m.HighVramSampledSeconds:0.#} с (ёмкость {cap:0.#} МиБ). Это не расход игры и не доказательство причины просадок. Для проверки сравни тот же эпизод с более низким качеством текстур.":"";
-        hardwareReceipt.Text="Аппаратная сводка · системные источники и NVML #0\n"+string.Join("\n",lines)+advice;
+        hardwareReceipt.Text="Аппаратная сводка · системные источники"+(m.Metrics.Any(v=>v.Sensor is not (HubSensor.CpuPercent or HubSensor.RamUsedMiB))?" и NVML #0":" · NVIDIA: недоступно")+"\n"+string.Join("\n",lines)+advice;
     }
 }

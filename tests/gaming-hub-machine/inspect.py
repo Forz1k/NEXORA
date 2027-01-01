@@ -27,3 +27,34 @@ for key,times in expected.items():
     sec=sum(b-a for a,b in zip(stamps,stamps[1:]) if b-a<=9000)/1000
     assert real["count"]==len(times) and all(math.isclose(x,y,abs_tol=1e-8) for x,y in [(min(values),real["min"]),(max(values),real["max"]),(sec,real["sampled_seconds"])]),key
 print("Verified",len(found),"observed metrics across",len(rows),"real synthetic-window reads; physical qualification NOT_RUN")
+
+# New v11 raw readings include total capacity; reproduce whether a genuine sustained condition was observable.
+if rows and "ram_capacity" in rows[0]:
+    assert a["pressure_scope_withdrawn"]
+    def lane(rows,stamp,used,total):
+        run=[];last=None;capacity=None;high=False;old_notice=None;sent=None;epoch=0;out=[]
+        for r in rows:
+            now,at,u,cap=r["now_ms"],r[stamp],r[used],r[total]
+            if None in (u,cap) or not 0<cap<=2**48 or not 0<=u<=cap or not epoch<=at<=now or now-at>5000:
+                run=[];last=None;high=False;old_notice=None;epoch=now
+            elif last!=at:
+                if last is not None and (at-last>9000 or capacity!=cap):
+                    run=[];high=False;old_notice=None
+                capacity=cap;last=at
+                qualifies=(u*100<=cap*88 if high else u*100>=cap*95)
+                if qualifies:
+                    run.append(at)
+                    if len(run)>=(2 if high else 3) and at-run[0]>=(6000 if high else 12000):
+                        if high or sent is None or at-sent>=45000:
+                            old_notice=(high,at)
+                            if not high:sent=at
+                        high=not high;run=[]
+                else:run=[]
+            out.append(old_notice if old_notice and now-old_notice[1]<4000 and last is not None and now-last<=5000 else None)
+        return out
+    gpu=lane(rows,"gpu_tick","gpu_used_bytes","gpu_total_bytes");ram=lane(rows,"memory_tick","ram_bytes","ram_capacity")
+    for r,g,m in zip(rows,gpu,ram):
+        watch=(1,g) if g and not g[0] else (2,m) if m and not m[0] else (1,g) if g else (2,m) if m else None
+        kind=(2*watch[0]-(0 if watch[1][0] else 1)) if watch else 0
+        assert r["pressure_kind"]==kind and r["pressure_stamp"]==(watch[1][1] if watch else None)
+    print("Independently reconstructed all real RAM/device-pressure decisions; no fabricated up/down event.")

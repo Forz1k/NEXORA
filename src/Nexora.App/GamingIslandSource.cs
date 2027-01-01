@@ -69,7 +69,10 @@ public partial class MainWindow
             hudDecision.Length!=0?hudDecision:cue?.Phase==GamingCuePhase.Detected?"В острове: подтверждённое обнаружение игры.":cue?.Phase==GamingCuePhase.Finished?"Завершённая сессия доступна в острове.":
             sec==null?"Игровой контекст не подтверждён." : meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
         shareHubState.Text=state;
-        link?.Publish(sec,sec!=null||hideOwned?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,sec!=null?profile?.CompactPriority??0:(ushort)0,hideOwned);
+        var scope=profileRestrictions.SamplerScope(gaming);
+        var memory=sec!=null&&deviceAlertOpt.IsChecked==true&&scope!=GameSamplerScope.Paused?gamingMemoryPressure.Current(active[0].Id,active[0].Generation,now):null;
+        if(memory?.Pool==GameMemoryPool.BoardVram&&scope!=GameSamplerScope.Full)memory=null;
+        link?.Publish(sec,sec!=null||hideOwned?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,sec!=null?profile?.CompactPriority??0:(ushort)0,hideOwned,memory);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
@@ -79,7 +82,7 @@ public partial class MainWindow
         private byte[]? pending;
         private ulong sequence;
         internal bool Closed { get{lock(gate)return closed;} }
-        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null,ushort priority=0,bool hideOwned=false)
+        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null,GamingCue? cue=null,ulong? heartbeat=null,ushort priority=0,bool hideOwned=false,MemoryEvidence? memory=null)
         {
             lock(gate)
             {
@@ -88,7 +91,8 @@ public partial class MainWindow
                 ulong next=++sequence;
                 try{pending=hideOwned?GamingHudPreference.Suppress(next,(ulong)stamp):cue!=null&&heartbeat!=null?GamingIslandWire.EncodeCue(next,heartbeat.Value,cue):elapsed is {} e && detail is {} d ? chart is {} c ? GamingIslandWire.EncodeChart(next,(ulong)stamp,e,d,c):
                     GamingIslandWire.EncodeDetails(next,(ulong)stamp,e,d):GamingIslandWire.Encode(next,(ulong)stamp,elapsed,fps);
-                    if(priority!=0&&elapsed!=null&&cue==null)pending=GamingCompactProfile.Wrap(pending,priority); }
+                    if(memory is {} n&&elapsed!=null&&cue==null&&!hideOwned)pending=GamingMemoryWire.Attach(pending,priority,n);
+                    else if(priority!=0&&elapsed!=null&&cue==null)pending=GamingCompactProfile.Wrap(pending,priority); }
                 catch(ArgumentOutOfRangeException){pending=GamingIslandWire.Encode(next,(ulong)stamp,null);} // one latest, no growing backlog
                 if(writing)return;writing=true;
             }

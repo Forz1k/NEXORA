@@ -13,8 +13,9 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     internal async Task VerifyProfileWindowHosted(string output){
+        bool history=Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v11-hardware-and-reports" && Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="history";
         if(IsHitTestVisible||ShowActivated||CanEditGames||Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_LEASE_PROOF")!="1"||
-           Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v10-foreground-lease"||
+           (!history&&Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v10-foreground-lease")||
            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||!NamedRuntimePilot.HasIslandPortableAnchor)
             throw new InvalidDataException("e10-proof-scope");
@@ -23,7 +24,7 @@ public partial class MainWindow
         string target=Path.Combine(dir.FullName,"NexoraSyntheticPresent.exe");
         if(!File.Exists(target)||(File.GetAttributes(target)&FileAttributes.ReparsePoint)!=0)throw new IOException("fixture-executable");
         bool crash=Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="crash";
-        int[] spans=crash?[0]:[1,2,3];
+        int[] spans=history?[1]:crash?[0]:[1,2,3];
         void Write(string name,object o){string tmp=Path.Combine(output,name+".pending");File.WriteAllText(tmp,JsonSerializer.Serialize(o));File.Move(tmp,Path.Combine(output,name),true);}
         if(nextGameFrameOpt.IsChecked==true||nextGameFrameOpt.IsEnabled||runningProfileLease!=null)throw new InvalidDataException("safe-ui-not-off");
         var profile=new GameProfile("Synthetic DXGI E10",target){RecordSessions=true};
@@ -39,12 +40,14 @@ public partial class MainWindow
             Write("e10-resources.json",sampleMemory);
         }
         foreach(int i in spans){
+            HubRecord? realClosed=null;
             var grant=new NextFrameLeasePolicy.Grant(Guid.NewGuid(),target);
             gate.Observe(grant,[],false,default,0,Environment.TickCount64,true,true);
             (NextFrameLeasePolicy.Decision Decision,GameProcessGeneration Target,long Now) Scan(bool free){
                 long begin=Stopwatch.GetTimestamp();var (observed,focus)=GameProcessProbe.ReadBatch([profile],begin,hub:true);
                 GameProcessProbe.ValidateFreshness(observed,focus,begin,hub:true);
                 var update=reducer.Advance(observed,true,DateTimeOffset.UtcNow,begin);
+                if(history && update.Ended.Length==1)realClosed=update.Ended[0];
                 return ProfileLeaseScan(gate,grant,update.Live,observed,true,begin,free);
             }
             if(GameProcessProbe.Observe(target).State!=GamePresence.NotRunning)throw new InvalidDataException("no-clean-renderer");
@@ -105,6 +108,12 @@ public partial class MainWindow
             if(gate.TryTakeStart(ticket,Environment.TickCount64,ticket.Target))throw new InvalidDataException("replayed-old-ticket");
             for(int j=0;j<60 && GameProcessProbe.Observe(target).State!=GamePresence.NotRunning;j++)await Task.Delay(200);
             if(GameProcessProbe.Observe(target).State!=GamePresence.NotRunning)throw new InvalidDataException("test-renderer-not-closed");
+            if(history){
+                for(int j=0;j<4 && realClosed==null;j++){Scan(false);if(realClosed==null)await Task.Delay(320);}
+                if(realClosed==null||realClosed.Id!=ticket.Session||realClosed.End!=HubEnd.NoLongerRunning||result.Totals==null)
+                    throw new InvalidDataException("long-history-session-end-not-witnessed");
+                ProveMeasuredLongPage(output,realClosed,result);
+            }
             await Task.Delay(2500);Snapshot("idle-"+i);
         }
     }

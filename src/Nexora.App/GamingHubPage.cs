@@ -143,28 +143,44 @@ public partial class MainWindow
         hubSensors.IsChecked==true && activeHub.Any(s=>s.MatchedExecutable!=null) && profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Paused;
     private async void RefreshHubHardware()
     {
-        long revision=++hubHardwareRevision;var target=HardwareTarget();
+        long revision=++hubHardwareRevision;var target=HardwareTarget();var advisory=ScopePressure();
+        bool detail=HubSensorDemand;
         ObserveLogicalCpu(HubSensorDemand && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full);
-        if(!HubSensorDemand&&target==null){hubCpu.Reset();hubSystem.Text="";hubDevice.Text="";return;}
-        var recording=MachineFor(target);var shared=NamedRuntimePilot.ReadV14SystemOnDemand();var before=ReadOnlySystemCounters.Cpu(shared);
+        if(!detail&&target==null&&advisory==null){hubCpu.Reset();hubSystem.Text="";hubDevice.Text="";return;}
+        var recording=MachineFor(target);var shared=NamedRuntimePilot.ReadV14SystemOnDemand();
+        var before=detail||recording!=null?ReadOnlySystemCounters.Cpu(shared):default;
         double? cpu=hubCpu.Observe(before);var observedRam=ReadOnlySystemCounters.MemoryObservation(shared);var ram=observedRam.Value;
         long sampleNow=Environment.TickCount64;
+        if(advisory!=null){ApplyRamPressure(advisory,observedRam,sampleNow);UpdatePressureLabel(advisory);}
         if(recording!=null&&MachineFor(target)==recording)AcceptMachineSystem(recording,before,observedRam,sampleNow);
         hubSystem.Text=!HubSensorDemand?"":"Весь компьютер · CPU "+(cpu is {} c?$"{c:0.#} %":Missing)+"  ·  RAM "+
             (ram is {} m?$"{(m.Total-m.Available)/1073741824d:0.0} / {m.Total/1073741824d:0.0} ГиБ":Missing);
         hubDevice.Text=HubSensorDemand?"GPU устройства · "+Missing:"";
-        if(profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Full || hubReadingGpu)return;
+        if(profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Full){
+            if(advisory!=null)gamingMemoryPressure.Read(advisory.Id,advisory.Generation,GameMemoryPool.BoardVram,null,null,sampleNow,sampleNow);
+            return;
+        }
+        if(hubReadingGpu)return;
         long started=Environment.TickCount64;hubReadingGpu=true;
         try{
             var sample=await ProcessLoad.SharedGpu.Read();
             long now=Environment.TickCount64;
+            if(revision==hubHardwareRevision && advisory!=null && PressureTarget() is {} verified && verified.Id==advisory.Id && verified.Generation==advisory.Generation &&
+                now-started is >=0 and <=4000 && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full){
+                ApplyGpuPressure(advisory,sample,now);UpdatePressureLabel(advisory);PublishGamingIslandContext();
+            }
             if(revision==hubHardwareRevision && now-started is >=0 and <=4000 && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full && MachineFor(target) is {} actual){
                 AcceptMachineGpu(actual,sample,now);
             }
             if(revision==hubHardwareRevision && HubSensorDemand && profileRestrictions.SamplerScope(gaming)==GameSamplerScope.Full &&
                 now-started is >=0 and <=4000 && now-sample.Tick is >=0 and <=6000)
-                hubDevice.Text="NVIDIA #0 · показатели всей видеокарты, не процесса игры\n"+sample.Value.Text+"\nМощность платы: "+(sample.Value.BoardWatts is {} watts?$"{watts:0.#} Вт":Missing);
-        }catch(Exception e) when(e is Win32Exception or InvalidOperationException or NotSupportedException){}
+                hubDevice.Text=sample.Value is {Usage:null,UsedBytes:null,GraphicsMHz:null,TemperatureC:null,MemoryMHz:null,BoardWatts:null}?"GPU: недоступно (нет показаний NVML).":"NVIDIA #0 · показатели всей видеокарты, не процесса игры\n"+sample.Value.Text+"\nМощность платы: "+(sample.Value.BoardWatts is {} watts?$"{watts:0.#} Вт":Missing);
+        }catch(Exception e) when(e is Win32Exception or InvalidOperationException or NotSupportedException){
+            if(revision==hubHardwareRevision && advisory!=null){
+                long n=Environment.TickCount64;gamingMemoryPressure.Read(advisory.Id,advisory.Generation,GameMemoryPool.BoardVram,null,null,n,n);
+                UpdatePressureLabel(advisory);PublishGamingIslandContext();
+            }
+        }
         finally{hubReadingGpu=false;}
     }
     private void RenderHubLive()
@@ -193,11 +209,11 @@ public partial class MainWindow
         if(!CanEditGames || hubHistoryDamaged)return;
         unsavedHub.AddRange(ended);
         if(unsavedHub.Count>GameLibraryData.HistoryLimit)unsavedHub.RemoveRange(0,unsavedHub.Count-GameLibraryData.HistoryLimit);
-        UpdateHubActions();if(unsavedHub.Count==0){TryFlushSavedWindows(false);FlushHardware(savedHub,false);return;}
+        UpdateHubActions();if(unsavedHub.Count==0){TryFlushSavedWindows(false);FlushHardware(savedHub,false);FlushLong(savedHub,false);return;}
         try {
             var next=unsavedHub.AsEnumerable().Reverse().Concat(GameLibrary.LoadHubHistory()).DistinctBy(r=>r.Id)
                 .Take(GameLibraryData.HistoryLimit).ToArray();
-            GameLibrary.SaveHubHistory(next);savedHub=next;unsavedHub.Clear();RenderHubHistory();hubNotice.Text="";TryFlushSavedWindows(true);FlushHardware(next,true);
+            GameLibrary.SaveHubHistory(next);savedHub=next;unsavedHub.Clear();RenderHubHistory();hubNotice.Text="";TryFlushSavedWindows(true);FlushHardware(next,true);FlushLong(next,true);
         }catch(Exception e) when(HubError(e)){hubNotice.Text="Запись не подтверждена. История не заменена.";log.Write("gaming_hub_history_write_failed");}
     }
     private void RemoveHub(bool all)
@@ -212,7 +228,7 @@ public partial class MainWindow
             if(all)expected=current;
             if(!expected.SequenceEqual(current)){savedHub=current;RenderHubHistory();hubNotice.Text="История изменилась. Выбери запись ещё раз.";return;}
             var next=all?Array.Empty<HubRecord>():current.Where(r=>r.Id!=expected[i].Id).ToArray();
-            RevokeIslandLifecycle();RetireBeforeDelete(all?null:expected[i].Id);RemoveFrameHistory(all?null:expected[i].Id);RemoveMachine(all?null:expected[i].Id,next);GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
+            RevokeIslandLifecycle();RetireBeforeDelete(all?null:expected[i].Id);RemoveFrameHistory(all?null:expected[i].Id);RemoveMachine(all?null:expected[i].Id,next);RemoveLong(all?null:expected[i].Id,next,current);GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
         }catch(Exception e) when(HubError(e)){hubNotice.Text="Удаление не подтверждено.";}
     }
     private void ExportHub(bool csv)

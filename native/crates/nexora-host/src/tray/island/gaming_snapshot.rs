@@ -8,9 +8,11 @@ pub(crate) const CONTEXT_TTL:u64=6000;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Alert {pub kind:u8,pub baseline10:u16,pub observed10:u16}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct View {pub hide_owned:bool,pub priority:u16,pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
+pub(crate) struct Pressure {pub kind:u8,pub used:u64,pub total:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct Snapshot {hide_owned:bool,priority:u16,context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
+pub(crate) struct View {pub pressure:Option<Pressure>,pub hide_owned:bool,pub priority:u16,pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct Snapshot {pressure:Option<(u64,Pressure)>,hide_owned:bool,priority:u16,context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
 pub(in crate::tray) const RECHECK:u32=0x8000+0x3b1;
 #[cfg(windows)]
 #[link(name="kernel32")]
@@ -26,7 +28,7 @@ impl Snapshot{
     pub(super) fn has_cue(self)->bool{self.cue.is_some()}
     pub(crate) fn project(self,now:u64)->Option<(View,u64)>{
         if now<self.context || now-self.context>=CONTEXT_TTL{return None}
-        let mut view=View{hide_owned:self.hide_owned,priority:self.priority,seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
+        let mut view=View{pressure:None,hide_owned:self.hide_owned,priority:self.priority,seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
         let mut left=CONTEXT_TTL-(now-self.context);
         if let Some(c)=self.cue{
             let ceiling=if c.phase==2{3000}else{60000};
@@ -44,19 +46,39 @@ impl Snapshot{
                 left=left.min(4000-(now-tick)).min(2000-(now-proof));view.alert=Some(a);
             }
         }
+        if let Some((tick,p))=self.pressure && now>=tick && now-tick<4000 {
+            left=left.min(4000-(now-tick));view.pressure=Some(p);
+        }
         Some((view,left))
     }
 }
 pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
-    let mut b=[0;gaming_chart::BYTES+2];r.read_exact(&mut b[..8])?;
-    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=7){return Err(io::ErrorKind::InvalidData.into())}
+    let mut b=[0;gaming_chart::BYTES+28];r.read_exact(&mut b[..8])?;
+    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=8){return Err(io::ErrorKind::InvalidData.into())}
+    if b[4]==8{
+        let kind=b[6];let inner=b[7];
+        let n=match inner{1=>32,2=>56,3|6=>gaming_chart::BYTES,_=>return Err(io::ErrorKind::InvalidData.into())};
+        if b[5]!=1 || !(1..=4).contains(&kind){return Err(io::ErrorKind::InvalidData.into())}
+        r.read_exact(&mut b[8..n+28])?;let t=&b[n..n+28];
+        let priority=u16::from_le_bytes(t[2..4].try_into().unwrap());
+        let tick=u64::from_le_bytes(t[4..12].try_into().unwrap());let now=clock();
+        let used=u64::from_le_bytes(t[12..20].try_into().unwrap());
+        let total=u64::from_le_bytes(t[20..28].try_into().unwrap());
+        if (priority!=0&&!valid_compact(priority)) || t[1]!=0 || tick==0 || tick>now || total==0 || total>(1<<48) || used>total ||
+            (if matches!(kind,1|3){used*100<total*95}else{used*100>total*88}) ||
+            (inner==1 && b[28..30]!=MISSING.to_le_bytes()){return Err(io::ErrorKind::InvalidData.into())}
+        let frame_alert=t[0];b[4]=inner;b[6]=frame_alert;b[7]=0;
+        let (seq,mut sample)=decode(&b[..n],prior,now).ok_or(io::ErrorKind::InvalidData)?;
+        if let Some(ref mut s)=sample{s.priority=priority;s.pressure=Some((tick,Pressure{kind,used,total}));}
+        return Ok((seq,sample))
+    }
     if b[4]==7{
         if b[5..8]!=[2,0,0]{return Err(io::ErrorKind::InvalidData.into())}
         r.read_exact(&mut b[8..24])?;let seq=u64::from_le_bytes(b[8..16].try_into().unwrap());
         let tick=u64::from_le_bytes(b[16..24].try_into().unwrap());let now=clock();
         if seq<=prior||tick==0||tick>now{return Err(io::ErrorKind::InvalidData.into())}
         let current=now-tick<CONTEXT_TTL;
-        return Ok((seq,current.then_some(Snapshot{hide_owned:true,priority:0,context:tick,seconds:0,meter:None,alert:None,chart:None,cue:None})))
+        return Ok((seq,current.then_some(Snapshot{pressure:None,hide_owned:true,priority:0,context:tick,seconds:0,meter:None,alert:None,chart:None,cue:None})))
     }
     if b[4]==5{
         let inner=b[7];let n=match inner{1=>32,2=>56,3|6=>gaming_chart::BYTES,_=>return Err(io::ErrorKind::InvalidData.into())};
@@ -85,7 +107,7 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
     let seconds=u32::from_le_bytes(b[24..28].try_into().ok()?);
     let fps=u16::from_le_bytes(b[28..30].try_into().ok()?);
     if seq<=prior || context>now || seconds>SESSION_LIMIT{return None}
-    let mut s=Snapshot{hide_owned:false,priority:0,context,seconds,meter:None,alert:None,chart:None,cue:None};
+    let mut s=Snapshot{pressure:None,hide_owned:false,priority:0,context,seconds,meter:None,alert:None,chart:None,cue:None};
     if b[4]==4{
         s.cue=Some(gaming_notice::parse(b,context,seconds)?);return Some((seq,s.project(now).map(|_|s)))
     }
@@ -191,5 +213,30 @@ mod visibility_packet_tests{
         assert!(read_one(&mut &b[..],3,||7000).unwrap().1.is_none());
         assert!(read_one(&mut &b[..],4,||1500).is_err());assert!(read_one(&mut &b[..],3,||999).is_err());
         assert!(read_one(&mut &b[..23],3,||1500).is_err());b[6]=1;assert!(read_one(&mut &b[..],3,||1500).is_err());
+    }
+}
+
+#[cfg(test)]
+mod pressure_tests{
+    use super::*;
+    fn plain()->[u8;56]{
+        let mut b=[0;56];b[..4].copy_from_slice(b"NXG1");b[4]=2;b[5]=1;b[6]=1;b[8]=3;
+        b[16..24].copy_from_slice(&2000u64.to_le_bytes());b[24]=12;b[28..30].copy_from_slice(&500u16.to_le_bytes());
+        b[32..40].copy_from_slice(&2000u64.to_le_bytes());b[40..48].copy_from_slice(&2100u64.to_le_bytes());b[48]=100;b[50]=210;
+        b[52..56].copy_from_slice(&2000u32.to_le_bytes());b
+    }
+    fn sensor()->Vec<u8>{
+        let mut b=plain().to_vec();b[4]=8;b[6]=1;b[7]=2;b.extend_from_slice(&[1,0,209,0]);
+        for x in [2200u64,96,100]{b.extend_from_slice(&x.to_le_bytes());}b
+    }
+    #[test]fn hardware_and_frames_expire_independently_without_replacing_source(){
+        let b=sensor();let (_,s)=read_one(&mut &b[..],2,||2200).unwrap();
+        let s=s.unwrap();let (v,_)=s.project(2250).unwrap();
+        assert_eq!((v.priority,v.fps10,v.alert.unwrap().kind,v.pressure.unwrap().used),(209,Some(500),1,96));
+        let v=s.project(5000).unwrap().0;assert!(v.alert.is_none()&&v.fps10.is_none()&&v.pressure.is_some());
+        assert!(s.project(6200).unwrap().0.pressure.is_none());assert!(s.project(8000).is_none());
+        for n in 0..b.len(){assert!(read_one(&mut &b[..n],2,||2200).is_err());}
+        for(idx,val)in[(4,9),(5,0),(6,2),(7,8),(56,7),(57,1),(59,8),(68,101),(76,0)]{
+            let mut bad=b.clone();bad[idx]=val;assert!(read_one(&mut &bad[..],2,||2200).is_err());}
     }
 }

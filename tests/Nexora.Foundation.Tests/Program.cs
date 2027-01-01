@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Nexora.Core;
 
+if(args is ["--qa-replay-long-receipt",var longReceipt])return LongFrameHistoryChecks.Replay(longReceipt);
+
 if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9Tests.ApplyOwnedBrowserFixture(fixtureRoot,nonce);
 
 if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfileV16Checks.RunWorker(fixtureId,phase);
@@ -466,8 +468,10 @@ var tests = new (string Name, Action<string> Run)[]
         var restarted = new GameRecoveryEngine(dir, new SamplingCadence());
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
+    ("Gaming Hub: bounded long measured receipts survive reopen and obey revoke/delete/schema limits", _=>LongFrameHistoryChecks.Run()),
     ("Gaming Hub: native PresentMon raw intervals, scope and minimum coverage", PresentMonGamingChecks.Run),
     ("Gaming Hub hardware: opt-in boundaries, true sampled coverage and device-only retained summaries",MachineHistoryChecks.Run),
+    ("Gaming Hub memory warnings: sustained fresh global capacity with hysteresis and no false recovery",GamingPressureChecks.Run),
     ("Gaming overlay: strict eligibility, geometry, ordinary fallback and bounded suppression records",_=>GamingOverlayChecks.Run()),
     ("Gaming profile display priorities are private, bounded, durable and do not grant sensors",GamingCompactChecks.Run),
     ("Gaming Insights: scoped facts, retained-window weights, no fabricated causes or disclosure",GamingInsightsChecks.Run),

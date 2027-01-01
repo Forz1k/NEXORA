@@ -1,7 +1,7 @@
 name: Gaming Hub real machine summary and acceptance
 on:
   push:
-    branches: [feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v9-profile-insights]
+    branches: [feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v11-hardware-and-reports]
 permissions:
   contents: read
 jobs:

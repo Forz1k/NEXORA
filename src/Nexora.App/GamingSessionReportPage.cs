@@ -109,6 +109,7 @@ public partial class MainWindow
     }
     private void RetainWindows(IEnumerable<Guid> live)
     {
+        RetainLong(live);
         var keep=live.Concat(unsavedHub.Select(s=>s.Id)).Concat(savedHub.Select(s=>s.Id)).ToHashSet();
         foreach(var id in measuredWindows.Keys.Where(i=>!keep.Contains(i)).ToArray())measuredWindows.Remove(id);
     }
@@ -142,26 +143,27 @@ public partial class MainWindow
     {
         var ids=savedHub.Select(s=>s.Id).ToHashSet();
         var reports=storedWindows.Where(x=>ids.Contains(x.Session)).ToDictionary(x=>x.Session);
-        if(!csv)return System.Text.Json.JsonSerializer.Serialize(new{schema=2,kind="nexora_observed_game_sessions",
+        if(!csv)return System.Text.Json.JsonSerializer.Serialize(new{schema=3,kind="nexora_observed_game_sessions",
             fps_scope="Only retained measured foreground application-present windows; no whole-session or displayed FPS.",
-            sessions=savedHub,machine_scope="System-wide CPU and RAM; device-wide NVIDIA ordinal 0, not game process usage. Sampled seconds join adjacent fresh reads only.",
+            sessions=savedHub,profile_frames_scope="One measured foreground-only profile lease per ID; separate from 30s windows, no combination or whole-game FPS.",profile_frames=savedLong.Where(r=>ids.Contains(r.Session)).Select(r=>new{session=r.Session,stop=r.End.ToString(),observed_prefix=r.ObservedPrefix,frames=r.Frames,excluded=r.Excluded,covered_seconds=r.Seconds,mean_present_fps=r.Mean,low_1_present_fps=r.Low1,low_01_present_fps=r.Low01,peak_meter_fps=r.MaxWindow,meter_windows=r.MeterWindows}),machine_scope="System-wide CPU and RAM; device-wide NVIDIA ordinal 0, not game process usage. Sampled seconds join adjacent fresh reads only.",
             machine_metrics=hardwareSaved.Where(x=>ids.Contains(x.Session)).Select(x=>new{session=x.Session,board_capacity_mib=x.BoardCapacityMiB,high_vram_samples=x.HighVramSamples,high_vram_sampled_seconds=x.HighVramSampledSeconds,metrics=x.Metrics.Select(m=>new{metric=m.Sensor.ToString(),samples=m.Samples,min=m.Minimum,max=m.Maximum,sampled_seconds=m.SampledSeconds})}).ToArray(),measured_windows=reports.Values.ToArray(),
             measured_event_offsets=reports.Values.SelectMany(r=>r.Windows.Where(w=>w.Marks!=null).Select(w=>new{session=r.Session,window=w.Key,events=w.Marks!.Select(e=>new{milliseconds=e.AtMs,kind=e.Kind.ToString()}).ToArray()})).ToArray()},new System.Text.Json.JsonSerializerOptions{WriteIndented=true});
-        string head="game,start_utc,observed_span_seconds,sampled_foreground_seconds,end,window_count,measured_seconds,measured_present_fps,system_peak_cpu_percent,system_peak_ram_used_mib,nvml0_peak_gpu_percent,nvml0_peak_temp_c,nvml0_peak_clock_mhz,nvml0_peak_board_watts,nvml0_peak_vram_used_mib";
+        string head="game,start_utc,observed_span_seconds,sampled_foreground_seconds,end,window_count,measured_seconds,measured_present_fps,system_peak_cpu_percent,system_peak_ram_used_mib,nvml0_peak_gpu_percent,nvml0_peak_temp_c,nvml0_peak_clock_mhz,nvml0_peak_board_watts,nvml0_peak_vram_used_mib,profile_frames,profile_covered_seconds,profile_mean_present_fps,profile_low_1,profile_low_01,profile_peak_meter_fps,profile_excluded_intervals,profile_stop,profile_prefix";
         return head+"\r\n"+string.Join("\r\n",savedHub.Select(s=>{
             string prefix=string.Create(CultureInfo.InvariantCulture,$"{Quote(s.Game)},{s.StartUtc:O},{s.ElapsedSeconds},{s.ForegroundSeconds},{s.End},");
             var machine=hardwareSaved.FirstOrDefault(x=>x.Session==s.Id);
             var device=","+string.Join(",",Enum.GetValues<HubSensor>().Select(k=>machine?.Metrics.FirstOrDefault(m=>m.Sensor==k)?.Maximum.ToString("0.######",CultureInfo.InvariantCulture)??""));
-            if(!reports.TryGetValue(s.Id,out var r))return prefix+"0,,"+device;
+            var profile=","+LongFrameReceipt.Csv(savedLong.FirstOrDefault(r=>r.Session==s.Id));
+            if(!reports.TryGetValue(s.Id,out var r))return prefix+"0,,"+device+profile;
             var(mean,seconds)=HubFrameAnalysis.Weighted(r.Windows);
-            return prefix+string.Create(CultureInfo.InvariantCulture,$"{r.Windows.Length},{seconds:0.######},{mean:0.######}")+device;
+            return prefix+string.Create(CultureInfo.InvariantCulture,$"{r.Windows.Length},{seconds:0.######},{mean:0.######}")+device+profile;
         }));
     }
     private void RefreshSessionReport(bool fills=true)
     {
         if(loadingReport)return;loadingReport=true;
         try{
-            var entry=SelectedReport;RefreshGamingInsight(entry);
+            var entry=SelectedReport;ShowLong(entry?.Id);RefreshGamingInsight(entry);
             var windows=storedWindows.FirstOrDefault(x=>x.Session==entry?.Id)?.Windows??[];
             if(fills){
                 reportWindowChoice.ItemsSource=windows.Select(x=>"Замер · "+x.EndUtc.ToLocalTime().ToString("HH:mm:ss")+" · "+x.Seconds.ToString("0.#")+" с").ToArray();
@@ -175,7 +177,7 @@ public partial class MainWindow
             string details=$"{entry.StartUtc.ToLocalTime():dd.MM · HH:mm}   ·   {duration:g} между наблюдениями   ·   {TimeSpan.FromSeconds(entry.ForegroundSeconds):g} в фокусе по выборке";
             reportText.Text=entry.Game;reportSub.Text=details;
             reportSub.Visibility=Visibility.Visible;
-            if(w==null){reportCoverage.Text="Сохранённых измерений кадров нет. FPS и стабильность оценить нельзя.";reportCoverage.Visibility=Visibility.Visible;return;}
+            if(w==null){var longOnly=savedLong.FirstOrDefault(r=>r.Session==entry.Id);if(longOnly!=null)UseLongMetricCards(longOnly);reportCoverage.Text=longOnly!=null?"Отдельных 30-секундных окон нет; ниже показан длинный замер.":"Сохранённых измерений кадров нет. FPS и стабильность оценить нельзя.";reportCoverage.Visibility=Visibility.Visible;return;}
             var(allFps,total)=HubFrameAnalysis.Weighted(windows);
             FillReportCards(w);
             reportCoverage.Text=$"Принято {w.Frames} интервалов, исключено {w.Excluded}. {windows.Length} зам. · {total:0.#} с суммарно · {allFps:0.#} Present FPS только за измеренные интервалы. "+

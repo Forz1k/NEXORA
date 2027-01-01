@@ -1,6 +1,7 @@
 [CmdletBinding()]param([string]$Renderer)
 $ErrorActionPreference='Stop'
-if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v10-foreground-lease' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:NexoraPresentMonV2Qa -or $env:RUSTFLAGS){throw 'Only boxed ordinary profile fixture permitted'}
+$history=$env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v11-hardware-and-reports'
+if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or (!$history -and $env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v10-foreground-lease') -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:NexoraPresentMonV2Qa -or $env:RUSTFLAGS){throw 'Only boxed ordinary profile fixture permitted'}
 $dir=Join-Path $env:RUNNER_TEMP 'NX-Gaming-Profile-QA'
 if(Test-Path $dir){throw 'Fresh fixture required'}
 [void](New-Item $dir -ItemType Directory)
@@ -49,11 +50,12 @@ function Witness($owner,$ownTarget){
  throw 'No exact live source'
 }
 Step 'begin' @{fixture_sha=(Get-FileHash $target).Hash;studio_sha=(Get-FileHash $studio).Hash;guard_sha=(Get-FileHash $guard).Hash;provider_sha=(Get-FileHash $provider).Hash}
-foreach($arm in @('crash','cycles')){
+$arms=if($history){,'history'}else{@('crash','cycles')}
+foreach($arm in $arms){
  $env:NEXORA_GAMING_PROFILE_ARM=$arm
  $dst=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
  $s=Start-Process $studio -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dst+'"')) -PassThru
- $indices=if($arm -ceq 'crash'){,0}else{@(1,2,3)}
+ $indices=if($history){,1}elseif($arm -ceq 'crash'){,0}else{@(1,2,3)}
  try{
   foreach($i in $indices){
    WaitFile (Join-Path $dst "ready-$i.json") $s 24
@@ -86,12 +88,21 @@ foreach($arm in @('crash','cycles')){
     if($held){$held.watch.Dispose();$held.collector.Dispose()}
    }
   }
-  if($arm -ceq 'cycles' -and (!$s.WaitForExit(17000) -or $s.ExitCode -ne 0)){throw 'Ordinary scope did not complete'}
+  if($arm -ne 'crash' -and (!$s.WaitForExit(24000) -or $s.ExitCode -ne 0)){throw 'Ordinary scope did not complete'}
+  if($history){
+   foreach($file in @('long-report-dark.png','long-report-light.png','long-report.json','long-report.csv','long-reopen.json')){
+    $src=Join-Path $dst $file;if(!(Test-Path -LiteralPath $src -PathType Leaf)){throw 'Missing actual report evidence'}
+    Copy-Item -LiteralPath $src -Destination (Join-Path $env:RUNNER_TEMP ("GamingHub-E11-"+$file))
+   }
+   python -B "$PSScriptRoot/../gaming-hub-longreport/verify_reopen.py" $env:RUNNER_TEMP
+   if($LASTEXITCODE){throw 'Independent long history/export mismatch'}
+  }
  }finally{
   if(!$s.HasExited){$s.Kill($false);[void]$s.WaitForExit(5500)};$s.Dispose()
   if(Test-Path "$dst/e10-resources.json"){Copy-Item "$dst/e10-resources.json" "$env:RUNNER_TEMP/GamingHub-e10-memory-$arm.json"}
  }
 }
 Step 'finished' @{physical='NOT_RUN';ordinary_package=$true;real_game=$false}
+if($history){return}
 python -B "$PSScriptRoot/verify_profile.py" --memory "$env:RUNNER_TEMP/GamingHub-e10-memory-cycles.json"
 if($LASTEXITCODE){throw 'Same-Studio resource series incomplete'}

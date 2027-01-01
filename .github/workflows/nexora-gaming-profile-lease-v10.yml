@@ -1,7 +1,7 @@
 name: Gaming Hub ordinary one-shot foreground profile lease
 on:
   push:
-    branches: [feature/gaming-hub-v10-foreground-lease]
+    branches: [feature/gaming-hub-v10-foreground-lease, feature/gaming-hub-v11-hardware-and-reports]
 permissions:
   contents: read
 jobs:
@@ -38,13 +38,51 @@ jobs:
           ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island "$env:RUNNER_TEMP/gh10-island/release/nexora-host.exe" -Runtime "$env:RUNNER_TEMP/gh10-runtime/release/nexora-host.exe" -First "$env:RUNNER_TEMP/gh10-first" -Final "$env:RUNNER_TEMP/gh10-final" -Manifest "$env:RUNNER_TEMP/gh10.sha256"
           dotnet run --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -c Release -p:TreatWarningsAsErrors=true
           if($LASTEXITCODE){throw 'Foundation regression'}
-      - name: Same ordinary Studio, hard parent crash; three new real WARP generations; actual focus loss, revoke, full measured lease and exact quiescence
+      - name: Independent bounded database/export verifier fixtures
+        if: github.ref == 'refs/heads/feature/gaming-hub-v11-hardware-and-reports'
+        run: |
+          python -B tests/gaming-hub-longreport/test_verify_reopen.py
+          if($LASTEXITCODE){throw 'Independent long history verifier fixtures failed'}
+      - name: Ordinary Studio and real WARP source; E10 lifecycle/600s, E11 targeted short coverage with actual long-report reopen/export/delete
         run: ./tests/gaming-hub-presentmon/Invoke-Hosted.ps1 -ProfileWindowQualification
       - name: Actual owned foreground HWND, geometry, registration conflict, explicit clear and stale restoration via the ordinary package
-        if: success() || failure()
+        if: (success() || failure()) && github.ref == 'refs/heads/feature/gaming-hub-v10-foreground-lease'
         run: |
           if(!(Test-Path -LiteralPath "$env:RUNNER_TEMP/gh10-final/Nexora.exe" -PathType Leaf)){throw 'Ordinary two-pass package unavailable'}
           ./tests/gaming-hub-visibility/Invoke-Hosted.ps1 -Studio "$env:RUNNER_TEMP/gh10-final/Nexora.exe"
+      - name: E11 owned native pressure states and numeric real-time morph (synthetic only, never capture desktop)
+        if: github.ref == 'refs/heads/feature/gaming-hub-v11-hardware-and-reports' && (success() || failure())
+        run: |
+          $env:NX_GH11_MEMORY_FIXTURE='1'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'GH11-Memory-Empty'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA -ErrorAction Stop | Out-Null
+          $filter='tray::island::paint::gaming::live_qa::verified_machine_pressure_no_focus_and_timed_morph'
+          cargo +1.100.1 test --locked --release --target-dir "$env:RUNNER_TEMP/gh10-island" --manifest-path native/media-experiment/Cargo.toml --bin nexora-host $filter -- --exact --ignored --test-threads=1
+          if($LASTEXITCODE){throw 'Native bounded own-window fixture failed'}
+          python -m pip install --only-binary=:all: Pillow==11.3.0
+          if($LASTEXITCODE){throw 'Pinned image verifier unavailable'}
+          python -B tests/gaming-island/pressure_images.py "$env:RUNNER_TEMP/gaming-memory-fixture"
+          if($LASTEXITCODE){throw 'Independent pressure pixel or geometry verification failed'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/feature/gaming-hub-v11-hardware-and-reports' && always()
+        with:
+          name: GamingHub-Long-Report-and-Pressure-Review
+          path: |
+            ${{ runner.temp }}/GamingHub-E11-long-report-dark.png
+            ${{ runner.temp }}/GamingHub-E11-long-report-light.png
+            ${{ runner.temp }}/GamingHub-E11-long-report.json
+            ${{ runner.temp }}/GamingHub-E11-long-report.csv
+            ${{ runner.temp }}/GamingHub-E11-long-reopen.json
+            ${{ runner.temp }}/gaming-memory-fixture/pressure-qa.json
+            ${{ runner.temp }}/gaming-memory-fixture/motion.csv
+            ${{ runner.temp }}/gaming-memory-fixture/ordinary.png
+            ${{ runner.temp }}/gaming-memory-fixture/vram-high.png
+            ${{ runner.temp }}/gaming-memory-fixture/vram-recovered.png
+            ${{ runner.temp }}/gaming-memory-fixture/system-high.png
+            ${{ runner.temp }}/gaming-memory-fixture/system-recovered.png
+            ${{ runner.temp }}/gaming-memory-fixture/withdrawn.png
+          retention-days: 1
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

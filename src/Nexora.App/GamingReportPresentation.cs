@@ -44,7 +44,7 @@ public partial class MainWindow
         reportCoverage.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
         var compare=new StackPanel();compare.Children.Add(ReportLabel("Сравнение замеров",13,"Ink",true));compare.Children.Add(reportComparisonText);
         reportComparison.Child=compare;reportComparison.SetResourceReference(Border.BackgroundProperty,"Elevated");
-        foreach(var c in new FrameworkElement[]{reportText,reportSub,reportWindowChoice,reportGrid,chartLabel,reportChart,reportCoverage,eventList,hardwareReceipt,comparePrevious,reportComparison})target.Children.Add(c);
+        foreach(var c in new FrameworkElement[]{reportText,reportSub,reportWindowChoice,reportGrid,chartLabel,reportChart,reportCoverage,longDetails,eventList,hardwareReceipt,comparePrevious,reportComparison})target.Children.Add(c);
         InstallGamingInsights(target);
     }
     private void ResetReportDetails(HubFrameWindow? w)
@@ -55,6 +55,7 @@ public partial class MainWindow
     private void FillReportCards(HubFrameWindow w){
         reportMetricValues[0].Text=$"{w.MeanFps:0.#}";reportMetricValues[1].Text=w.Max1s?.ToString("0.#")??"—";
         reportMetricValues[2].Text=w.Low1?.ToString("0.#")??"—";reportMetricValues[3].Text=$"{w.Seconds:0.#} с";
+        reportMetricValues[0].ToolTip="Средняя частота вызовов Present по измеренному foreground-участку, не частота показа монитором.";
         reportMetricValues[1].ToolTip="Максимальная частота Present по принятым секундным блокам, не максимум одного кадра.";
         reportMetricValues[2].ToolTip=w.Low1!=null?"1% Low по сырым принятым интервалам.":w.Frames<300?$"Недостаточно кадров: {w.Frames} из 300 принятых интервалов.":"1% Low не подтверждён источником.";
     }

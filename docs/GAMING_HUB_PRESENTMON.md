@@ -1,5 +1,7 @@
 # Gaming Hub: short per-process frame measurement
 
+> Release context: this page describes the original short diagnostic. Current [bounded meter precision](GAMING_METER_WINDOW_PRECISION.md), [guarded one-shot foreground profile capture](GAMING_PROFILE_WINDOW_E10.md) and [separately opted-in durable summaries](GAMING_LONG_REPORTS_E11.md) take precedence over historical limitations below. No whole-game or physical acceptance is implied.
+
 **Scope:** opt-in 30-second diagnostic from the existing Studio Gaming Boost page. This is not a permanent collector, a whole-session average, an Alt+R reader, or a displayed-frame counter. No provider means “unavailable”, never a synthetic number. No dependency is downloaded, installed, elevated or bundled.
 
 ## Provider and provenance
@@ -20,3 +22,8 @@ Provision only on a consenting isolated Windows test machine. Start an opted-in,
 
 ## Hosted qualification fixture
 `tests/gaming-hub-presentmon/Invoke-Hosted.ps1` runs only on a GitHub-hosted Windows runner. It checks upstream asset bytes and SHA, temporarily provisions the dedicated protected folder, builds a synthetic window that actually calls DXGI Present using D3D11 WARP and invokes the ordinary Studio adapter. No game is classified or launched. Success requires actual accepted raw rows, a concurrency refusal, successful cancellation, and absence of the private ETW session and collector child afterwards. The JSON records measured foreground intervals, averages and exact sample coverage plus whether the runner was an administrator. A missing interactive desktop, ETW privileges, missing provider, or no genuine presents means NOT QUALIFIED, not a pass. No physical-GPU or standard-user result follows from a hosted WARP measurement. Only the JSON may leave the job, not binaries or desktop content.
+
+
+## Independent Display/FrameType investigation (optional source unavailable)
+
+Two [initial](https://github.com/Forz1k/NEXORA/actions/runs/53130487560) / [instrumented](https://github.com/Forz1k/NEXORA/actions/runs/53131385726) QA-only hosted runs exercised Intel's documented 2.6.1 v2 display-metric source against an owned Windows D3D11 WARP window, separately from the functional v1 Present-call collector. The second exact candidate [e3e7fd8](https://github.com/Forz1k/NEXORA/commit/e3e7fd8b49b1fe7860bc14bf54de5059f8a38627) confirmed 284 foreground observations, 1,453 successful foreground calls independently counted by the synthetic target in 32.921 s, and a private ETW session observed active then absent. **Vendor stdout ended cleanly with zero complete lines: no header, no vendor metrics and no coverage.** The independent call count is not displayed FPS and was never published as it. Thus the QA job is a genuine failed source qualification, not a graphics API or capture success. Do not retry the same fixture or expose v2 Display/FrameType, generated-frame or system-latency values in ordinary builds on this evidence. The result says nothing about display metrics on a physical supported GPU; establish provenance and repeatable measurements on that hardware before enabling any new metric. No client GPU, protected game, screen contents or Alt+R overlay was tested.

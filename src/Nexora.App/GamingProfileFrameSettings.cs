@@ -16,12 +16,12 @@ public partial class MainWindow
     private NextFrameLeasePolicy.Grant? frameGrant;
     private ProfileLeaseAuthority? runningProfileLease;
     private bool profileControlsInstalled,settingGrant;
-    partial void OnHubVerifiedLongWindow(Guid session,GameProcessGeneration generation,StreamFrameTotals totals,string endReason);
+    partial void OnHubVerifiedLongWindow(Guid session,GameProcessGeneration generation,StreamFrameTotals totals,string endReason,Guid saveAtStart);
     private void InstallProfileLeaseSettings(StackPanel panel){
         profileControlsInstalled=true;
         nextGameFrameOpt.ToolTip="Одноразовое разрешение только для основного EXE выбранного профиля и одного будущего запуска. Требуется закрытая игра до старта. При потере фокуса сбор завершается, автоматически не возобновляется. После перезапуска NEXORA разрешение исчезает.";
         nextGameFrameOpt.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
-        panel.Children.Add(nextGameFrameOpt);panel.Children.Add(nextGameState);
+        panel.Children.Add(nextGameFrameOpt);InstallLongPreference(panel);panel.Children.Add(nextGameState);
         nextGameFrameOpt.Checked+=(_,_)=>{
             if(settingGrant)return;
             if(!CanArmProfile() || SelectedGame is not {} p){ClearNextGrant(true);return;}
@@ -90,7 +90,7 @@ public partial class MainWindow
         advisoryLease=events;chartLease=chart;liveFrameOpt.IsEnabled=live;frameAdvisories.IsEnabled=alerts;shareFrameChart.IsEnabled=charts;
         frameMeasure.Content="Остановить измерение";frameMeasure.IsEnabled=true;frameTarget.IsEnabled=false;
         nextGameState.Text="Запрошен одноразовый замер · максимум 10 минут. Сворачивание игры завершит замер.";
-        bool quiet=false;
+        var saveAtStart=CaptureLongPreference();bool quiet=false;
         try{
             var result=await PresentMonGameCapture.CaptureProfileWindow(pick.Image,authority,v=>{if(live)DeliverFrameView(pick,epoch,v);},
                 cancel.Token,alerts?new GamingEventScope(t.Session,t.Target):null,events?.Token??default,chart?.Token??default);
@@ -102,7 +102,7 @@ public partial class MainWindow
                 string end=result.Status.StartsWith("foreground-ended",StringComparison.Ordinal)?"потерян фокус игры":
                     result.Status.StartsWith("target-exited",StringComparison.Ordinal)?"игра закрыта":"лимит замера";
                 nextGameState.Text=$"Измеренный участок: {totals.CoveredSeconds:0.#} с, {totals.Frames} интервалов. Средний Present FPS {avg:0.#}; 1% Low: {Tail(totals.Low1PresentFps)}; 0,1% Low: {Tail(totals.Low01PresentFps)}. Остановка: {end}. Это не статистика всей игры.";
-                OnHubVerifiedLongWindow(t.Session,t.Target,totals,result.Status);
+                OnHubVerifiedLongWindow(t.Session,t.Target,totals,result.Status,saveAtStart);
             }else nextGameState.Text="Достоверный кадровый замер недоступен ("+result.Status+"). Автоматического повтора не будет.";
         }finally{
             frameArm.Quiesced(t,quiet);runningProfileLease=null;measureToken=null;measuring=null;visibleFrames=null;chartLease=null;advisoryLease=null;

@@ -208,3 +208,49 @@ fn verified_cue_geometry_interaction_and_loss(){
     photo("report-revoked");assert_eq!(unsafe{GetForegroundWindow()},foreground);
     drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
 }
+
+#[test]
+#[ignore="hosted only, explicit synthetic memory events, private own HWND, no live sources; numeric real-time morph"]
+fn verified_machine_pressure_no_focus_and_timed_morph(){
+    use std::fmt::Write as _;
+    use std::{fs,thread,time::{Instant,Duration}};
+    for(key,value)in[("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
+        ("GITHUB_REF","refs/heads/feature/gaming-hub-v11-hardware-and-reports"),("NX_GH11_MEMORY_FIXTURE","1")]{assert_eq!(std::env::var(key).as_deref(),Ok(value));}
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-memory-fixture");fs::create_dir(&dir).unwrap();
+    let fg=unsafe{GetForegroundWindow()};let island=Island::open(false).unwrap();let d=&island.data;let hwnd=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));d.no_motion.set(true);d.media_enabled.set(false);d.system_reduced.set(false);
+    d.set_behavior(behavior::Behavior{magnet:0,border:1,..Default::default()});d.page.set(Page::Pc);*d.pc_view.borrow_mut()=pc::View::Unavailable;
+    let sample=|kind:u8|{
+        let now=unsafe{super::super::GetTickCount64()};let mut b=[0u8;60];b[..4].copy_from_slice(b"NXG1");b[4]=8;b[5]=1;b[6]=kind;b[7]=1;
+        b[8]=1;b[16..24].copy_from_slice(&now.to_le_bytes());b[24]=30;b[28..30].copy_from_slice(&u16::MAX.to_le_bytes());
+        b[36..44].copy_from_slice(&now.to_le_bytes());b[44]=if kind%2==1{96}else{87};b[52]=100;
+        gaming_snapshot::read_one(&mut &b[..],0,||now).unwrap().1.unwrap()
+    };
+    let normal=capture(&island,&dir.join("ordinary.bmp"));
+    for(kind,name)in[(1,"vram-high"),(2,"vram-recovered"),(3,"system-high"),(4,"system-recovered")]{
+        island.set_live_gaming(Some(sample(kind)),true);assert!(d.private_pixel_surface() && d.curve.get().to==0.);
+        let dims=capture(&island,&dir.join(format!("{name}.bmp")));assert_eq!(dims,normal);assert_eq!(unsafe{GetForegroundWindow()},fg);
+    }
+    // Real monotonic transitions. Layered presents only; never export private compositor buffers.
+    island.set_live_gaming(Some(sample(3)),true);d.no_motion.set(false);assert!(d.qa_morph_progress.get().is_none());
+    let start=Instant::now();let mut data=String::from("phase,us,progress,width,height\n");
+    for (phase,dest)in[("open",1.),("close",0.)]{
+        let before=if dest==1.{0.}else{1.};let mut prev=before;let mut mid=0u32;
+        island.toggle_pin();assert_eq!(d.curve.get().to,dest);
+        let at=Instant::now();loop{
+            assert!(d.qa_morph_progress.get().is_none() && d.private_pixel_surface());
+            d.paint_layout(false);assert!(d.present(hwnd,None) && !d.flat.get() && !d.region_failed.get());
+            let frame=d.frame.get().unwrap();let p=frame.progress;let mut r=Rect::default();assert_ne!(unsafe{GetClientRect(hwnd,&mut r)},0);
+            assert!(r.r>=32&&r.b>=12&&unsafe{GetForegroundWindow()}==fg);
+            if p>0. && p<1. {mid+=1;assert!(!d.can_paint_controls(hwnd,r));}
+            assert!(if dest==1.{p+0.001>=prev}else{p<=prev+0.001});prev=p;
+            writeln!(data,"{phase},{},{p},{},{}",start.elapsed().as_micros(),r.r,r.b).unwrap();
+            if p==dest as f32{break}
+            assert!(at.elapsed()<Duration::from_secs(2),"target did not settle");thread::sleep(Duration::from_millis(16));
+        }
+        assert!(mid>=2,"need real intermediate presentations");
+    }
+    fs::write(dir.join("motion.csv"),data).unwrap();
+    island.set_live_gaming(None,true);assert!(!d.private_pixel_surface());assert_eq!(capture(&island,&dir.join("withdrawn.bmp")),normal);
+    assert_eq!(unsafe{GetForegroundWindow()},fg);drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
+}

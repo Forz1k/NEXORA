@@ -1,5 +1,8 @@
 # Gaming Hub V1: opt-in observed sessions (candidate, not release)
 
+**E11, отдельный кандидат:** [предупреждения о памяти](GAMING_MEMORY_ADVISORIES_E11.md) в подтверждённом foreground и [отдельное сохранение длинного измеренного участка](GAMING_LONG_REPORTS_E11.md). Оба разрешения исходно выключены, не дают права на передачу данных. Работа реальной игры, Win10, GPU владельца и античита ещё не квалифицирована.
+
+
 Based on Studio from restored Dynamic Island K, commit `a84d269623e66b5f3d3337554234a2134628c004`. V1 is a new feature cohort, not Island V3.1.10. No accepted native island frames, Boost permission gates, release or installer changes.
 
 ## User path

@@ -1,12 +1,12 @@
 name: Gaming Island native gallery and fixed K regression
 on:
   push:
-    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v10-foreground-lease]
+    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v10-foreground-lease, feature/gaming-hub-v11-hardware-and-reports]
 permissions:
   contents: read
 jobs:
   gallery:
-    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart' && github.ref != 'refs/heads/feature/gaming-hub-v8-lifecycle' && github.ref != 'refs/heads/feature/gaming-hub-v9-profile-insights' && github.ref != 'refs/heads/feature/gaming-hub-v10-foreground-lease'
+    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart' && github.ref != 'refs/heads/feature/gaming-hub-v8-lifecycle' && github.ref != 'refs/heads/feature/gaming-hub-v9-profile-insights' && github.ref != 'refs/heads/feature/gaming-hub-v10-foreground-lease' && github.ref != 'refs/heads/feature/gaming-hub-v11-hardware-and-reports'
     runs-on: windows-2025
     timeout-minutes: 24
     defaults:
