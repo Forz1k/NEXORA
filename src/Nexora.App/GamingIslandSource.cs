@@ -51,7 +51,7 @@ public partial class MainWindow
         link?.Publish(sec,sec!=null?age:0,fps);
     }
 
-    private sealed class GamingWriteLink(Process owned, Stream stream) : IDisposable
+    private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
     {
         private readonly object gate=new();
         private bool closed,writing,cleared;

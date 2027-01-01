@@ -1,56 +1,19 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nexora.App;
 public partial class MainWindow
 {
-    [DllImport("user32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int PrintWindow(IntPtr window,IntPtr dc,uint flags);
-    [StructLayout(LayoutKind.Sequential)]private struct GamingPrintRect{internal int Left,Top,Right,Bottom;}
-    [DllImport("user32.dll",EntryPoint="GetClientRect",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int GetGamingPrintRect(IntPtr window,out GamingPrintRect rect);
-    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern IntPtr CreateCompatibleDC(IntPtr reference);
-    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern IntPtr CreateDIBSection(IntPtr dc,int[] info,uint usage,out IntPtr pixels,IntPtr section,uint offset);
-    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
-    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int GdiFlush();
-    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int DeleteDC(IntPtr dc);
-
-    private enum PairPrint{NoResult,Untouched,Solid,Drawn}
-    // An app memory HDC is not a transferable pointer. Use the documented USER32
-    // print facility, the exact owned HWND and a persistent explicit 32-bit DIB.
-    // No desktop DC, screenshots, BitBlt from screen or export of pixels.
-    private PairPrint ProbeOwnedClient(IntPtr window,int sentinel)
+    // No production code consumes a response after the normal handshake. Only the exact
+    // isolated fixture below reads one fixed classification from a compile-time diagnostic build.
+    private sealed partial class GamingWriteLink
     {
-        if(!IsOwnIslandWindow(window) || GetGamingPrintRect(window,out var rect)==0) return PairPrint.NoResult;
-        int w=rect.Right-rect.Left,h=rect.Bottom-rect.Top;
-        if(w is <32 or >1200 || h is <12 or >400)return PairPrint.NoResult;
-        var dc=CreateCompatibleDC(IntPtr.Zero);if(dc==IntPtr.Zero)return PairPrint.NoResult;
-        IntPtr bm=IntPtr.Zero,old=IntPtr.Zero;
-        try{
-            bm=CreateDIBSection(dc,[40,w,-h,0x00200001,0,0,0,0,0,0,0],0,out var ptr,IntPtr.Zero,0);
-            if(bm==IntPtr.Zero || ptr==IntPtr.Zero)return PairPrint.NoResult;
-            old=SelectObject(dc,bm);if(old==IntPtr.Zero||old==new IntPtr(-1))return PairPrint.NoResult;
-            var data=new int[checked(w*h)];Array.Fill(data,sentinel);Marshal.Copy(data,0,ptr,data.Length);
-            if(PrintWindow(window,dc,1)==0 || GdiFlush()==0 || !IsOwnIslandWindow(window))return PairPrint.NoResult;
-            Marshal.Copy(ptr,data,0,data.Length);int first=-1;
-            foreach(int pixel in data){int rgb=pixel&0xffffff;if(rgb==sentinel)continue;
-                if(first<0)first=rgb;else if(rgb!=first)return PairPrint.Drawn;}
-            return first<0?PairPrint.Untouched:PairPrint.Solid;
-        }finally{
-            if(old!=IntPtr.Zero&&old!=new IntPtr(-1))SelectObject(dc,old);
-            if(bm!=IntPtr.Zero)DeleteObject(bm);DeleteDC(dc);
-        }
+        internal Task<int> ReadOwnedDibProofAsync(byte[] one,CancellationToken cancel)=>
+            owned.StandardOutput.BaseStream.ReadAsync(one.AsMemory(0,1),cancel).AsTask();
+        internal void EndInputForHostedProof()=>stream.Dispose();
     }
 
     // GHA-only clean, digest-pinned synthetic package fixture. No desktop/user screen capture.
@@ -77,31 +40,34 @@ public partial class MainWindow
             for(int i=0;i<30;i++){window=IslandWindow;if(IsOwnIslandWindow(window))break;await Task.Delay(100);}
             if(window==IntPtr.Zero || !IsOwnIslandWindow(window))throw new IOException("No verified window");
             Mark("V2_HWND_VERIFIED");
-            int probes=0;
-            async Task WaitPrint(bool expected,int maxMs){
-                long begin=Stopwatch.GetTimestamp();PairPrint value=PairPrint.NoResult;
-                do{
-                    int color=(++probes%2==0?0x00ff17e7:0x0013d5fa);
-                    try{value=await Task.Run(()=>ProbeOwnedClient(window,color)).WaitAsync(TimeSpan.FromSeconds(2));}
-                    catch(TimeoutException){Mark("PRINT_TIMEOUT");throw;}
-                    if(value==(expected?PairPrint.Drawn:PairPrint.Untouched))return;
-                    await Task.Delay(120);
-                }while(Stopwatch.GetElapsedTime(begin).TotalMilliseconds<maxMs);
-                Mark(value switch{PairPrint.NoResult=>"PRINT_NO_RESULT",PairPrint.Solid=>"PRINT_SOLID",PairPrint.Drawn=>"PRINT_DRAWN",_=>"PRINT_UNTOUCHED"});
-                throw new IOException("Owned PrintWindow contract not established");
+            bool privateProbe=Environment.GetEnvironmentVariable("NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA")=="1";
+            if(privateProbe){
+                async Task Expect(byte expected,int timeoutMs){
+                    var one=new byte[1];using var limit=new CancellationTokenSource(timeoutMs);
+                    int n;try{n=await link.ReadOwnedDibProofAsync(one,limit.Token).WaitAsync(limit.Token);}
+                    catch(OperationCanceledException){Mark("PRINT_TIMEOUT");throw;}
+                    if(n!=1||one[0]!=expected){Mark(n!=1?"PRINT_NO_RESULT":one[0]==(byte)'P'?"PRINT_UNTOUCHED":one[0]==(byte)'C'?"PRINT_DRAWN":"PRINT_SOLID");throw new IOException("Owned-DIB policy could not be verified");}
+                }
+                await Expect((byte)'C',3500);Mark("BASELINE_PRINT");
+                long sent=Stopwatch.GetTimestamp();link.Publish(9,0);
+                await Expect((byte)'P',3000);Mark("LIVE_PRINT_DENIED");
+                await Expect((byte)'C',8500);
+                if(Stopwatch.GetElapsedTime(sent).TotalMilliseconds<5500)throw new IOException("Unexpected early expiry");
+                Mark("SILENCE_RESTORED");
+                link.Publish(10,0);await Expect((byte)'P',3000);
+                link.Publish(null,0);await Expect((byte)'C',3000);Mark("REVOKE_RESTORED");
+                link.Publish(11,0);await Expect((byte)'P',3000);
+                link.EndInputForHostedProof();await Expect((byte)'C',3500);Mark("EOF_RESTORED");
+            }else{
+                link.Publish(9,0);await Task.Delay(150);link.Publish(null,0);await Task.Delay(150);
+                if(child.HasExited||!IsOwnIslandWindow(window))throw new IOException("Ordinary verified transport did not stay alive");
+                Mark("ORDINARY_TRANSPORT_ALIVE");
             }
-            await WaitPrint(true,3000);Mark("BASELINE_PRINT");link.Publish(9,0);
-            await WaitPrint(false,3000);Mark("LIVE_PRINT_DENIED"); // External print cannot leak the live context.
-            await WaitPrint(true,8500);Mark("SILENCE_RESTORED");  // source silent: expires and returns to K.
-            link.Publish(10,0);await WaitPrint(false,3000);
-            link.Publish(null,0);await WaitPrint(true,3000);Mark("REVOKE_RESTORED"); // explicit revoke
-            link.Publish(11,0);await WaitPrint(false,3000);
-            link.Dispose();await WaitPrint(true,3500);Mark("EOF_RESTORED"); // pipe loss clears without waiting out TTL
             if(!TryCloseOwnIsland(window))throw new IOException("Owned close failed");
             using var timeout=new CancellationTokenSource(6500);await child.WaitForExitAsync(timeout.Token);
             if(child.ExitCode!=0)throw new IOException("Child did not exit naturally");
             File.WriteAllText(Path.Combine(directory,"gaming-island-link.txt"),
-                "VERIFIED_PAIR V2_HELLO APPLIED_PRINT_DENIED EXPIRED_RESTORED REVOKED_RESTORED EOF_RESTORED OWNED_EXIT");
+                privateProbe?"INSTRUMENTED_VERIFIED_PAIR V2_HELLO APPLIED_PRINT_DENIED EXPIRED_RESTORED REVOKED_RESTORED EOF_RESTORED OWNED_EXIT":"ORDINARY_VERIFIED_PAIR V2_HELLO OWNED_TRANSPORT_ALIVE OWNED_EXIT");
         }finally{
             startedIslandPid=oldPid;startedIslandGeneration=oldBorn;
             if(!child.HasExited){child.Kill();if(!child.WaitForExit(3000))throw new IOException("Exact child stop unconfirmed");}

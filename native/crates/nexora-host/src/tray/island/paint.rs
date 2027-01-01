@@ -232,9 +232,9 @@ fn draw_label(dc: Raw, text: LabelText<'_>, mut r: Rect, size: i32, weight: i32,
         };
     }
 }
-#[cfg(test)]
+#[cfg(any(test,nexora_gaming_pair_probe))]
 pub(super) struct PaintTestDib{pub(super) dc:Raw,bitmap:Raw,old:Raw,pixels:*mut u32,len:usize}
-#[cfg(test)]
+#[cfg(any(test,nexora_gaming_pair_probe))]
 impl PaintTestDib{
     pub(super) fn new(w:i32,h:i32)->Self{
         #[link(name="gdi32")]
@@ -249,7 +249,7 @@ impl PaintTestDib{
     pub(super) fn reset(&self,color:u32){Self::flush();unsafe{std::slice::from_raw_parts_mut(self.pixels,self.len)}.fill(color);}
     pub(super) fn snapshot(&self)->Vec<u32>{Self::flush();unsafe{std::slice::from_raw_parts(self.pixels,self.len)}.to_vec()}
 }
-#[cfg(test)]
+#[cfg(any(test,nexora_gaming_pair_probe))]
 impl Drop for PaintTestDib{fn drop(&mut self){unsafe{SelectObject(self.dc,self.old);DeleteObject(self.bitmap);DeleteDC(self.dc);}}}
 #[cfg(test)]
 #[test]
