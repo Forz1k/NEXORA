@@ -1,3 +1,5 @@
+[E4 interrupted-session checkpoints](docs/GAMING_HUB_CHECKPOINTS.md) · [Physical four-arm protocol](docs/GAMING_HUB_PHYSICAL_AB.md)
+
 [E3 scope, method, retention and provider matrix](docs/GAMING_HUB_MEASURED_REPORTS.md)
 
 ## Gaming Hub V1 · candidate, not an Island release

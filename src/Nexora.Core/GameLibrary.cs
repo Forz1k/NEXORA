@@ -17,6 +17,10 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RecordSessions { get; init; }
+    // A separate optional grant for retaining an interrupted endpoint, never a live source capability.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid RecoveryGrant {get; init;}
+
 
     internal IEnumerable<string> Paths()
     { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }
@@ -36,6 +40,9 @@ public sealed record GameLibraryData(GameProfile[] Games, GameSessionEntry[] His
     {
         int index = Array.FindIndex(Games, x => string.Equals(x.Executable, game.Executable, StringComparison.OrdinalIgnoreCase));
         if (index < 0 && Games.Length >= Limit) throw new InvalidDataException("Game library is full.");
+        if(index>=0 && game.RecoveryGrant!=Guid.Empty && game.RecoveryGrant==Games[index].RecoveryGrant &&
+            !Games[index].Paths().SequenceEqual(game.Paths(),StringComparer.OrdinalIgnoreCase))
+            game=game with{RecoveryGrant=Guid.NewGuid()}; // An alternate-image scope change cannot replay the prior grant.
         GameProfile[] copy = index < 0 ? [.. Games, game] : Games.Select((old, i) => i == index ? game : old).ToArray();
         return this with { Games = copy };
     }
@@ -187,6 +194,8 @@ public sealed partial class GameLibraryStore(string profile)
         if (data.Games == null || data.Games.Length > GameLibraryData.Limit ||
             data.Games.Any(game => game == null || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
                 game.AlternateExecutable != null && !Valid(game.AlternateExecutable,350)) ||
+            data.Games.Any(g=>g.RecoveryGrant!=Guid.Empty&&!g.RecordSessions) ||
+            data.Games.Where(g=>g.RecoveryGrant!=Guid.Empty).GroupBy(g=>g.RecoveryGrant).Any(g=>g.Count()!=1) ||
             data.Games.SelectMany(x=>x.Paths()).GroupBy(x=>x,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()!=1) ||
             !ValidHistory(data.History,requireOperationIds:false)) throw new InvalidDataException("Invalid game library.");
     }

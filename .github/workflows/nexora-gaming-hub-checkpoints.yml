@@ -1,0 +1,38 @@
+name: Gaming Hub E4 scoped checkpoint qualification
+on:
+  push:
+    branches: [feature/gaming-hub-v4-checkpoints]
+permissions:
+  contents: read
+jobs:
+  endpoints-and-physical-runbook:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Strict ordinary Studio and actual isolated child-death tests
+        run: |
+          dotnet build src/Nexora.App -c Release -warnaserror
+          if($LASTEXITCODE){throw 'Studio compilation failed'}
+          dotnet run --project tests/Nexora.Foundation.Tests -c Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Foundation qualification failed'}
+          python -B -m unittest discover -s tests/gaming-hub-ab -p 'test_*.py'
+          if($LASTEXITCODE){throw 'Offline A/B analyser failed'}
+      - name: Safe product UI does not start checkpoint writer
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP ('nx-hub-checkpoint-'+[guid]::NewGuid().ToString('N'))
+          $exe=(Get-Item src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).FullName
+          $p=Start-Process $exe -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Synthetic Studio smoke failed'}
+            if(Test-Path (Join-Path $dir 'gaming-hub-interrupted-v1.json')){throw 'Unexpected safe-mode journal'}
+            if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' gaming_hub_empty_and_safe_controls_verified$')){throw 'UI marker absent'}
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}

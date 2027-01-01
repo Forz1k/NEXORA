@@ -5,6 +5,8 @@ if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9
 
 if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfileV16Checks.RunWorker(fixtureId,phase);
 
+if(args is ["--qa-owned-hub-endpoint",var hubFixture])return HubCheckpointChecks.Writer(hubFixture);
+
 var tests = new (string Name, Action<string> Run)[]
 {
     ("Classic wallpaper attachment fails closed for ambiguous, foreign or occupied layers", _ =>
@@ -465,6 +467,7 @@ var tests = new (string Name, Action<string> Run)[]
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
     ("Gaming Hub: native PresentMon raw intervals, scope and minimum coverage", PresentMonGamingChecks.Run),
+    ("Gaming Hub durable endpoint, real killed writer, revoked consent and no downtime/replay duplication",HubCheckpointChecks.Run),
     ("Gaming Hub local reports: measured coverage, lows, hysteresis, bounded persistence, delete and integrity", GamingReportChecks.Run),
     ("Gaming Hub: verified generations, Alt-Tab, uncertain observations, foreground time, opt-out and bounded history", GamingHubChecks.Run),
     ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
