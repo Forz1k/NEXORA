@@ -3,7 +3,7 @@ use super::super::{
     DispatchMessageW, GetMessageW, KillTimer, Msg, SetTimer, TranslateMessage,
     island::{
         Island,
-        gaming_snapshot::{Snapshot, read_one},
+        gaming_icon::{self, Packet},
     },
 };
 use std::io;
@@ -21,22 +21,30 @@ unsafe extern "system" {
 }
 #[derive(Default)]
 struct Slot {
-    latest: Option<Snapshot>,
+    latest: Option<Packet>,
     posted: bool,
 }
 impl Slot {
-    fn publish(&mut self, s: Option<Snapshot>) -> bool {
+    fn publish(&mut self, s: Option<Packet>) -> bool {
         self.latest = s;
         !std::mem::replace(&mut self.posted, true)
     }
-    fn read(&mut self, wake: bool) -> Option<Snapshot> {
+    fn read(&mut self, wake: bool, now: u64) -> Option<Packet> {
         if wake {
             self.posted = false
         }
-        self.latest
+        if let Some(p) = self.latest.as_mut()
+            && p.tile.as_ref().is_some_and(|t| t.remaining(now).is_none())
+        {
+            p.tile = None;
+        }
+        self.latest.clone()
     }
 }
-pub(super) fn run(island: &Island) -> u8 {
+pub(super) fn run(island: &Island, icons: bool) -> u8 {
+    if icons {
+        island.enable_game_icon_session();
+    }
     #[cfg(nexora_gaming_pair_probe)]
     if island.qualify_owned_gaming_paint().is_err() {
         return 2;
@@ -49,15 +57,18 @@ pub(super) fn run(island: &Island) -> u8 {
         .spawn(move || {
             let mut input = io::stdin().lock();
             let mut prior = 0;
+            let mut last_icon = gaming_icon::SourceOrder::default();
             let write = |sample| {
                 let post = pending.lock().is_ok_and(|mut slot| slot.publish(sample));
                 !post || unsafe { PostThreadMessageW(thread, WAKE, 0, 0) } != 0
             };
             while let Ok((seq, sample)) =
-                read_one(&mut input, prior, || unsafe { GetTickCount64() })
+                gaming_icon::read(&mut input, icons, prior, &mut last_icon, || unsafe {
+                    GetTickCount64()
+                })
             {
                 prior = seq;
-                if !write(sample) {
+                if !write(Some(sample)) {
                     break;
                 }
             }
@@ -69,6 +80,7 @@ pub(super) fn run(island: &Island) -> u8 {
     }
     let mut timer = 0;
     let mut applied = None;
+    let mut applied_icon = false;
     let mut msg: Msg = unsafe { std::mem::zeroed() };
     loop {
         let r = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
@@ -84,23 +96,39 @@ pub(super) fn run(island: &Island) -> u8 {
             || timer != 0 && msg.window.is_null() && msg.msg == 0x113 && msg.w == timer
         {
             let now = unsafe { GetTickCount64() };
-            let mut sample = state.lock().ok().and_then(|mut slot| slot.read(wake));
+            let packet = state
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.read(wake, now))
+                .unwrap_or_default();
+            let mut sample = packet.sample;
+            let mut tile = packet.tile.filter(|i| island.icon_allowed(i.tick));
             let mut view = sample.and_then(|s| island.projected_game(s, now));
             if timer != 0 {
                 unsafe { KillTimer(null_mut(), timer) };
                 timer = 0;
             }
-            if let Some((_, left)) = view {
+            if let Some((v, left)) = view {
+                if v.hide_owned || v.cue.is_some_and(|c| c.phase != 2) {
+                    tile = None;
+                }
+                let left = tile
+                    .as_ref()
+                    .and_then(|i| i.remaining(now))
+                    .map_or(left, |t| left.min(t).min(250));
                 timer = unsafe { SetTimer(null_mut(), 0, left as u32, null_mut()) };
             }
             if timer == 0 {
                 sample = None;
+                tile = None;
                 view = None
             }
             let visible = view.map(|v| v.0);
             // Refresh exact source timestamps even when the numeric readout is unchanged.
-            let changed = visible != applied;
-            island.set_live_gaming(sample, changed);
+            let has_icon = tile.is_some();
+            let changed = visible != applied || has_icon != applied_icon;
+            island.apply_game_packet(sample, tile, changed);
+            applied_icon = has_icon;
             #[cfg(nexora_gaming_pair_probe)]
             if changed && island.qualify_owned_gaming_paint().is_err() {
                 return 2;
@@ -124,9 +152,9 @@ mod tests {
         for _ in 0..1000 {
             assert!(!s.publish(None));
         }
-        assert!(s.read(false).is_none());
+        assert!(s.read(false, 1).is_none());
         assert!(!s.publish(None));
-        assert!(s.read(true).is_none());
+        assert!(s.read(true, 1).is_none());
         assert!(s.publish(None));
     }
 }

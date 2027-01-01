@@ -19,8 +19,8 @@ pub(crate) fn run_trace_watch_qa(owner: u32, identity: &str) -> u8 {
 pub(crate) fn run_verified_island_session(owner: u32, identity: &str) -> u8 {
     island_package_route::run(owner, identity)
 }
-pub(crate) fn run_verified_island_gaming_session(owner: u32, identity: &str) -> u8 {
-    island_package_route::run_gaming(owner, identity)
+pub(crate) fn run_verified_island_gaming_session(owner: u32, identity: &str, icons: bool) -> u8 {
+    island_package_route::run_gaming(owner, identity, icons)
 }
 pub(crate) fn run_gaming_preview() -> u8 {
     island::run_gaming_preview()

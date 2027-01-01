@@ -48,7 +48,7 @@ jobs:
       - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
         with:
           dotnet-version: 10.0.404
-      - name: Reach, render and verify five bounded controls in a disposable real Studio window
+      - name: Reach, render and verify seven bounded controls in a disposable real Studio window
         run: |
           dotnet build src/Nexora.App/Nexora.App.csproj -c Release -warnaserror
           if($LASTEXITCODE){throw 'Studio compilation failed'}
@@ -61,7 +61,7 @@ jobs:
           try{
             if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Safe mode UI smoke failed'}
             if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')){throw 'No completion marker'}
-            if((@(Get-ChildItem (Join-Path $dir 'v11-demo') -Filter *.png)).Count -ne 5){throw 'Five required own-window captures missing'}
+            if((@(Get-ChildItem (Join-Path $dir 'v11-demo') -Filter *.png)).Count -ne 7){throw 'Seven required own-window captures missing'}
             Copy-Item (Join-Path $dir 'v11-demo') "$env:RUNNER_TEMP/V11-Studio-DEMO" -Recurse -ErrorAction Stop
           }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

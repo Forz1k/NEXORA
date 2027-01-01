@@ -567,6 +567,20 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: i32) -> bool {
+    picture_format(dc, pixels, side, x, y, size, 0x0026_200a)
+}
+pub(super) fn game_tile(dc: Raw, pixels: &[u32; 400], x: i32, y: i32, size: i32) -> bool {
+    picture_format(dc, pixels, 20, x, y, size, 0x000e_200b) // GDI+ PixelFormat32bppPARGB.
+}
+fn picture_format(
+    dc: Raw,
+    pixels: &[u32],
+    side: i32,
+    x: i32,
+    y: i32,
+    size: i32,
+    format: i32,
+) -> bool {
     let Some(g) = Graphics::new(dc) else {
         return false;
     };
@@ -577,7 +591,7 @@ pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: 
                 side,
                 side,
                 side * 4,
-                0x0026_200a,
+                format,
                 pixels.as_ptr().cast(),
                 &mut bitmap,
             )

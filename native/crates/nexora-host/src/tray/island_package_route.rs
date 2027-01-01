@@ -35,13 +35,13 @@ fn hello(op: u8, owner: u32, parent: u64, child: u64, nonce: [u8; 16]) -> [u8; F
     b
 }
 pub(super) fn run(owner: u32, identity: &str) -> u8 {
-    run_mode(owner, identity, false)
+    run_mode(owner, identity, 1)
 }
-pub(super) fn run_gaming(owner: u32, identity: &str) -> u8 {
-    run_mode(owner, identity, true)
+pub(super) fn run_gaming(owner: u32, identity: &str, icons: bool) -> u8 {
+    run_mode(owner, identity, if icons { 3 } else { 2 })
 }
-fn run_mode(owner: u32, identity: &str, gaming: bool) -> u8 {
-    prepare(owner, identity, gaming).map_or(2, |(factory, ack)| {
+fn run_mode(owner: u32, identity: &str, op: u8) -> u8 {
+    prepare(owner, identity, op).map_or(2, |(factory, ack)| {
         clipboard_session::with_authenticated_island(factory, || {
             let Some(island) = Island::open(true) else {
                 return 2;
@@ -55,8 +55,8 @@ fn run_mode(owner: u32, identity: &str, gaming: bool) -> u8 {
             {
                 return 2;
             }
-            if gaming {
-                return gaming_link::run(&island);
+            if matches!(op, 2 | 3) {
+                return gaming_link::run(&island, op == 3);
             }
             let mut msg: Msg = unsafe { std::mem::zeroed() };
             loop {
@@ -72,11 +72,7 @@ fn run_mode(owner: u32, identity: &str, gaming: bool) -> u8 {
         })
     })
 }
-fn prepare(
-    owner: u32,
-    identity: &str,
-    gaming: bool,
-) -> io::Result<(ClipboardFactory, [u8; FRAME])> {
+fn prepare(owner: u32, identity: &str, op: u8) -> io::Result<(ClipboardFactory, [u8; FRAME])> {
     if owner == 0 || owner != package::parent_pid()? || !clipboard_worker::pipe_origin(owner) {
         return Err(invalid());
     }
@@ -95,15 +91,7 @@ fn prepare(
     let mut b = [0; FRAME];
     io::stdin().read_exact(&mut b)?;
     let nonce: [u8; 16] = b[32..].try_into().unwrap();
-    if nonce == [0; 16]
-        || b != hello(
-            if gaming { 2 } else { 1 },
-            owner,
-            generation,
-            current,
-            nonce,
-        )
-    {
+    if nonce == [0; 16] || b != hello(op, owner, generation, current, nonce) {
         return Err(invalid());
     }
     // Original WPF identity and exact Island leaf validated, manifest/file pins
@@ -112,14 +100,5 @@ fn prepare(
         return Err(invalid());
     }
     let factory = ClipboardFactory::authenticated(&package)?;
-    Ok((
-        factory,
-        hello(
-            if gaming { 0x82 } else { 0x81 },
-            owner,
-            generation,
-            current,
-            nonce,
-        ),
-    ))
+    Ok((factory, hello(0x80 | op, owner, generation, current, nonce)))
 }

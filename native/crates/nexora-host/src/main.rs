@@ -157,14 +157,21 @@ fn main() -> ExitCode {
     }
     #[cfg(windows)]
     if let [flag, owner, identity] = &argv[..]
-        && flag == "--owned-island-gaming-session-v1"
+        && (flag == "--owned-island-gaming-session-v1"
+            || flag == "--owned-island-gaming-session-v10")
     {
         return ExitCode::from(
             owner
                 .to_str()
                 .and_then(|p| p.parse::<u32>().ok())
                 .zip(identity.to_str())
-                .map_or(2, |(p, i)| tray::run_verified_island_gaming_session(p, i)),
+                .map_or(2, |(p, i)| {
+                    tray::run_verified_island_gaming_session(
+                        p,
+                        i,
+                        flag == "--owned-island-gaming-session-v10",
+                    )
+                }),
         );
     }
     #[cfg(windows)]

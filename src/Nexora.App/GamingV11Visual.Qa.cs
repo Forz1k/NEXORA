@@ -29,7 +29,7 @@ public partial class MainWindow
         var rel=Path.GetRelativePath(Path.GetFullPath(temp),Path.GetFullPath(output));
         if(rel.StartsWith("..",StringComparison.Ordinal)||Path.IsPathRooted(rel)||!rel.StartsWith("gh-v11-ui-",StringComparison.Ordinal))
             throw new InvalidOperationException("Unexpected disposable output path");
-        var oldGames=gameLibrary;var past=savedHub;var reports=storedWindows;var oldContrast=DarkTheme.IsChecked;
+        var oldGames=gameLibrary;var past=savedHub;var reports=storedWindows;var oldContrast=DarkTheme.IsChecked;var oldScopes=scopeReceipts;
         bool open=hubSection.IsExpanded,details=reportDetails.IsExpanded,insights=insightPanel.IsExpanded;
         var stamp=new DateTimeOffset(2027,1,1,12,0,0,TimeSpan.Zero);
         const string gameName="Орбита: Арена · ДЕМО";
@@ -68,6 +68,27 @@ public partial class MainWindow
             if(string.IsNullOrWhiteSpace(reportComparisonText.Text)||Regex.IsMatch(reportComparisonText.Text,@"[+−-]?\d+[.,]?\d*\s*%"))
                 throw new InvalidOperationException("Uncomparable sessions may not have percent delta");
             Shot("17-comparison",reportComparisonText,"no supported comparison; no gain stated");
+            // Explicitly labelled fixture for the *positive* existing comparison path. Two fully
+            // covered fictional 30s observations with a synthetic local scope; not owner attestation.
+            var completed1=s1 with{ElapsedSeconds=30,ForegroundSeconds=28};
+            var completed2=s2 with{ElapsedSeconds=30,ForegroundSeconds=28};
+            var fakeScope=Guid.Parse("00000000-0000-4000-8000-000000000103");
+            scopeReceipts=[new(completed1.Id,fakeScope),new(completed2.Id,fakeScope)];
+            savedHub=[completed1,completed2];
+            storedWindows=[new(completed1.Id,[BuildWindow(1800,30,completed1)]),new(completed2.Id,[BuildWindow(1650,30,completed2)])];
+            if(storedWindows.Any(r=>!HubFrameAnalysis.Valid(r.Windows[0])))throw new InvalidOperationException("Invalid positive demo windows");
+            RenderHubHistory();hubPast.SelectedIndex=0;
+            comparePrevious.IsChecked=true;RefreshSessionReport(false);
+            if(Regex.IsMatch(reportComparisonText.Text,@"[+−-]?[0-9]+[.,]?[0-9]*\s*%"))throw new InvalidOperationException("Comparison bypassed explicit conditions");
+            sameConditions.IsChecked=true;RefreshSessionReport(false);
+            if(!reportComparisonText.Text.Contains("Разница измеренных окон:")||!Regex.IsMatch(reportComparisonText.Text,@"[+]9[.,]1%")||
+                !reportComparisonText.Text.Contains("не доказательство ускорения"))throw new InvalidOperationException("Positive demo comparison arithmetic mismatch");
+            reportComparisonText.Text="ДЕМО · синтетические сопоставимые окна\n"+reportComparisonText.Text;
+            Shot("17b-comparable-demo",reportComparisonText,"explicit synthetic same-conditions receipt; no physical gain claim");
+            sameConditions.IsChecked=false;
+            Shot("18b-icon-consent",shareGameExeIcon,"own EXE icon grant default off; safe mode cannot enable");
+            if(shareGameExeIcon.IsEnabled||shareGameExeIcon.IsChecked==true)throw new InvalidOperationException("Unsafe demo icon grant");
+
             GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
             if(!GameProfilePane.IsVisible||SelectedGame?.Name!=gameName)throw new InvalidOperationException("Saved profile not selected");
             Shot("15-profile",GameRuleProfileName,"selected explicitly fictional local profile");
@@ -79,7 +100,7 @@ public partial class MainWindow
             File.WriteAllText(Path.Combine(area,"scenes.json"),JsonSerializer.Serialize(geo));
         }finally{
             comparePrevious.IsChecked=false;insightPanel.IsExpanded=insights;reportDetails.IsExpanded=details;hubSection.IsExpanded=open;
-            savedHub=past;storedWindows=reports;gameLibrary=oldGames;SyncGameBoost();RenderHubHistory();RefreshSessionReport();
+            savedHub=past;storedWindows=reports;scopeReceipts=oldScopes;gameLibrary=oldGames;SyncGameBoost();RenderHubHistory();RefreshSessionReport();
             GameTab25.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(oldContrast==true)DarkTheme.IsChecked=true;else LightTheme.IsChecked=true;UpdateLayout();
         }

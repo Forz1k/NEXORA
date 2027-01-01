@@ -14,8 +14,8 @@ pub(super) fn acquire(w: Raw) -> bool {
     }
     let id = w as usize;
     LIVE.with(|s| match s.get() {
-        (h, n) if h == id && n == 1 => {
-            s.set((h, 2));
+        (h, n @ 1..=2) if h == id => {
+            s.set((h, n + 1));
             true
         }
         (_, 0) if unsafe { WTSRegisterSessionNotification(w, 0) } != 0 => {
@@ -27,7 +27,7 @@ pub(super) fn acquire(w: Raw) -> bool {
 }
 pub(super) fn release(w: Raw) {
     LIVE.with(|s| match s.get() {
-        (h, 2) if h == w as usize => s.set((h, 1)),
+        (h, n @ 2..=3) if h == w as usize => s.set((h, n - 1)),
         (h, 1) if h == w as usize => {
             unsafe { WTSUnRegisterSessionNotification(w) };
             s.set((0, 0));

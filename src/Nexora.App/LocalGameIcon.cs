@@ -9,7 +9,8 @@ using Nexora.Core;
 
 namespace Nexora.App;
 
-// Studio only. No shell namespace, URL, shell thumbnail handler, file associations, game launch or wire output.
+// Local resource extraction only. No shell namespace, URL, thumbnail handler, file association or game launch.
+// User PNG stays Studio-only; the negotiated Island path calls ReadIslandTile(EXE) explicitly.
 internal static class LocalGameIcon
 {
     [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
@@ -20,16 +21,33 @@ internal static class LocalGameIcon
     {
         try {
             if(profile.LocalIconPng is {} png)return ReadPng(png);
-            if(!GameProcessProbe.IsLocalGamePath(profile.Executable)||GamingExecutableCatalog.IsInfrastructure(profile.Executable))return null;
-            WallpaperLibrary.RequireLocal(profile.Executable);
-            using var pin=File.Open(profile.Executable,FileMode.Open,FileAccess.Read,FileShare.Read);
+            return ReadExe(profile.Executable,32);
+        }catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or COMException or InvalidOperationException or FormatException){return null;}
+    }
+    private static BitmapSource? ReadExe(string path,int size){
+            if(!GameProcessProbe.IsLocalGamePath(path)||GamingExecutableCatalog.IsInfrastructure(path))return null;
+            WallpaperLibrary.RequireLocal(path);
+            using var pin=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
             if(pin.Length is <64 or >536870912)return null;
-            uint n=ExtractIconExW(profile.Executable,0,out var handle,IntPtr.Zero,1);
+            // Keep the exact local image open without delete/write sharing while extracting.
+            WallpaperLibrary.RequireLocal(path);
+            uint n=ExtractIconExW(path,0,out var handle,IntPtr.Zero,1);
             try {
                 if(n!=1||handle==IntPtr.Zero)return null;
-                var icon=Imaging.CreateBitmapSourceFromHIcon(handle,Int32Rect.Empty,BitmapSizeOptions.FromWidthAndHeight(32,32));
-                icon.Freeze();return icon;
+                var icon=Imaging.CreateBitmapSourceFromHIcon(handle,Int32Rect.Empty,BitmapSizeOptions.FromWidthAndHeight(size,size));
+                WallpaperLibrary.RequireLocal(path);icon.Freeze();return icon;
             } finally {if(handle!=IntPtr.Zero)DestroyIcon(handle);}
+    }
+    internal static byte[]? ReadIslandTile(string path){
+        try {
+            var ic=ReadExe(path,GamingIconWire.Side);if(ic==null)return null;
+            var bitmap=new System.Windows.Media.Imaging.FormatConvertedBitmap(ic,System.Windows.Media.PixelFormats.Pbgra32,null,0);
+            if(bitmap.PixelWidth!=GamingIconWire.Side||bitmap.PixelHeight!=GamingIconWire.Side)return null;
+            byte[] pixels=new byte[GamingIconWire.TileBytes];
+            bitmap.CopyPixels(pixels,GamingIconWire.Side*4,0);
+            for(int i=0;i<pixels.Length;i+=4)if(pixels[i+3]==0){pixels[i]=pixels[i+1]=pixels[i+2]=0;}
+            return GamingIconWire.ValidTile(pixels)?pixels:null;
         }catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             NotSupportedException or COMException or InvalidOperationException or FormatException){return null;}
     }

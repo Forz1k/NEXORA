@@ -824,8 +824,20 @@ fn v11_chart() {
             .1
             .unwrap()
     };
-    island.toggle_pin();
-    d.page.set(Page::Pc);
+    island.set_live_gaming(Some(packet()), true);
+    d.paint_layout(true);
+    assert_eq!(d.curve.get().to, 0.);
+    let c = d.compact_layout(d.logical(d.size.get().0)).core;
+    let center = ((d.dip((c.t + c.b) / 2) as isize) << 16) | d.dip((c.l + c.r) / 2) as isize;
+    unsafe {
+        UpdateWindow(hwnd);
+        SendMessageW(hwnd, 0x201, 1, center);
+        SendMessageW(hwnd, 0x202, 0, center);
+        UpdateWindow(hwnd);
+    }
+    assert_eq!(d.page.get(), Page::Pc);
+    assert_eq!(d.game_chart_axis.get(), Some(false));
+    assert_eq!(unsafe { GetForegroundWindow() }, fg);
     *d.pc_view.borrow_mut() = pc::View::Unavailable;
     let click = |target| unsafe {
         UpdateWindow(hwnd);
@@ -922,4 +934,84 @@ fn v11_fallback() {
     island.set_live_gaming(None, true);
     drop(island);
     assert_eq!(unsafe { IsWindow(hwnd as Raw) }, 0);
+}
+
+#[test]
+#[ignore = "V1.1 disposable negotiated synthetic tile own-HWND only"]
+fn v11_icon() {
+    use super::super::super::gaming_icon;
+    v11_hosted("NX_GH11_TILE");
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-v11-tile");
+    std::fs::create_dir(&dir).unwrap();
+    let mut previous = gaming_icon::SourceOrder::default();
+    let fg = unsafe { GetForegroundWindow() };
+    let island = Island::open(false).unwrap();
+    let d = &island.data;
+    let hwnd = d.window.get();
+    d.reference_clock.set(Some([2026, 12, 3, 30, 22, 48, 0, 0]));
+    d.no_motion.set(true);
+    d.media_enabled.set(false);
+    d.system_reduced.set(false);
+    d.set_behavior(behavior::Behavior {
+        magnet: 0,
+        border: 0,
+        ..Default::default()
+    });
+    d.paint_layout(true);
+    island.enable_game_icon_session();
+    let now = gaming_snapshot::now();
+    assert!(island.icon_allowed(now));
+    let mut data = vec![0u8; 24 + 32 + 1600];
+    data[..8].copy_from_slice(b"NXG1\x0a\x01\x00\x00");
+    data[8..10].copy_from_slice(&32u16.to_le_bytes());
+    data[10..12].copy_from_slice(&1600u16.to_le_bytes());
+    data[16..24].copy_from_slice(&now.to_le_bytes());
+    data[24..32].copy_from_slice(b"NXG1\x01\x01\x00\x00");
+    data[32] = 2;
+    data[40..48].copy_from_slice(&now.to_le_bytes());
+    data[48] = 10;
+    data[52..54].copy_from_slice(&u16::MAX.to_le_bytes());
+    // Bounded synthetic rune: opaque core and translucent edge; known coordinates and no external source.
+    for y in 1..19i32 {
+        for x in 1..19i32 {
+            let n = (x - 10).abs() + (y - 10).abs();
+            if n < 9 {
+                let p = 56 + (y * 20 + x) as usize * 4;
+                data[p..p + 4].copy_from_slice(if n < 6 {
+                    &[186, 230, 30, 255]
+                } else {
+                    &[60, 90, 15, 110]
+                });
+            }
+        }
+    }
+    let (_, packet) =
+        gaming_icon::read(&mut &data[..], true, 0, &mut previous, gaming_snapshot::now).unwrap();
+    island.apply_game_packet(packet.sample, None, true);
+    let sz = capture(&island, &dir.join("brand.bmp"));
+    island.apply_game_packet(packet.sample, packet.tile.clone(), true);
+    assert_eq!(capture(&island, &dir.join("local-tile.bmp")), sz);
+    let c = d.compact_layout(d.logical(d.size.get().0)).core;
+    std::fs::write(
+        dir.join("badge.bounds"),
+        format!(
+            "{} {} {} {}",
+            d.dip(c.l + 12),
+            d.dip((c.t + c.b) / 2 - 10),
+            d.dip(c.l + 32),
+            d.dip((c.t + c.b) / 2 + 10)
+        ),
+    )
+    .unwrap();
+    // Only simulate the WTS event for this window; no user session is actually locked.
+    unsafe {
+        SendMessageW(hwnd, 0x02b1, 7, 0);
+    }
+    assert!(d.game_tile.borrow().is_none() && !island.icon_allowed(gaming_snapshot::now()));
+    assert_eq!(capture(&island, &dir.join("locked.bmp")), sz);
+    assert_eq!(unsafe { GetForegroundWindow() }, fg);
+    island.set_live_gaming(None, true);
+    drop(island);
+    assert_eq!(unsafe { IsWindow(hwnd) }, 0);
 }

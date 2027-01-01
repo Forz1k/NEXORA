@@ -34,6 +34,7 @@ jobs:
             @{n='alerts';flag='NX_GH5_OWNED';dir='gaming-owned-live-ui';check='live_artifacts.py'},
             @{n='pressure';flag='NX_GH11_MEMORY_FIXTURE';dir='gaming-memory-fixture';check='pressure_images.py'},
             @{n='fallback';flag='NX_GH11_FALLBACK';dir='gaming-v11-fallback';check='v11_fallback_images.py'},
+            @{n='icon';flag='NX_GH11_TILE';dir='gaming-v11-tile';check='v11_icon_images.py'},
             @{n='chart';flag='NX_GH7_GRAPH';dir='gaming-v11-chart';check='v11_chart_images.py'})){
             $target='tray::island::paint::gaming::live_qa::v11_'+$case.n
             Set-Item -Path ('Env:'+$case.flag) -Value '1'
@@ -63,6 +64,8 @@ jobs:
             ${{ runner.temp }}/gaming-memory-fixture/motion.csv
             ${{ runner.temp }}/gaming-v11-fallback/*.png
             ${{ runner.temp }}/gaming-v11-fallback/*.json
+            ${{ runner.temp }}/gaming-v11-tile/*.png
+            ${{ runner.temp }}/gaming-v11-tile/*.json
             ${{ runner.temp }}/gaming-v11-chart/*.png
             ${{ runner.temp }}/gaming-v11-chart/*.json
           retention-days: 1

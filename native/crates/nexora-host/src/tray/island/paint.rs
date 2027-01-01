@@ -827,7 +827,7 @@ fn render_without_action_authority(dc: Raw, w: Raw, d: &Data) {
     render_actual(dc, w, d);
     d.clipboard_paint_active.set(capture);
 }
-fn render_actual(dc: Raw, w: Raw, d: &Data) -> bool {
+pub(super) fn render_actual(dc: Raw, w: Raw, d: &Data) -> bool {
     let mut r = Rect::default();
     if unsafe { GetClientRect(w, &mut r) } == 0 || r.r <= 0 || r.b <= 0 {
         return false;
@@ -2303,9 +2303,26 @@ pub(super) fn visible_game(d: &Data) -> Option<super::gaming_snapshot::View> {
         .map(|v| v.0)
         .filter(|v| !v.hide_owned)
 }
+fn paint_game_tile(d: &Data, dc: Raw, x: i32, y: i32, size: i32) -> bool {
+    d.game_tile.try_borrow().ok().is_some_and(|tile| {
+        tile.as_ref().is_some_and(|t| {
+            t.remaining(super::gaming_snapshot::now()).is_some()
+                && glass::game_tile(dc, &t.pbgra, x, y, size)
+        })
+    })
+}
+// Present-call FPS, never Displayed FPS. Wide profile cells spell out the
+// source; narrow cells and the legacy single-line lane retain the P- prefix.
+fn present_unit(width_dip: i32) -> &'static str {
+    if width_dip >= 65 {
+        "Present FPS"
+    } else {
+        "P-FPS"
+    }
+}
 fn live_game_caption(seconds: u32, fps: Option<u16>) -> String {
     match fps {
-        Some(n) => format!("{} FPS", (u32::from(n) + 5) / 10),
+        Some(n) => format!("{} {}", (u32::from(n) + 5) / 10, present_unit(35)),
         None if seconds >= 86_400 => format!("{} д", seconds / 86_400),
         None if seconds >= 3_600 => format!("{}:{:02} ч", seconds / 3_600, (seconds / 60) % 60),
         None => format!("{:02}:{:02}", seconds / 60, seconds % 60),
@@ -2331,10 +2348,11 @@ mod gaming_live_tests {
         assert_eq!(live_game_caption(354, None), "05:54");
         assert_eq!(live_game_caption(4169, None), "1:09 ч");
         for (x, expected) in [
-            (0, "0 FPS"),
-            (90, "9 FPS"),
-            (990, "99 FPS"),
-            (9990, "999 FPS"),
+            (0, "0 P-FPS"),
+            (90, "9 P-FPS"),
+            (990, "99 P-FPS"),
+            (9990, "999 P-FPS"),
+            (65534, "6553 P-FPS"),
         ] {
             assert_eq!(live_game_caption(354, Some(x)), expected);
         }
@@ -2359,7 +2377,7 @@ mod gaming_live_tests {
                         let available = if digits.contains(':') {
                             end - start
                         } else {
-                            end - 27 - start
+                            end - 39 - start
                         };
                         let mut size = Extent { x: 0, y: 0 };
                         let words = wide(digits);
@@ -2385,6 +2403,36 @@ mod gaming_live_tests {
             unsafe {
                 SelectObject(dc, old);
                 DeleteObject(f);
+            }
+            // Measure actual selected typeface at each production font size.
+            // Profile cell has 1 DIP inset on either side; legacy has 37 DIP.
+            for (slot, px, available) in [(46, 10, 44), (65, 10, 63), (37, 11, 37)] {
+                let font = super::super::typography::make_font(dp(px), 500);
+                assert!(!font.is_null());
+                let prev = unsafe { SelectObject(dc, font) };
+                assert!(!prev.is_null() && prev as isize != -1);
+                let mut size = Extent { x: 0, y: 0 };
+                let words = wide(present_unit(slot));
+                assert_ne!(
+                    unsafe {
+                        GetTextExtentPoint32W(
+                            dc,
+                            words.as_ptr(),
+                            (words.len() - 1) as i32,
+                            &mut size,
+                        )
+                    },
+                    0
+                );
+                assert!(
+                    size.x > 0 && size.x <= dp(available),
+                    "Present unit @ {dpi} / {slot}: {}",
+                    size.x
+                );
+                unsafe {
+                    SelectObject(dc, prev);
+                    DeleteObject(font);
+                }
             }
         }
         unsafe {
@@ -2530,7 +2578,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }
         let c = layout.core;
         if c.r - c.l >= 88 && !hc {
-            let _ = glass::mark(dc, dp(c.l + 12), dp((c.t + c.b) / 2 - 10), dp(20));
+            let (x, y, size) = (dp(c.l + 12), dp((c.t + c.b) / 2 - 10), dp(20));
+            if game.is_none() || !paint_game_tile(d, dc, x, y, size) {
+                let _ = glass::mark(dc, x, y, size);
+            }
         }
         if let Some(cue) = game.and_then(|v| v.cue) {
             let (left, _, end) = live_game_lanes(c, hc);
@@ -2593,7 +2644,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             for (i, id) in ids.iter().take(slots).enumerate() {
                 let (title, value) = match *id {
                     1 => (
-                        "FPS",
+                        present_unit(width),
                         v.fps10.map(|n| ((u32::from(n) + 5) / 10).to_string()),
                     ),
                     2 => (
@@ -2674,15 +2725,24 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 },
             );
             if let Some((number, unit)) = value.rsplit_once(' ') {
+                // Leave the previous time-only geometry untouched on no-data fallback.
+                let unit_w = if sample.fps10.is_some() { 37 } else { 25 };
                 label_right(
                     dc,
                     number,
-                    rect(start, c.t, end - 27, c.b),
+                    rect(start, c.t, end - unit_w - 2, c.b),
                     dp(13),
                     600,
                     ink,
                 );
-                label_right(dc, unit, rect(end - 25, c.t, end, c.b), dp(11), 500, ink);
+                label_right(
+                    dc,
+                    unit,
+                    rect(end - unit_w, c.t, end, c.b),
+                    dp(11),
+                    500,
+                    ink,
+                );
             } else {
                 label_right(dc, &value, rect(start, c.t, end, c.b), dp(13), 600, ink);
             }
@@ -4082,10 +4142,22 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     650,
                     tint,
                 );
-                txt(c.game(), 22, 128, w - 22, 167, 29, 650, ink);
+                let icon = started && paint_game_tile(d, dc, dp(22), dp(d.fit_y(137)), dp(20));
+                txt(
+                    c.game(),
+                    if icon { 51 } else { 22 },
+                    128,
+                    w - 22,
+                    167,
+                    29,
+                    650,
+                    ink,
+                );
                 public_txt(
                     if started {
                         "Игра обнаружена"
+                    } else if c.windows != 0 {
+                        "Сессия завершена · замеры Present FPS"
                     } else {
                         "Сессия завершена"
                     },
@@ -4233,9 +4305,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 wash(panel_rect, 17, panel, card);
                 primary_crown(panel_rect, 17, tint);
                 let detail = d.game_chart_details.get();
+                let icon = paint_game_tile(d, dc, dp(24), dp(d.fit_y(102)), dp(20));
                 public_txt(
                     "GAMING HUB  /  СЕССИЯ",
-                    24,
+                    if icon { 51 } else { 24 },
                     105,
                     w - 160,
                     123,
