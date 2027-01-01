@@ -90,19 +90,21 @@ fn verified_measured_chart_no_focus(){
     use super::super::super::{scene::Target,UpdateWindow};
     use std::{fs,thread,time::{Duration,Instant}};
     for (key,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_EVENT_NAME","push"),
-        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/feature/gaming-hub-v7-frame-chart"),("NX_GH7_GRAPH","1")]{
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NX_GH7_GRAPH","1")]{
         assert_eq!(std::env::var(key).as_deref(),Ok(value));
     }
     let base=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap());
+    let branch=std::env::var("GITHUB_REF").unwrap();assert!(matches!(branch.as_str(),"refs/heads/feature/gaming-hub-v7-frame-chart"|"refs/heads/feature/gaming-hub-v9-profile-insights"));
+    let profile=branch=="refs/heads/feature/gaming-hub-v9-profile-insights";
     let stream=base.join("NX-Gaming-Short-QA/chart.packet");
     let dir=base.join("gaming-measured-chart");fs::create_dir(&dir).unwrap();
     let get=|minimum:usize|{
         let start=Instant::now();
         loop{
-            if let Ok(bytes)=fs::read(&stream) && bytes.len()==680{
+            if let Ok(bytes)=fs::read(&stream) && bytes.len()==if profile{682}else{680}{
                 let now=unsafe{super::super::GetTickCount64()};
                 if let Ok((seq,Some(s)))=gaming_snapshot::read_one(&mut &bytes[..],0,||now)
-                    && s.project(now).and_then(|v|v.0.chart).is_some_and(|c|usize::from(c.count)>=minimum)
+                    && s.project(now).is_some_and(|(v,_)| v.priority==if profile{209}else{0} && v.chart.is_some_and(|c|usize::from(c.count)>=minimum))
                 {return (seq,s,bytes)}
             }
             assert!(start.elapsed()<Duration::from_secs(85),"no fresh chart from current ordinary WARP collector");
@@ -110,12 +112,13 @@ fn verified_measured_chart_no_focus(){
         }
     };
     fs::write(dir.join("listener-ready"),b"1").unwrap();
-    let (mut seq,initial,_)=get(6);
+    let (mut seq,initial,initial_bytes)=get(6);
     let foreground=unsafe{GetForegroundWindow()};let island=Island::open(false).unwrap();let d=&island.data;
     let hwnd=d.window.get();assert!(!foreground.is_null() && foreground!=hwnd);
     d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));d.no_motion.set(true);d.media_enabled.set(false);
     d.set_behavior(behavior::Behavior{magnet:0,border:0,..Default::default()});island.set_live_gaming(Some(initial),true);
     assert_eq!(d.curve.get().to,0.);assert_eq!(d.game_chart_axis.get(),None);
+    if profile{capture(&island,&dir.join("compact-measured.bmp"));fs::write(dir.join("compact-measured.bin"),initial_bytes).unwrap();}
     island.toggle_pin();d.page.set(Page::Pc);*d.pc_view.borrow_mut()=pc::View::Unavailable;d.qa_width.set(Some(760));d.paint_layout(true);
     let click=|t|unsafe{UpdateWindow(hwnd);SendMessageW(hwnd,0x202,0,d.test_point(Target::GameChart(t)));};
     let mut latest=initial;
@@ -150,9 +153,10 @@ fn verified_cue_geometry_interaction_and_loss(){
     use super::super::super::{scene::Target,UpdateWindow};
     use std::{fs,thread,time::Duration};
     for (key,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_EVENT_NAME","push"),
-        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/feature/gaming-hub-v8-lifecycle"),("NX_GH8_CUES","1")] {
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NX_GH8_CUES","1")] {
         assert_eq!(std::env::var(key).as_deref(),Ok(value));
     }
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/gaming-hub-v8-lifecycle"|"refs/heads/feature/gaming-hub-v9-profile-insights")));
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-owned-cues");fs::create_dir(&dir).unwrap();
     let foreground=unsafe{GetForegroundWindow()};let island=Island::open(false).unwrap();let d=&island.data;
     let hwnd=d.window.get();assert_ne!(foreground,hwnd);

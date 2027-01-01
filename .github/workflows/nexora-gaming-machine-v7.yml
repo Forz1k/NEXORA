@@ -1,7 +1,7 @@
 name: Gaming Hub real machine summary and acceptance
 on:
   push:
-    branches: [feature/gaming-hub-v7-frame-chart]
+    branches: [feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v9-profile-insights]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
             if(!$p.WaitForExit(115000)-or $p.ExitCode -ne 0){throw 'Own-window device acceptance failed'}
             python tests/gaming-hub-machine/inspect.py "$dir/gaming-machine-receipt.json"
             if($LASTEXITCODE){throw 'Independent arithmetic mismatch'}
-            foreach($n in @('gaming-machine-receipt.json','gaming-machine-report.png')){Copy-Item "$dir/$n" "$env:RUNNER_TEMP/$n" -ErrorAction Stop}
+            foreach($n in @('gaming-machine-receipt.json','gaming-machine-report.png','gaming-machine-selected.png','gaming-machine-light.png','gaming-machine-compact.png')){Copy-Item "$dir/$n" "$env:RUNNER_TEMP/$n" -ErrorAction Stop}
           }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -40,5 +40,8 @@ jobs:
           path: |
             ${{ runner.temp }}/gaming-machine-receipt.json
             ${{ runner.temp }}/gaming-machine-report.png
+            ${{ runner.temp }}/gaming-machine-selected.png
+            ${{ runner.temp }}/gaming-machine-light.png
+            ${{ runner.temp }}/gaming-machine-compact.png
           retention-days: 1
           if-no-files-found: error

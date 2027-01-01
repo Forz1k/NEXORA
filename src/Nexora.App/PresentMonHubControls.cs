@@ -94,7 +94,7 @@ public partial class MainWindow
                     static string Num(double? n)=>n is {} value?value.ToString("0.#"):"н/д";
                     string Tail(double? value,int n)=>value!=null?Num(value)+" FPS":s.Frames<n?$"недостаточно кадров ({s.Frames} из {n})":"не подтверждён источником";
                     frameReceipt.Text=$"{pick.Label} · вызовы Present (не показанные кадры)\n"+
-                        $"Среднее {Num(s.AverageFps)} FPS · пик среди окон от 1 с: {Num(s.PeakWindowFps)} FPS\n"+
+                        $"Среднее {Num(s.AverageFps)} FPS · пик среди окон ≈1 с: {Num(s.PeakWindowFps)} FPS\n"+
                         $"1% Low: {Tail(s.Low1Fps,300)} · 0,1% Low: {Tail(s.Low01Fps,5000)}\n"+
                         $"Учтено {s.Frames} интервалов, {s.CoveredSeconds:0.0} с при наблюдаемом фокусе игры; исключено: {s.ExcludedIntervals}.";
                 }

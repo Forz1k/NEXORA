@@ -94,8 +94,7 @@ internal sealed class PresentMonStreamWindow
             if(blockMs>=1000){
                 // A genuine multi-second stall still counts in averages/tails. It is not a recent
                 // one-second sample; do not extend the preceding high FPS through that discontinuity.
-                double wallSeconds=(blockEnd-blockStart)/(double)hz;
-                if(blockMs<=1250 && wallSeconds is >=0.95 and <=1.25){
+                if(PresentMonFrames.ValidMeterWindow(blockMs,blockStart,blockEnd,hz)){
                     var p=new StreamFramePoint(blockStart,blockEnd,inBlock,1000*inBlock/blockMs,blockMs/inBlock,run);
                     recent.Enqueue(p);windows++;maxFps=Math.Max(maxFps,p.PresentFps);Trim(b.Tick);
                 }else{run++;}

@@ -51,7 +51,7 @@ try
         // Only intervals and relative ticks from our synthetic DXGI window; never process paths/IDs or HWND.
         long origin=(long)summary.GetType().GetProperty("CaptureOriginQpc",fl)!.GetValue(summary)!;
         var online=liveWindows.Select(x=>new{start=x.Start-origin,end=x.End-origin,count=x.Frames,fps=x.Fps,mean=x.Mean,age_s=x.Age});
-        File.WriteAllText(Path.Combine(dir,"intervals.json"),JsonSerializer.Serialize(new{schema=2,frequency,accepted,online}));
+        File.WriteAllText(Path.Combine(dir,"intervals.json"),JsonSerializer.Serialize(new{schema=3,frequency,accepted,online}));
     }
     using var cancel=new CancellationTokenSource(1500);var cancelled=await Measure(cancel.Token);
     var admin=new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);

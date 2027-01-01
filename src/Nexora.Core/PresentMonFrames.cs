@@ -4,7 +4,8 @@ namespace Nexora.Core;
 
 // Input is emitted by one hash-locked PresentMon CLI. Input is not a trusted assertion of
 // target identity: the adapter separately holds and verifies the live process kernel object.
-internal sealed record PresentMonAcceptedInterval(long RelativeQpc, double PresentMs, int Run);
+internal sealed record PresentMonAcceptedInterval(long RelativeQpc, double PresentMs, int Run)
+{ public long RelativeStartQpc {get;init;} }
 internal sealed record PresentMonPoint(double SecondsFromStart, double Fps, double MeanFrameMs);
 internal sealed record PresentMonFrameSummary(double AverageFps, double? Low1Fps, double? Low01Fps,
     double? PeakWindowFps, int Frames, double CoveredSeconds, int ExcludedIntervals,
@@ -21,6 +22,9 @@ internal readonly record struct PresentMonFrame(long Tick,double IntervalMs);
 internal sealed class PresentMonFrames
 {
     internal const int Limit = 65_536;
+    // Both observed stream and post-capture reports use the same approximately one-second window.
+    internal static bool ValidMeterWindow(double sourceMs,long start,long end,long hz)=>
+        sourceMs is >=1000 and <=1250 && end>start && (end-start)/(double)hz is >=0.95 and <=1.25;
     private readonly string image;
     private readonly int pid;
     private int[]? columns;
@@ -82,7 +86,7 @@ internal sealed class PresentMonFrames
             else runs.Add((a.Tick,b.Tick));
         }
         var values=new List<double>(rows.Count);var trend=new List<PresentMonPoint>();
-        double total=0,bucketMs=0;int bucketFrames=0,run=0,lastRun=-1;
+        double total=0,bucketMs=0;long bucketStart=0;int bucketFrames=0,run=0,lastRun=-1;
         for(int i=1;i<rows.Count;i++)
         {
             var a=rows[i-1];var b=rows[i];
@@ -91,11 +95,13 @@ internal sealed class PresentMonFrames
             while(run<runs.Count && runs[run].End<b.Tick)run++;
             if(run==runs.Count || a.Tick<runs[run].Start)continue;
             if(run!=lastRun){bucketMs=0;bucketFrames=0;lastRun=run;}
-            accepted.Add(new(b.Tick-focus[0].Tick,b.IntervalMs,run));
+            accepted.Add(new(b.Tick-focus[0].Tick,b.IntervalMs,run){RelativeStartQpc=a.Tick-focus[0].Tick});
+            if(bucketFrames==0)bucketStart=a.Tick;
             total+=b.IntervalMs;values.Add(b.IntervalMs);bucketMs+=b.IntervalMs;bucketFrames++;
             if(bucketMs>=1000)
             {
-                trend.Add(new((b.Tick-focus[0].Tick)/(double)frequency,1000*bucketFrames/bucketMs,bucketMs/bucketFrames));
+                if(ValidMeterWindow(bucketMs,bucketStart,b.Tick,frequency))
+                    trend.Add(new((b.Tick-focus[0].Tick)/(double)frequency,1000*bucketFrames/bucketMs,bucketMs/bucketFrames));
                 bucketMs=0;bucketFrames=0;
             }
         }

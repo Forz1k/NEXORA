@@ -15,29 +15,37 @@ def close(got, expected):
 def audit(receipt_path, intervals_path):
     receipt = json.loads(Path(receipt_path).read_text(encoding="utf-8-sig"))
     raw = json.loads(Path(intervals_path).read_text(encoding="utf-8-sig"))
-    assert raw["schema"] in (1, 2) and set(raw) == ({"schema", "frequency", "accepted", "online"} if raw["schema"] == 2 else {"schema", "frequency", "accepted"})
+    assert raw["schema"] in (1, 2, 3) and set(raw) == ({"schema", "frequency", "accepted", "online"} if raw["schema"] >= 2 else {"schema", "frequency", "accepted"})
     assert receipt["passed"] and receipt["positive"] == "measured-window"
     freq, rows, summary = raw["frequency"], raw["accepted"], receipt["summary"]
     assert type(freq) is int and 0 < freq <= 10**12
     assert 2 <= len(rows) == summary["Frames"] <= 65536
     trend = []
-    grouped, ms, prev_q, prev_group = [], [], -1, -1
+    ms, prev_q, prev_group = [], -1, -1
+    block_ms, block_n, first_q = 0., 0, None
     for row in rows:
-        assert set(row) == {"RelativeQpc", "PresentMs", "Run"}
+        assert set(row) == ({"RelativeStartQpc", "RelativeQpc", "PresentMs", "Run"} if raw["schema"]==3 else {"RelativeQpc", "PresentMs", "Run"})
         current, frame, group = row["RelativeQpc"], row["PresentMs"], row["Run"]
         assert type(current) is int and current > prev_q and 0 <= current <= freq * 60
         assert type(group) is int and group >= max(0, prev_group)
         assert type(frame) in (int, float) and math.isfinite(frame) and frame > 0
         if group != prev_group:
-            grouped.clear()
+            block_ms,block_n = 0.,0
         elif abs((current - prev_q) * 1000 / freq - frame) > 0.25000001:
             raise ValueError("unaccounted frame interval inside contiguous run")
         ms.append(frame)
-        grouped.append(frame)
-        if sum(grouped) >= 1000:
-            dt = sum(grouped) / len(grouped)
-            trend.append((current / freq, 1000 / dt, dt))
-            grouped.clear()
+        if raw["schema"] == 3:
+            begin = row["RelativeStartQpc"]
+            assert type(begin) is int and 0 <= begin < current and (group!=prev_group or begin==prev_q)
+            assert abs((current-begin)*1000/freq-frame) <= .25000001
+            if block_n == 0: first_q = begin
+        block_ms += frame; block_n += 1
+        if block_ms >= 1000:
+            # Historical receipts v1/v2 keep their former unbounded upper interval; never reinterpret an archive.
+            if raw["schema"] != 3 or (block_ms <= 1250 and .95 <= (current-first_q)/freq <= 1.25):
+                dt = block_ms/block_n
+                trend.append((current/freq, 1000/dt, dt))
+            block_ms,block_n = 0.,0
         prev_q, prev_group = current, group
     close(summary["AverageFps"], 1000 * len(ms) / math.fsum(ms))
     close(summary["CoveredSeconds"], math.fsum(ms) / 1000)
@@ -50,7 +58,7 @@ def audit(receipt_path, intervals_path):
     for point, calculated in zip(summary["Trend"], trend):
         for key, value in zip(("SecondsFromStart", "Fps", "MeanFrameMs"), calculated):
             close(point[key], value)
-    if raw["schema"] == 2:
+    if raw["schema"] >= 2:
         assert 3 <= len(raw["online"]) == receipt["distinct_online_qpc_windows"] <= 60
         previous_end = -1
         for observed in raw["online"]:
@@ -64,6 +72,7 @@ def audit(receipt_path, intervals_path):
             assert abs((section[0]["RelativeQpc"]-start)*1000/freq-section[0]["PresentMs"]) <= .25000001
             total = math.fsum(r["PresentMs"] for r in section)
             assert total >= 999.99999
+            if raw["schema"]==3: assert total <= 1250.00001 and .95 <= (end-start)/freq <= 1.25
             close(observed["fps"], 1000*len(section)/total)
             close(observed["mean"], total/len(section))
             previous_end = end

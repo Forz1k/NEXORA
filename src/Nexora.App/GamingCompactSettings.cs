@@ -1,0 +1,36 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using Nexora.Core;
+namespace Nexora.App;
+public partial class MainWindow{
+    private static readonly string[] CompactNames=["Без показателя","Present FPS","Время кадра · мс","Длительность сессии","Часы Windows"];
+    private readonly ComboBox[] compactSlots=Enumerable.Range(0,3).Select(_=>new ComboBox{ItemsSource=CompactNames,MinWidth=110,Margin=new(0,2,6,2)}).ToArray();
+    private readonly CheckBox hideGameMetrics=new(){Content="Скрывать игровой контекст этого профиля"};
+    private readonly Button applyCompact=new(){Content="Применить к профилю",HorizontalAlignment=HorizontalAlignment.Left};
+    private readonly TextBlock compactFeedback=new(){TextWrapping=TextWrapping.Wrap};
+    private void InstallCompactSettings(){
+        var box=new StackPanel{Margin=new(8,3,7,5)};
+        box.Children.Add(ReportLabel("Выбери до трёх разных показателей в порядке важности. В узком острове первыми остаются более важные. Пустой список возвращает адаптивную компоновку.",12,"Muted"));
+        for(int i=0;i<compactSlots.Length;i++){var line=new WrapPanel();line.Children.Add(ReportLabel($"Приоритет {i+1}   ",13,"Ink"));line.Children.Add(compactSlots[i]);box.Children.Add(line);}
+        hideGameMetrics.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");box.Children.Add(hideGameMetrics);box.Children.Add(applyCompact);box.Children.Add(compactFeedback);
+        box.Children.Add(ReportLabel("Пинг игрового сервера, потери, jitter и температура CPU недоступны без подтверждённого источника. FPS и время кадра требуют отдельного замера. Настройки не включают мониторинг.",12,"Muted"));
+        GameRuleContents.Children.Add(new Expander{Header="Показатели компактного острова",Content=box,Margin=new(0,4,0,3)});
+        applyCompact.Click+=(_,_)=>{
+            if(syncingHub||!CanEditGames||SelectedGame is not {} p||!GamingHubSessions.IsSupported(p))return;
+            ushort order;try{order=GamingCompactProfile.Pack(compactSlots.Select(x=>Math.Max(0,x.SelectedIndex)));}
+            catch(ArgumentOutOfRangeException){compactFeedback.Text="Выбери разные показатели. Настройки не изменены.";return;}
+            var next=p with{CompactPriority=order,HideGamingContext=hideGameMetrics.IsChecked==true};
+            if(!SaveGameLibrary(gameLibrary.Put(next))){compactFeedback.Text="Не удалось сохранить; действуют прежние настройки.";return;}
+            // Presentation-only changes do not reset existing observation, the Boost hold or its history.
+            SyncGameBoost(p.Executable);RefreshPublishedProfile();compactFeedback.Text="Сохранено в выбранном игровом профиле.";
+        };
+    }
+    private void SyncCompactSettings(GameProfile? p){
+        bool allow=CanEditGames&&p!=null&&GamingHubSessions.IsSupported(p);var ids=GamingCompactProfile.Slots(p?.CompactPriority??0);
+        for(int i=0;i<3;i++){compactSlots[i].IsEnabled=allow;compactSlots[i].SelectedIndex=ids[i];}
+        hideGameMetrics.IsEnabled=applyCompact.IsEnabled=allow;hideGameMetrics.IsChecked=p?.HideGamingContext==true;compactFeedback.Text="";
+    }
+    private void RefreshPublishedProfile(){if(SelectedGame?.HideGamingContext==true&&hubLifecycle.OwnsEndingProfile(SelectedGame))hubLifecycle.Revoke();PublishGamingIslandContext();}
+}
