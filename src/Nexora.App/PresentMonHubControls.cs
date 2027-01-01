@@ -18,6 +18,8 @@ public partial class MainWindow
     private CancellationTokenSource? measureToken;
     private bool frameControlsInstalled;
     private readonly CheckBox liveFrameOpt=new(){Content="Показывать Present FPS во время замера (30 с)",Margin=new(0,6,0,2)};
+    private readonly CheckBox frameAdvisories=new(){Content="Сообщать о заметных изменениях ритма кадров",Margin=new(0,2,0,2)};
+    private CancellationTokenSource? advisoryLease;
     // One coalescing UI slot per measurement; stale callbacks cannot recreate a retired choice.
     private sealed record MeterDelivery(FrameChoice Choice,StreamFrameView? View);
     private MeterDelivery? pendingFrames,visibleFrames;
@@ -48,10 +50,12 @@ public partial class MainWindow
         if(frameControlsInstalled)return;frameControlsInstalled=true;InstallGamingIslandSource(target);
         target.Children.Add(new TextBlock{Text="Измерение PresentMon · только выбранная игра, без записи экрана. После запуска вернись в игру. Результат относится к этой выборке, а не ко всей сессии.",TextWrapping=TextWrapping.Wrap});
         liveFrameOpt.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
-        target.Children.Add(frameTarget);target.Children.Add(liveFrameOpt);target.Children.Add(frameMeasure);target.Children.Add(frameReceipt);
+        target.Children.Add(frameTarget);target.Children.Add(liveFrameOpt);frameAdvisories.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
+        target.Children.Add(frameAdvisories);target.Children.Add(frameMeasure);target.Children.Add(frameReceipt);
         frameTarget.SelectionChanged+=(_,_)=>frameMeasure.IsEnabled=measureToken!=null || frameTarget.SelectedItem is FrameChoice;
+        frameAdvisories.Unchecked+=(_,_)=>{advisoryLease?.Cancel();if(measureToken!=null)frameAdvisories.IsEnabled=false;PublishGamingIslandContext();};
         liveFrameOpt.Unchecked+=(_,_)=>{
-            visibleFrames=null;
+            advisoryLease?.Cancel();visibleFrames=null;
             if(measureToken!=null){liveFrameOpt.IsEnabled=false;frameReceipt.Text="Текущее значение FPS скрыто. Замер продолжается.";}
             PublishGamingIslandContext();
         };
@@ -63,6 +67,9 @@ public partial class MainWindow
             }
             if(frameTarget.SelectedItem is not FrameChoice pick || !FrameChoiceIsCurrent(pick))return;
             using var cancel=new CancellationTokenSource();measuring=pick;measureToken=cancel;
+            bool alerts=liveFrameOpt.IsChecked==true && frameAdvisories.IsChecked==true;
+            using var events=alerts?CancellationTokenSource.CreateLinkedTokenSource(cancel.Token):null;
+            advisoryLease=events;frameAdvisories.IsEnabled=alerts;
             frameMeasure.Content="Остановить измерение";frameTarget.IsEnabled=false;
             // A capture started without a live callback cannot acquire one halfway through.
             // A capture started with one can still be revoked immediately; next click is a new choice.
@@ -71,7 +78,7 @@ public partial class MainWindow
             try
             {
                 var result=liveFrameOpt.IsChecked==true
-                    ?await PresentMonGameCapture.RunLiveWindowAsync(pick.Image,pick.Generation,v=>DeliverFrameView(pick,v),cancel.Token)
+                    ?await PresentMonGameCapture.RunLiveAdvisoryWindowAsync(pick.Image,pick.Generation,v=>DeliverFrameView(pick,v),cancel.Token,alerts?new GamingEventScope(pick.Session,pick.Generation):null,events?.Token??default)
                     :await PresentMonGameCapture.RunAsync(pick.Image,pick.Generation,cancel.Token);
                 if(cancel.IsCancellationRequested || !FrameChoiceIsCurrent(pick))frameReceipt.Text="Измерение отменено. Данные не сохранены.";
                 else if(result.Summary is {} s)
@@ -95,7 +102,7 @@ public partial class MainWindow
             }
             finally
             {
-                visibleFrames=null;measuring=null;measureToken=null;liveFrameOpt.IsEnabled=true;frameMeasure.Content="Измерить FPS · 30 с";frameTarget.IsEnabled=true;SyncFrameCaptureTargets();
+                advisoryLease=null;frameAdvisories.IsEnabled=true;visibleFrames=null;measuring=null;measureToken=null;liveFrameOpt.IsEnabled=true;frameMeasure.Content="Измерить FPS · 30 с";frameTarget.IsEnabled=true;SyncFrameCaptureTargets();
             }
         };
         SyncFrameCaptureTargets();

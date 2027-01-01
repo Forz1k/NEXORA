@@ -1,13 +1,13 @@
 name: Gaming Island native gallery and fixed K regression
 on:
   push:
-    branches: [feature/gaming-hub-v1-island-snapshot]
+    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts]
 permissions:
   contents: read
 jobs:
   gallery:
     runs-on: windows-2025
-    timeout-minutes: 18
+    timeout-minutes: 24
     defaults:
       run:
         shell: pwsh
@@ -33,11 +33,24 @@ jobs:
           if($LASTEXITCODE){throw 'Gallery/geometry failed'}
           dotnet run --project tests/gaming-island/GalleryProbe.csproj -c Release -p:TreatWarningsAsErrors=true "-p:NexoraIslandFile=$exe" "-p:NexoraIslandSha256=$sha"
           if($LASTEXITCODE){throw 'Studio reader integration failed'}
+      - name: E5 synthetic private projection on the real owned HWND, no game or external screen
+        if: github.ref == 'refs/heads/feature/gaming-hub-v5-live-alerts'
+        run: |
+          $env:NX_GH5_OWNED='1'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'GH5-EmptyLocal'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA -ErrorAction Stop | Out-Null
+          $filter='tray::island::paint::gaming::live_qa::verified_private_pixels_stable_geometry_no_focus'
+          cargo +1.100.1 test --locked --release --target x86_64-pc-windows-msvc --manifest-path native/media-experiment/Cargo.toml --bin nexora-host $filter -- --exact --ignored --test-threads=1
+          if($LASTEXITCODE){throw 'Owned HWND frame, focus, privacy guard or cleanup failed'}
+          python -B tests/gaming-island/live_artifacts.py (Join-Path $env:RUNNER_TEMP 'gaming-owned-live-ui')
+          if($LASTEXITCODE){throw 'Native source image set, HUD comparisons or image encoding failed'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: GamingIsland-OwnedWindow-Preview
           path: |
+            ${{ runner.temp }}/gaming-owned-live-ui/*.png
+            ${{ runner.temp }}/gaming-owned-live-ui/*.json
             ${{ runner.temp }}/GamingGallery/start.png
             ${{ runner.temp }}/GamingGallery/compact.png
             ${{ runner.temp }}/GamingGallery/expanded.png

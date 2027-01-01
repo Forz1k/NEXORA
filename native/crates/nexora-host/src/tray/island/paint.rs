@@ -422,7 +422,7 @@ pub(super) fn render(dc: Raw,w:Raw,d:&Data){
     // Neither a reveal on the owner's screen nor consent to clipboard access
     // grants an external print DC access. Refuse the whole page in ALL states,
     // including during teardown, in every build. Never change the caller's DC.
-    if d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload(){return}
+    if d.live_gaming.get().is_some()||d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload(){return}
     #[cfg(feature="gsmtc-media")]
     if d.privacy.enabled()&&!d.reference_scene(){return}
     render_without_action_authority(dc,w,d);
@@ -1170,15 +1170,21 @@ impl PassiveStyle{
     }
 }
 // The compact model contains no preview values, identifiers or executable names.
-fn live_game_caption(sample: Option<(u32,Option<u16>,std::time::Instant)>, now:std::time::Instant)->Option<String>{
-    let (seconds,fps,at)=sample?;
-    if now.checked_duration_since(at)? >= std::time::Duration::from_secs(6){return None}
-    Some(match fps{
+#[link(name="kernel32")]
+unsafe extern "system" { fn GetTickCount64()->u64; }
+pub(super) fn visible_game(d:&Data)->Option<super::gaming_snapshot::View>{
+    d.live_gaming.get().and_then(|s|s.project(unsafe{GetTickCount64()})).map(|v|v.0)
+}
+fn live_game_caption(seconds:u32,fps:Option<u16>)->String{
+    match fps{
         Some(n)=>format!("{} FPS",(u32::from(n)+5)/10),
         None if seconds>=86_400=>format!("{} д",seconds/86_400),
         None if seconds>=3_600=>format!("{}:{:02} ч",seconds/3_600,(seconds/60)%60),
         None=>format!("{:02}:{:02}",seconds/60,seconds%60),
-    })
+    }
+}
+fn event_label(kind:u8)->(&'static str,u32){
+    match kind{1=>("Спад",0xf4b364),2=>("Норма",0x8fe6ae),3=>("Ритм",0xf4b364),_=>("Игра",0xbda2ff)}
 }
 fn live_game_lanes(c:Rect,hc:bool)->(i32,i32,i32){
     let left=c.l+if c.r-c.l>=88&&!hc{38}else{5};
@@ -1188,16 +1194,12 @@ fn live_game_lanes(c:Rect,hc:bool)->(i32,i32,i32){
 mod gaming_live_tests{
     use super::*;
     #[test]fn no_fabricated_fps_on_loss_or_stale(){
-        use std::time::{Duration,Instant};
-        let now=Instant::now();
-        assert_eq!(live_game_caption(None,now),None);
-        assert_eq!(live_game_caption(Some((354,None,now)),now).as_deref(),Some("05:54"));
-        assert_eq!(live_game_caption(Some((4169,None,now)),now).as_deref(),Some("1:09 ч"));
-        for (x,expected) in [(0,"0 FPS"),(90,"9 FPS"),(990,"99 FPS"),(9990,"999 FPS")]{
-            let sample=Some((354,Some(x),now));
-            assert_eq!(live_game_caption(sample,now+Duration::from_millis(5999)).as_deref(),Some(expected));
-            assert_eq!(live_game_caption(sample,now+Duration::from_secs(6)),None);
+        assert_eq!(live_game_caption(354,None),"05:54");
+        assert_eq!(live_game_caption(4169,None),"1:09 ч");
+        for (x,expected) in [(0,"0 FPS"),(90,"9 FPS"),(990,"99 FPS"),(9990,"999 FPS")] {
+            assert_eq!(live_game_caption(354,Some(x)),expected);
         }
+        // Source timestamp expiry (incl. 6s legacy context and 2s detail) covered by mixed-version wire tests.
     }
     #[test]fn digit_width_never_changes_anchor_or_reserves_another_lane(){
         let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
@@ -1299,9 +1301,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if c.r-c.l>=88 && !hc {
             let _=glass::mark(dc,dp(c.l+12),dp((c.t+c.b)/2-10),dp(20));
         }
-        if let Some(sample)=d.live_gaming.get() && let Some(value)=live_game_caption(Some(sample),std::time::Instant::now()) {
+        if let Some(sample)=visible_game(d) {
+            let value=live_game_caption(sample.seconds,sample.fps10);
             let (left,start,end)=live_game_lanes(c,hc);
-            label(dc,"Игра",rect(left,c.t,start-1,c.b),dp(12),600,ink);
+            let (caption,color)=event_label(sample.alert.map_or(0,|a|a.kind));
+            label(dc,caption,rect(left,c.t,start-1,c.b),dp(12),600,if hc||sample.alert.is_none(){ink}else{theme(color,8)});
             if let Some((number,unit))=value.rsplit_once(' '){
                 label_right(dc,number,rect(start,c.t,end-27,c.b),dp(13),600,ink);
                 label_right(dc,unit,rect(end-25,c.t,end,c.b),dp(11),500,ink);
@@ -2005,7 +2009,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 }
                 let divider=rect(30,239,w-30,240);
                 if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,45));}
-                public_txt("GPU и VRAM · Нет измерений",30,244,w-30,270,12,400,low);
+                if let Some(game)=visible_game(d) && (game.mean100.is_some() || game.alert.is_some()){
+                    let left=game.mean100.map(|n|format!("Интервал Present: {:.1} мс",f64::from(n)/100.).replace('.',","))
+                        .unwrap_or_else(||"Интервал Present: —".into());
+                    if let Some(alert)=game.alert{
+                        let (word,color)=event_label(alert.kind);
+                        let right=format!("{word}: {:.1} → {:.1} мс",f64::from(alert.baseline10)/10.,f64::from(alert.observed10)/10.).replace('.',",");
+                        txt(&left,30,244,w/2+12,270,11,500,ink);
+                        label_right(dc,&right,rect(w/2+14,244,w-30,270),dp(11),600,if hc{ink}else{theme(color,8)});
+                    }else{txt(&left,30,244,w-30,270,12,500,ink);}
+                }else{public_txt("GPU и VRAM · Нет измерений",30,244,w-30,270,12,400,low);}
             }else{
                 let cards=scene::pc_cards(w);
                 for (r,(title,value,fraction,color)) in cards.into_iter().zip([

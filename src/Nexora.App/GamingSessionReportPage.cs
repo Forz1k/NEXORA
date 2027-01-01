@@ -43,7 +43,7 @@ public partial class MainWindow
         if(!safeMode || CanEditGames || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
            Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
-           Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v3-measured-reports")
+           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v3-measured-reports" or "refs/heads/feature/gaming-hub-v5-live-alerts"))
             throw new InvalidOperationException("Isolated report smoke only");
         var temp=Environment.GetEnvironmentVariable("RUNNER_TEMP")??throw new InvalidOperationException();
         var source=new GameLibraryStore(Path.Combine(temp,"nx-gh-measured-report"));var before=savedHub;var prior=storedWindows;

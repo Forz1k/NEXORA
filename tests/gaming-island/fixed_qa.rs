@@ -29,11 +29,14 @@ fn rev(dir:&Path,args:&[&str])->String{
     String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
 }
 const BRANCH:&str="refs/heads/feature/gaming-hub-v1-island-snapshot";
+fn gaming_test_branch()->&'static str {
+    if std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/feature/gaming-hub-v5-live-alerts"){"refs/heads/feature/gaming-hub-v5-live-alerts"}else{BRANCH}
+}
 const K:&str="e474b119d70181064c284e8b1d03305121464fd9";
 const KT:&str="d2736f1043e41fd55a99d9a20d39f8bcd49598c8";
 fn scope()->PathBuf {
     for (name,value) in [("GITHUB_ACTIONS","true"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
-        ("GITHUB_EVENT_NAME","push"),("GITHUB_REF",BRANCH),("RUNNER_ENVIRONMENT","github-hosted"),
+        ("GITHUB_EVENT_NAME","push"),("GITHUB_REF",gaming_test_branch()),("RUNNER_ENVIRONMENT","github-hosted"),
         ("RUNNER_OS","Windows"),("RUNNER_ARCH","X64"),("NEXORA_ISLAND_HOSTED_HWND","1")] {
         assert_eq!(std::env::var(name).as_deref(),Ok(value),"{name}");
     }

@@ -22,14 +22,14 @@ public partial class MainWindow
         hubRecoveryChoice.ToolTip="Не чаще одного раза в минуту при обычной игре. При перезапуске простой не прибавляется. Кадры и датчики в контрольную точку не входят.";
         GameRuleContents.Children.Add(hubRecoveryChoice);
         hubRecoveryChoice.Click+=(_,_)=>{
-            if(syncingHub||!CanEditGames||recoveryUnavailable||SelectedGame is not {RecordSessions:true} p)return;
+            if(syncingHub||!CanEditGames||recoveryUnavailable||SelectedGame is not {RecordSessions:true} p||p.WorkerGrant!=Guid.Empty)return;
             Guid grant=hubRecoveryChoice.IsChecked==true?Guid.NewGuid():Guid.Empty;
             ConfigureGameLibrary(gameLibrary.Put(p with{RecoveryGrant=grant}),p.Executable);
         };
     }
     private void SyncHubRecoveryControl(GameProfile? p)
     {
-        hubRecoveryChoice.IsEnabled=CanEditGames&&!hubHistoryDamaged&&!recoveryUnavailable&&p is {RecordSessions:true}&&GamingHubSessions.IsSupported(p);
+        hubRecoveryChoice.IsEnabled=CanEditGames&&!hubHistoryDamaged&&!recoveryUnavailable&&p is {RecordSessions:true}&&p.WorkerGrant==Guid.Empty&&GamingHubSessions.IsSupported(p);
         hubRecoveryChoice.IsChecked=p is {RecordSessions:true}&&p.RecoveryGrant!=Guid.Empty;
     }
     private void InitializeHubCheckpoints()

@@ -198,3 +198,6 @@ mod tests{
         assert!( (0..super::COUNT).map(|id|{let(w,h,_)=super::geom(id);w*h*4}).sum::<i32>()<16_000_000);
     }
 }
+
+#[cfg(all(test,feature="gsmtc-media"))]
+mod live_qa;

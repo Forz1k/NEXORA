@@ -1,5 +1,6 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
+pub(in crate::tray) mod gaming_snapshot;
 mod behavior;
 mod keyboard;
 mod route_cycle;
@@ -459,7 +460,7 @@ struct Data {
     system_reduced: Cell<bool>,
     suppressed: Cell<bool>,
     game: Cell<bool>,
-    live_gaming: Cell<Option<(u32,Option<u16>,Instant)>>,
+    live_gaming: Cell<Option<gaming_snapshot::Snapshot>>,
     suspended: Cell<bool>,
     position: Cell<u8>,
     page: Cell<Page>,
@@ -2458,11 +2459,9 @@ impl Island {
     /// changing window visibility/size/focus, driver access, or enabling any profile.
     #[cfg(nexora_gaming_pair_probe)]
     pub(in crate::tray) fn qualify_owned_gaming_paint(&self)->std::io::Result<()>{gaming_pair_proof::write(self)}
-    pub(in crate::tray) fn set_live_gaming(&self, sample: Option<(u32, Option<u16>)>) {
-        let next=sample.filter(|(sec,_)|*sec<=31_536_000).map(|(sec,fps)|(sec,fps,Instant::now()));
-        let prior=self.data.live_gaming.replace(next);
-        if prior.map(|(s,f,_)|(s,f))!=next.map(|(s,f,_)|(s,f)) ||
-            prior.is_some_and(|(_,_,at)|at.elapsed().as_secs()>=6) {
+    pub(in crate::tray) fn set_live_gaming(&self, sample: Option<gaming_snapshot::Snapshot>,pixels_changed:bool) {
+        let prior=self.data.live_gaming.replace(sample);
+        if pixels_changed || (prior.is_some() && sample.is_none()) {
             self.data.prepared.borrow_mut().take();
             self.data.redraw();
         }

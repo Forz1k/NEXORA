@@ -3,6 +3,7 @@ internal static class GamingReportChecks
 {
     internal static void Run(string root)
     {
+        GamingSmartEventChecks.Run();
         static void Check(bool success,string label){if(!success)throw new Exception(label);}
         var ms=new List<PresentMonAcceptedInterval>();long at=0;
         void Add(int frames,int dt,int run=0){for(int i=0;i<frames;i++){at+=dt;ms.Add(new(at,dt,run));}}
