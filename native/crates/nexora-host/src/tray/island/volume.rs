@@ -197,10 +197,10 @@ impl Com<EnumeratorVtbl> {
         };
         Self::exact(hr, p)
     }
-    fn default_flow(&self, flow:i32) -> Result<Com<DeviceVtbl>,Hr> {
-        let mut p=null_mut();
-        let hr=unsafe{(self.table().default_endpoint)(self.raw(),flow,E_MULTIMEDIA,&mut p)};
-        Com::exact(hr,p).ok_or(if hr<0{hr}else{E_FAIL})
+    fn default_flow(&self, flow: i32) -> Result<Com<DeviceVtbl>, Hr> {
+        let mut p = null_mut();
+        let hr = unsafe { (self.table().default_endpoint)(self.raw(), flow, E_MULTIMEDIA, &mut p) };
+        Com::exact(hr, p).ok_or(if hr < 0 { hr } else { E_FAIL })
     }
     fn default_render(&self) -> Option<Com<DeviceVtbl>> {
         self.default_flow(E_RENDER).ok()
@@ -312,37 +312,72 @@ pub(super) fn query() -> Option<Snapshot> {
 }
 /// Read the default multimedia capture endpoint mute bit. This opens no stream,
 /// requests no permission, enumerates no other device, and writes no setting.
-fn capture_error(hr:Hr)->crate::island_system_status::CaptureEndpoint {
+fn capture_error(hr: Hr) -> crate::island_system_status::CaptureEndpoint {
     use crate::island_system_status::CaptureEndpoint as State;
-    if hr==E_NOTFOUND {State::NoDefaultEndpoint}else{State::Unavailable}
+    if hr == E_NOTFOUND {
+        State::NoDefaultEndpoint
+    } else {
+        State::Unavailable
+    }
 }
-fn capture_result(hr:Hr,muted:i32,same_default:bool)->crate::island_system_status::CaptureEndpoint {
+fn capture_result(
+    hr: Hr,
+    muted: i32,
+    same_default: bool,
+) -> crate::island_system_status::CaptureEndpoint {
     use crate::island_system_status::CaptureEndpoint as State;
-    if hr<0 || !same_default {State::Unavailable}else if muted==0{State::Unmuted}else{State::Muted}
+    if hr < 0 || !same_default {
+        State::Unavailable
+    } else if muted == 0 {
+        State::Unmuted
+    } else {
+        State::Muted
+    }
 }
-fn capture_mute_status()->crate::island_system_status::CaptureEndpoint {
+fn capture_mute_status() -> crate::island_system_status::CaptureEndpoint {
     use crate::island_system_status::CaptureEndpoint as State;
-    let Some(_apartment)=Apartment::open() else{return State::Unavailable};
-    let Some(enumerator)=Com::<EnumeratorVtbl>::new() else{return State::Unavailable};
-    let device=match enumerator.default_flow(E_CAPTURE){
-        Ok(device)=>device,
-        Err(hr)=>return capture_error(hr),
+    let Some(_apartment) = Apartment::open() else {
+        return State::Unavailable;
+    };
+    let Some(enumerator) = Com::<EnumeratorVtbl>::new() else {
+        return State::Unavailable;
+    };
+    let device = match enumerator.default_flow(E_CAPTURE) {
+        Ok(device) => device,
+        Err(hr) => return capture_error(hr),
     };
     // The identifier stays ephemeral and never leaves this exact endpoint fence.
-    let Some(id)=device.id() else{return State::Unavailable};
-    let Some(endpoint)=device.endpoint() else{return State::Unavailable};
-    let mut muted=0i32;
-    let hr=unsafe{(endpoint.table().get_mute)(endpoint.raw(),&mut muted)};
-    if hr<0{return capture_result(hr,muted,false);}
-    let same=enumerator.default_flow(E_CAPTURE).ok().and_then(|next|next.id()).as_deref()==Some(id.as_ref());
-    capture_result(hr,muted,same)
+    let Some(id) = device.id() else {
+        return State::Unavailable;
+    };
+    let Some(endpoint) = device.endpoint() else {
+        return State::Unavailable;
+    };
+    let mut muted = 0i32;
+    let hr = unsafe { (endpoint.table().get_mute)(endpoint.raw(), &mut muted) };
+    if hr < 0 {
+        return capture_result(hr, muted, false);
+    }
+    let same = enumerator
+        .default_flow(E_CAPTURE)
+        .ok()
+        .and_then(|next| next.id())
+        .as_deref()
+        == Some(id.as_ref());
+    capture_result(hr, muted, same)
 }
 /// Existing output query reused, with its identity fence and no setter call.
-pub(crate) fn system_audio_status()->(crate::island_system_status::CaptureEndpoint,crate::island_system_status::OutputEndpoint) {
+pub(crate) fn system_audio_status() -> (
+    crate::island_system_status::CaptureEndpoint,
+    crate::island_system_status::OutputEndpoint,
+) {
     use crate::island_system_status::OutputEndpoint as Output;
-    let capture=capture_mute_status();
-    let output=query().map_or(Output::Unavailable,|value|Output::Available{percent:value.state.display_percent() as u8,muted:value.state.muted()});
-    (capture,output)
+    let capture = capture_mute_status();
+    let output = query().map_or(Output::Unavailable, |value| Output::Available {
+        percent: value.state.display_percent() as u8,
+        muted: value.state.muted(),
+    });
+    (capture, output)
 }
 pub(super) fn apply(expected: &Snapshot, command: Command, valid: impl Fn() -> bool) -> Outcome {
     if !valid() {
@@ -466,12 +501,12 @@ mod hosted {
     #[test]
     fn capture_result_never_treats_failure_or_stale_endpoint_as_mute_state() {
         use crate::island_system_status::CaptureEndpoint as State;
-        assert_eq!(capture_error(E_NOTFOUND),State::NoDefaultEndpoint);
-        assert_eq!(capture_error(E_FAIL),State::Unavailable);
-        assert_eq!(capture_result(0,1,true),State::Muted);
-        assert_eq!(capture_result(0,0,true),State::Unmuted);
-        assert_eq!(capture_result(0,1,false),State::Unavailable);
-        assert_eq!(capture_result(E_FAIL,0,true),State::Unavailable);
+        assert_eq!(capture_error(E_NOTFOUND), State::NoDefaultEndpoint);
+        assert_eq!(capture_error(E_FAIL), State::Unavailable);
+        assert_eq!(capture_result(0, 1, true), State::Muted);
+        assert_eq!(capture_result(0, 0, true), State::Unmuted);
+        assert_eq!(capture_result(0, 1, false), State::Unavailable);
+        assert_eq!(capture_result(E_FAIL, 0, true), State::Unavailable);
     }
     #[test]
     fn volume_vtable_slots_match_sdk() {

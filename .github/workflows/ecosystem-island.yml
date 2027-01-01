@@ -1,7 +1,7 @@
 name: Native Island entry point
 on:
   push:
-    branches: [feature/nexora-island-session, integration/intelligent-desktop-v26]
+    branches: [feature/nexora-island-session, integration/intelligent-desktop-v26, feature/gaming-hub-v14-integration-qualification]
     paths: ['native/**', 'setup/ecosystem-island/**', '.github/workflows/ecosystem-island.yml']
   workflow_dispatch:
 permissions:

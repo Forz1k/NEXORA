@@ -1,20 +1,37 @@
 //! Optional native Windows tray for an already-known, pinned Studio package.
 //! Its tray and explicit Island act on the same launcher. The named protocol remains read-only.
-mod desktop;
-mod clipboard_worker;
 mod clipboard_broker;
 mod clipboard_session;
+mod clipboard_worker;
+mod desktop;
 mod island_package_route;
 mod presentmon_watch;
-pub(crate) fn run_profile_trace_watch(owner:u32,identity:&str)->u8{presentmon_watch::run_profile(owner,identity)}
-pub(crate) fn run_short_trace_watch(owner:u32,identity:&str)->u8{presentmon_watch::run_short(owner,identity)}
-#[cfg(nexora_pm_watch_qa)] pub(crate) fn run_trace_watch_qa(owner:u32,identity:&str)->u8{presentmon_watch::run_qa(owner,identity)}
-pub(crate) fn run_verified_island_session(owner:u32,identity:&str)->u8{island_package_route::run(owner,identity)}
-pub(crate) fn run_verified_island_gaming_session(owner:u32,identity:&str)->u8{island_package_route::run_gaming(owner,identity)}
-pub(crate) fn run_gaming_preview()->u8{island::run_gaming_preview()}
-pub(crate) fn run_clipboard_worker()->u8{clipboard_worker::child_main()}
+pub(crate) fn run_profile_trace_watch(owner: u32, identity: &str) -> u8 {
+    presentmon_watch::run_profile(owner, identity)
+}
+pub(crate) fn run_short_trace_watch(owner: u32, identity: &str) -> u8 {
+    presentmon_watch::run_short(owner, identity)
+}
+#[cfg(nexora_pm_watch_qa)]
+pub(crate) fn run_trace_watch_qa(owner: u32, identity: &str) -> u8 {
+    presentmon_watch::run_qa(owner, identity)
+}
+pub(crate) fn run_verified_island_session(owner: u32, identity: &str) -> u8 {
+    island_package_route::run(owner, identity)
+}
+pub(crate) fn run_verified_island_gaming_session(owner: u32, identity: &str) -> u8 {
+    island_package_route::run_gaming(owner, identity)
+}
+pub(crate) fn run_gaming_preview() -> u8 {
+    island::run_gaming_preview()
+}
+pub(crate) fn run_clipboard_worker() -> u8 {
+    clipboard_worker::child_main()
+}
 #[cfg(nexora_clipboard_hosted_qa)]
-pub(crate) fn qa_clipboard_worker(owner:u32,identity:&str)->u8{clipboard_worker::hosted_qa(owner,identity)}
+pub(crate) fn qa_clipboard_worker(owner: u32, identity: &str) -> u8 {
+    clipboard_worker::hosted_qa(owner, identity)
+}
 mod island;
 pub(crate) use island::system_audio_status;
 pub(crate) fn run_island_session() -> u8 {
@@ -58,10 +75,18 @@ const STOP_WORKER_TIMER: usize = 0x4e54;
 const RESTORE_TIMER: usize = 0x4e53;
 #[cfg(nexora_gaming_worker_menu_qa)]
 fn worker_menu_fixture(isolated: bool) -> bool {
-    isolated && [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
-        ("GITHUB_EVENT_NAME","push"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),
-        ("GITHUB_REF","refs/heads/feature/gaming-hub-v5-live-alerts"),("NEXORA_OWN_WORKER_MENU_QA","1")]
-        .iter().all(|(k,v)|std::env::var(k).as_deref()==Ok(*v))
+    isolated
+        && [
+            ("GITHUB_ACTIONS", "true"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("RUNNER_OS", "Windows"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+            ("GITHUB_REF", "refs/heads/feature/gaming-hub-v5-live-alerts"),
+            ("NEXORA_OWN_WORKER_MENU_QA", "1"),
+        ]
+        .iter()
+        .all(|(k, v)| std::env::var(k).as_deref() == Ok(*v))
 }
 
 use crate::tray_retry::{ShellStep, shell_step};
@@ -610,16 +635,23 @@ unsafe extern "system" fn window_proc(
                 Some(1)
             }
             #[cfg(nexora_gaming_worker_menu_qa)]
-            0x0113 if left==0x5e31 && worker_menu_fixture(context.isolated) => {
+            0x0113 if left == 0x5e31 && worker_menu_fixture(context.isolated) => {
                 // SAFETY: this test-only one-shot is installed on the fixture tray HWND itself.
-                unsafe { KillTimer(window,0x5e31); }
-                if context.signals.icon_ready.load(Ordering::Acquire) { context.start_desktop(); }
+                unsafe {
+                    KillTimer(window, 0x5e31);
+                }
+                if context.signals.icon_ready.load(Ordering::Acquire) {
+                    context.start_desktop();
+                }
                 Some(0)
             }
             #[cfg(nexora_gaming_worker_menu_qa)]
-            0x0113 if left==0x5e32 && worker_menu_fixture(context.isolated) => {
+            0x0113 if left == 0x5e32 && worker_menu_fixture(context.isolated) => {
                 // Bounded lifetime for this one synthetic CI tray only.
-                unsafe { KillTimer(window,0x5e32); PostMessageW(window,CLOSE,0,0); }
+                unsafe {
+                    KillTimer(window, 0x5e32);
+                    PostMessageW(window, CLOSE, 0, 0);
+                }
                 Some(0)
             }
             0x0113 if left == STOP_WORKER_TIMER => {
@@ -819,7 +851,10 @@ fn run(
     if state.persistent && worker_menu_fixture(state.isolated) {
         // Exercise the existing native menu implementation after its pipe is available. The
         // ordinary product never compiles these timers; worker still authenticates exact parent.
-        unsafe { SetTimer(window,0x5e31,4500,null_mut()); SetTimer(window,0x5e32,85000,null_mut()); }
+        unsafe {
+            SetTimer(window, 0x5e31, 4500, null_mut());
+            SetTimer(window, 0x5e32, 85000, null_mut());
+        }
     }
     let mut message = Msg {
         window: null_mut(),

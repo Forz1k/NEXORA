@@ -6,7 +6,7 @@ mod care_worker;
 pub mod island_media_center;
 #[cfg(any(windows, test))]
 mod island_model;
-#[cfg(any(windows,test))]
+#[cfg(any(windows, test))]
 pub mod island_system_status;
 #[cfg(any(windows, test))]
 mod lease;
@@ -144,44 +144,90 @@ fn main() -> ExitCode {
         return ExitCode::from(tray::run_island_session());
     }
     #[cfg(windows)]
-    if let [flag,owner,identity]=&argv[..] && flag=="--owned-island-session-v1" {
-        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
-            .map_or(2,|(p,i)|tray::run_verified_island_session(p,i)));
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-island-session-v1"
+    {
+        return ExitCode::from(
+            owner
+                .to_str()
+                .and_then(|p| p.parse::<u32>().ok())
+                .zip(identity.to_str())
+                .map_or(2, |(p, i)| tray::run_verified_island_session(p, i)),
+        );
     }
     #[cfg(windows)]
-    if let [flag,owner,identity]=&argv[..] && flag=="--owned-island-gaming-session-v1" {
-        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
-            .map_or(2,|(p,i)|tray::run_verified_island_gaming_session(p,i)));
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-island-gaming-session-v1"
+    {
+        return ExitCode::from(
+            owner
+                .to_str()
+                .and_then(|p| p.parse::<u32>().ok())
+                .zip(identity.to_str())
+                .map_or(2, |(p, i)| tray::run_verified_island_gaming_session(p, i)),
+        );
     }
     #[cfg(windows)]
-    if let [flag,owner,identity]=&argv[..] && flag=="--owned-gaming-trace-watch-v1" {
-        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
-            .map_or(2,|(p,i)|tray::run_short_trace_watch(p,i)));
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-gaming-trace-watch-v1"
+    {
+        return ExitCode::from(
+            owner
+                .to_str()
+                .and_then(|p| p.parse::<u32>().ok())
+                .zip(identity.to_str())
+                .map_or(2, |(p, i)| tray::run_short_trace_watch(p, i)),
+        );
     }
     #[cfg(windows)]
-    if let [flag,owner,identity]=&argv[..] && flag=="--owned-gaming-profile-trace-v1" {
-        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
-            .map_or(2,|(p,i)|tray::run_profile_trace_watch(p,i)));
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-gaming-profile-trace-v1"
+    {
+        return ExitCode::from(
+            owner
+                .to_str()
+                .and_then(|p| p.parse::<u32>().ok())
+                .zip(identity.to_str())
+                .map_or(2, |(p, i)| tray::run_profile_trace_watch(p, i)),
+        );
     }
-    #[cfg(all(windows,nexora_pm_watch_qa))]
-    if let [flag,owner,identity]=&argv[..] && flag=="--owned-gaming-trace-watch-qa-v1" {
-        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
-            .map_or(2,|(p,i)|tray::run_trace_watch_qa(p,i)));
+    #[cfg(all(windows, nexora_pm_watch_qa))]
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-gaming-trace-watch-qa-v1"
+    {
+        return ExitCode::from(
+            owner
+                .to_str()
+                .and_then(|p| p.parse::<u32>().ok())
+                .zip(identity.to_str())
+                .map_or(2, |(p, i)| tray::run_trace_watch_qa(p, i)),
+        );
     }
     #[cfg(windows)]
-    if let [flag]=&argv[..] && flag=="--gaming-hub-preview-v1" {
+    if let [flag] = &argv[..]
+        && flag == "--gaming-hub-preview-v1"
+    {
         return ExitCode::from(tray::run_gaming_preview());
     }
     // Child-only fixed endpoint; it rejects ambient/direct invocation
     // before capture unless the true pipe origin and verified package match.
     #[cfg(windows)]
-    if let [flag] = &argv[..] && flag == "--owned-clipboard-worker-v1" {
+    if let [flag] = &argv[..]
+        && flag == "--owned-clipboard-worker-v1"
+    {
         return ExitCode::from(tray::run_clipboard_worker());
     }
-    #[cfg(all(windows,nexora_clipboard_hosted_qa))]
-    if let [flag,owner,identity] = &argv[..] && flag == "--qa-clipboard-package-worker" {
-        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
-            .map_or(2,|(p,i)|tray::qa_clipboard_worker(p,i)));
+    #[cfg(all(windows, nexora_clipboard_hosted_qa))]
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--qa-clipboard-package-worker"
+    {
+        return ExitCode::from(
+            owner
+                .to_str()
+                .and_then(|p| p.parse::<u32>().ok())
+                .zip(identity.to_str())
+                .map_or(2, |(p, i)| tray::qa_clipboard_worker(p, i)),
+        );
     }
     if argv.first().is_some_and(|s| s == "--care-scan-v20") {
         return ExitCode::from(match &argv[..] {
