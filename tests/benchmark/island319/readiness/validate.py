@@ -1,11 +1,21 @@
 """Independent numerical verifier / reducer. Never opens unrelated paths or processes."""
-import csv,math,json,sys
+import csv,math,json,struct,itertools,sys
 from pathlib import Path
 D=Path(sys.argv[1]);mode=sys.argv[2];out=Path(sys.argv[3]);success=mode=='numeric';assert mode in ('numeric','counters')
 assert set(p.name for p in D.iterdir())=={'resources.csv','presents.csv','scopes.csv','summary.csv','COMPLETE.txt'}
 assert sum(p.stat().st_size for p in D.iterdir())<1<<20
-assert 'owned_hwnd_destroyed=1' in (D/'COMPLETE.txt').read_text();rows=lambda n:list(csv.DictReader((D/(n+'.csv')).open()))
+assert (D/'COMPLETE.txt').read_text().strip()==f'FIXTURE_COMPLETE owned_hwnd_destroyed=1 cycles_each=3 mode={mode}';rows=lambda n:list(csv.DictReader((D/(n+'.csv')).open()))
 scopes=rows('scopes');resources=rows('resources');frames=rows('presents');summary=rows('summary');names=['pc_ready','pc_unavailable','widgets','aurora'];assert [r['phase'] for r in summary]==names and len(frames)<=8192
+phases=['startup',*names,'teardown'];assert [k for k,g in itertools.groupby(r['phase'] for r in resources)]==phases
+assert len(resources)<=480 and all(r['marker'] in ('begin','sample','end') for r in resources)
+for k in ('wall_us','user_100ns','kernel_100ns'):assert all(int(a[k])<=int(b[k]) for a,b in zip(resources,resources[1:]))
+for row in resources:assert all(int(row[k])>=0 for k in ('wall_us','user_100ns','kernel_100ns','ws_bytes','private_bytes','handles','gdi','user'))
+allowed={'scene','image_draw','ambient_fill','material','mask','gdi_flush','present','text_draw','text_measure','route_geometry','widget_miniature','graphics_create','native_wait'}
+assert len({(r['phase'],r['late_090_to_100'],r['section']) for r in scopes})==len(scopes)
+assert all(r['phase'] in phases and r['late_090_to_100'] in ('0','1') and r['section'] in allowed for r in scopes)
+assert all(int(a['completion_us'])<=int(b['completion_us']) for a,b in zip(frames,frames[1:]));assert all(phases.index(a['phase'])<=phases.index(b['phase']) for a,b in zip(frames,frames[1:]))
+for frame in frames:
+ ph=frame['phase'];bounds=[int(r['wall_us']) for r in resources if r['phase']==ph];assert bounds and min(bounds)<=int(frame['completion_us'])<=max(bounds);assert frame['success'] in ('0','1');v=struct.unpack('<f',struct.pack('<I',int(frame['progress_bits'])))[0];assert math.isfinite(v) and 0<=v<=1
 for row in scopes:assert int(row['calls'])>0 and int(row['inclusive_wall_ns'])>=int(row['exclusive_wall_ns'])>=0
 if success:
  for n,ss in {'aurora':{'image_draw','ambient_fill','material','mask','gdi_flush','present','native_wait'},'widgets':{'text_draw','text_measure','route_geometry','widget_miniature','graphics_create'},'pc_ready':{'scene','text_draw'},'pc_unavailable':{'scene','text_draw'}}.items():

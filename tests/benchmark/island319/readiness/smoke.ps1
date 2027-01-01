@@ -21,7 +21,8 @@ $fixture=Join-Path $pkg 'nexora-island-owned-profile.exe';Copy-Item "$($args1[-1
 foreach($mode in 'counters','numeric'){$res=& "$pkg/Run-Profile.ps1" -IConsentToSyntheticProfile -Mode $mode;if(!$res -or $res.exit_code -ne 0){throw 'owner entry failed'};Copy-Item -LiteralPath $res.session -Destination "$out/$mode" -Recurse;python "$diag/validate.py" "$out/$mode" $mode "$out/$mode-reduced.json";Check numeric}
 function New-Session{(New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('NX-Island-Profile-'+[guid]::NewGuid().ToString('N')))).FullName}
 function Start-Fixture($d,$arg){$ps=[Diagnostics.ProcessStartInfo]::new($fixture,$arg);$ps.UseShellExecute=$false;$ps.WorkingDirectory=$d;[Diagnostics.Process]::Start($ps)}
-function Expect($p,$code,$dir){try{if(!$p.WaitForExit(12000) -or $p.ExitCode -ne $code -or (Test-Path "$dir/COMPLETE.txt")){throw "Expected $code; process $($p.Id) HasExited=$($p.HasExited) actual=$($p.ExitCode)"};Write-Host "CONTROL exit=$code closed_pid=$($p.Id) complete=false"}finally{if(!$p.HasExited){$p.Kill()};$p.Dispose()}}
+$outcomes=[Collections.Generic.List[object]]::new()
+function Expect($p,$code,$dir){try{if(!$p.WaitForExit(12000) -or $p.ExitCode -ne $code -or (Test-Path "$dir/COMPLETE.txt")){throw "Expected $code; process $($p.Id) HasExited=$($p.HasExited) actual=$($p.ExitCode)"};$outcomes.Add(@{expected=$code;actual=$p.ExitCode;own_pid=$p.Id;exited=$p.HasExited;complete=$false});Write-Host "CONTROL exit=$code closed_pid=$($p.Id) complete=false"}finally{if(!$p.HasExited){$p.Kill()};$p.Dispose()}}
 $d=New-Session;$mutex=[Threading.Mutex]::new($false,'Local\NEXORA.IntelligentDesktop.Island.v1');try{Expect (Start-Fixture $d '--owned-synthetic-numeric') 23 $d}finally{$mutex.Dispose()}
 $d=New-Session;Expect (Start-Fixture $d '--control-watchdog') 124 $d
 $d=New-Session;Expect (Start-Fixture $d '--control-own-close') 122 $d
@@ -30,3 +31,4 @@ $d=New-Session;$old=Get-Acl -LiteralPath $d;$acl=Get-Acl -LiteralPath $d;$sid=[S
 try{Expect (Start-Fixture $d '--owned-synthetic-numeric') 20 $d}finally{Set-Acl -LiteralPath $d -AclObject $old}
 $d=New-Session;[IO.File]::WriteAllText("$d/marker",'preserve');Expect (Start-Fixture $d '--owned-synthetic-numeric') 20 $d;if((Get-Content "$d/marker") -cne 'preserve'){throw 'unrelated file modified'}
 Write-Host 'CONTROLS=collision,hard-timeout,cancel,denied-output,nonfresh-output PASS; no external PID termination'
+@{order=@('singleton','watchdog','own_wm_close','cancel_file','actual_acl_denial','preexisting_output');results=$outcomes.ToArray()}|ConvertTo-Json -Depth 4|Set-Content "$out/controls.json"

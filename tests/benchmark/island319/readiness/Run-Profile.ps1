@@ -23,7 +23,7 @@ try{
  foreach($f in $present){if($f.Name -cnotin $expected -or $f.Length -le 0 -or $f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Unexpected output'}}
  if(([IO.File]::ReadAllText((Join-Path $out 'COMPLETE.txt'))).Trim() -cne "FIXTURE_COMPLETE owned_hwnd_destroyed=1 cycles_each=3 mode=$Mode"){throw 'Invalid outcome marker'}
  $rr=@(Import-Csv -LiteralPath (Join-Path $out 'summary.csv'));$routes=@('pc_ready','pc_unavailable','widgets','aurora');if($rr.Count -ne 4){throw 'Incomplete routes'}
- for($i=0;$i -lt 4;$i++){$r=$rr[$i];if($r.phase -cne $routes[$i] -or [int]$r.cycles -ne 3 -or [int]$r.successes -lt 3 -or [int]$r.successes -ne [int]$r.attempts -or [int]$r.pc_unexpected_draws -ne 0){throw 'Invalid numeric output'}}
+ for($i=0;$i -lt 4;$i++){$r=$rr[$i];if($r.phase -cne $routes[$i] -or [int]$r.cycles -ne 3 -or [int]$r.successes -lt 3 -or [int]$r.successes -ne [int]$r.attempts -or [int]$r.pc_unexpected_draws -ne 0 -or ($i -eq 0 -and [int]$r.pc_ready_draws -le 0) -or ($i -eq 1 -and ([int]$r.pc_missing_draws -le 0 -or [int]$r.pc_ready_draws -ne 0))){throw 'Invalid numeric output'}}
  [pscustomobject]@{session=$out;pid=$p.Id;exit_code=$code;seconds=$deadline.Elapsed.TotalSeconds;mode=$Mode}
 }finally{
  if($null -ne $p){if(!$p.HasExited){try{[IO.File]::Open((Join-Path $out 'CANCEL'),'CreateNew','Write','None').Dispose()}catch{};if(!$p.WaitForExit(2000)){$p.Kill();[void]$p.WaitForExit(2000)}};$p.Dispose()}

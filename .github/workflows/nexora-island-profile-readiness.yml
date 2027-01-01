@@ -25,13 +25,20 @@ jobs:
           if($LASTEXITCODE){throw 'Locked dependency unavailable'}
       - name: Real owner entry, raw numeric outputs and fail-closed controls
         run: ./tests/benchmark/island319/readiness/smoke.ps1
+      - name: Allowlisted public evidence only; never export either executable or its containing directory
+        run: |
+          $src=Join-Path $env:RUNNER_TEMP 'owned-profile-evidence';$public=Join-Path $env:RUNNER_TEMP 'public-numeric-evidence';[void](New-Item -ItemType Directory -Path $public)
+          foreach($f in 'generated-sources.json','provenance.json','ordinary-process.json','counters-reduced.json','numeric-reduced.json','controls.json') {Copy-Item -LiteralPath "$src/$f" -Destination "$public/$f"}
+          foreach($mode in 'counters','numeric'){[void](New-Item -ItemType Directory -Path "$public/$mode");foreach($f in 'resources.csv','presents.csv','scopes.csv','summary.csv','COMPLETE.txt'){Copy-Item -LiteralPath "$src/$mode/$f" -Destination "$public/$mode/$f"}}
+          $files=@(Get-ChildItem -LiteralPath $public -Recurse -File);if($files.Count -ne 16 -or ($files|Measure-Object -Property Length -Sum).Sum -gt 2200000){throw 'Evidence gate'}
+          foreach($f in $files){if($f.Extension -notin '.csv','.json','.txt' -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Evidence gate: type'}}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: success()
         with:
-          name: island-profile-readiness
-          path: ${{ runner.temp }}/owned-profile-evidence/
-          retention-days: 7
-          if-no-files-found: warn
+          name: island-profile-numeric-evidence-only
+          path: ${{ runner.temp }}/public-numeric-evidence/
+          retention-days: 1
+          if-no-files-found: error
   unchanged-product-regression:
     runs-on: windows-2025
     timeout-minutes: 28
