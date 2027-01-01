@@ -18,6 +18,7 @@ mod media;
 #[cfg(feature = "gsmtc-media")]
 mod lyrics_pick;
 mod paint;
+#[cfg(nexora_gaming_pair_probe)] mod gaming_pair_proof;
 pub(in crate::tray) use paint::gaming::run as run_gaming_preview;
 mod typography;
 mod pc;
@@ -2455,6 +2456,8 @@ impl Island {
     }
     /// Authenticated read-only route, UI thread only. No exposure of game name or PID,
     /// changing window visibility/size/focus, driver access, or enabling any profile.
+    #[cfg(nexora_gaming_pair_probe)]
+    pub(in crate::tray) fn qualify_owned_gaming_paint(&self)->std::io::Result<()>{gaming_pair_proof::write(self)}
     pub(in crate::tray) fn set_live_gaming(&self, sample: Option<(u32, Option<u16>)>) {
         let next=sample.filter(|(sec,_)|*sec<=31_536_000).map(|(sec,fps)|(sec,fps,Instant::now()));
         let prior=self.data.live_gaming.replace(next);

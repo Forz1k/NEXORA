@@ -1,0 +1,32 @@
+// Compiled ONLY for a disposable hosted package. Never exposes a message, CLI switch, image,
+// capture target, PID or control. Tests the actual product WndProc on its own thread and DIB.
+use super::{paint::PaintTestDib, Island, Rect};
+use std::io::{self,Write};
+#[link(name="user32")]
+unsafe extern "system" { fn SendMessageW(w:super::Raw,msg:u32,a:usize,b:isize)->isize; }
+pub(super) fn write(island:&Island)->io::Result<()> {
+    if std::env::var("NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA").as_deref()!=Ok("1") ||
+        std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1") ||
+        std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true") || std::env::var("RUNNER_ENVIRONMENT").as_deref()!=Ok("github-hosted") ||
+        std::env::var("GITHUB_REPOSITORY").as_deref()!=Ok("Forz1k/NEXORA") ||
+        !matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"|"refs/heads/feature/gaming-hub-v3-measured-reports")) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let w=island.data.window.get(); let mut r=Rect::default(); let mut pid=0;
+    if w.is_null() || unsafe{super::super::GetWindowThreadProcessId(w,&mut pid)}==0 || pid!=std::process::id() ||
+        unsafe{super::GetClientRect(w,&mut r)}==0 || !(32..=1200).contains(&r.r) || !(12..=400).contains(&r.b){
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let dib=PaintTestDib::new(r.r,r.b);
+    let mut both=0;
+    for (msg,sentinel) in [(0x317,0x00ff17e7u32),(0x318,0x0013d5fau32)]{
+        dib.reset(sentinel);unsafe{SendMessageW(w,msg,dib.dc as usize,4)};
+        let out=dib.snapshot(); // volatile owned memory only; never export the pixels
+        let this=if out.iter().all(|v|*v==sentinel){b'P'}else{
+            let mut ink=out.iter().copied().map(|v|v&0xffffff).filter(|v|*v!=sentinel);
+            if ink.next().is_some_and(|first|ink.any(|v|v!=first)){b'C'}else{b'?'}
+        };
+        both=if both==0||both==this{this}else{b'?'};
+    }
+    io::stdout().write_all(&[both])?;io::stdout().flush()
+}

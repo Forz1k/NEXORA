@@ -13,4 +13,4 @@ nexora-telemetry = { path = "../nexora-telemetry" }
 # The separate media-experiment manifest is the only one defining gsmtc-media.
 # Retain a completely dependency-free, offline default Host build and validate the cfg spelling.
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("gsmtc-media"))','cfg(nexora_clipboard_hosted_qa)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("gsmtc-media"))','cfg(nexora_clipboard_hosted_qa)','cfg(nexora_gaming_pair_probe)'] }

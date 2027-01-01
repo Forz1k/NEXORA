@@ -30,6 +30,8 @@ fn decode(b:&[u8;FRAME],prior:u64,now:u64)->Option<Observation>{
 }
 
 pub(super) fn run(island:&Island)->u8{
+    #[cfg(nexora_gaming_pair_probe)]
+    if island.qualify_owned_gaming_paint().is_err(){return 2}
     let thread=unsafe{GetCurrentThreadId()};
     let state:Arc<Mutex<Option<Observation>>>=Arc::new(Mutex::new(None));
     let pending=state.clone();
@@ -58,7 +60,11 @@ pub(super) fn run(island:&Island)->u8{
                 timer=unsafe{SetTimer(null_mut(),0,left.as_millis() as u32,null_mut())};
                 if timer==0{value=None;}
             }
-            if value!=applied{applied=value;island.set_live_gaming(value);}
+            if value!=applied{
+                applied=value;island.set_live_gaming(value);
+                #[cfg(nexora_gaming_pair_probe)]
+                if island.qualify_owned_gaming_paint().is_err(){return 2}
+            }
             continue;
         }
         unsafe{TranslateMessage(&msg);DispatchMessageW(&msg);}

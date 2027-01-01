@@ -132,29 +132,28 @@ jobs:
           cargo +1.100.1 build --locked --release --manifest-path native/Cargo.toml -p nexora-host
           if($LASTEXITCODE){throw 'Native runtime build'}
           ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island native/media-experiment/target/release/nexora-host.exe -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/gh-island-first" -Final "$env:RUNNER_TEMP/gh-island-final" -Manifest "$env:RUNNER_TEMP/gh-island.sha256"
-      - name: Actual owned pair and restricted live display route
+      - name: Build separately pinned hosted-only DIB probe (never distributed or installed)
         run: |
-          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
-          $exe=(Resolve-Path "$env:RUNNER_TEMP/gh-island-final/Nexora.exe").Path
-          $p=Start-Process $exe -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          $env:RUSTFLAGS='--cfg nexora_gaming_pair_probe'
           try{
-            $done=$p.WaitForExit(120000)
-            $stage=Join-Path $dir 'gaming-link-stages.txt';$lines=@()
-            if(Test-Path -LiteralPath $stage -PathType Leaf){
-              $lines=@(Get-Content -LiteralPath $stage)
-              if($lines.Count -gt 16 -or @($lines|Where-Object {$_ -cnotmatch '^(ANCHORED_FIXTURE_VALIDATED|BASELINE_LAUNCH_RETURNED|BASELINE_OWNED_EXIT|GAMING_PAIR_START|V2_AUTHENTICATED|V2_GENERATION_VERIFIED|V2_HWND_VERIFIED|PRINT_TIMEOUT|PRINT_NO_RESULT|PRINT_SOLID|PRINT_DRAWN|PRINT_UNTOUCHED|BASELINE_PRINT|LIVE_PRINT_DENIED|SILENCE_RESTORED|REVOKE_RESTORED|EOF_RESTORED)$'}).Count){throw 'Unexpected diagnostic code'}
-            }
-            [ordered]@{completed=[bool]$done;exit_code=if($done){$p.ExitCode}else{$null};stages=$lines}|ConvertTo-Json |Set-Content (Join-Path $env:RUNNER_TEMP 'GamingHub-Pair-Stages.json')
-            if(!$done -or $p.ExitCode -ne 0){throw 'Owned gaming-link Studio QA failed'}
-            $proof=Get-Content (Join-Path $dir 'gaming-island-link.txt') -Raw
-            if($proof -cne 'VERIFIED_PAIR V2_HELLO APPLIED_PRINT_DENIED EXPIRED_RESTORED REVOKED_RESTORED EOF_RESTORED OWNED_EXIT'){throw 'Missing exact receipt'}
-            Write-Host $proof
-          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
+            cargo +1.100.1 build --locked --release --target-dir "$env:RUNNER_TEMP/gh-native-print-proof" --manifest-path native/media-experiment/Cargo.toml
+            if($LASTEXITCODE){throw 'Instrumented Island compile failed'}
+          }finally{Remove-Item Env:RUSTFLAGS}
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island "$env:RUNNER_TEMP/gh-native-print-proof/release/nexora-host.exe" -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/gh-proof-first" -Final "$env:RUNNER_TEMP/gh-proof-final" -Manifest "$env:RUNNER_TEMP/gh-proof.sha256"
+      - name: Ordinary transport and independent real WndProc proof, separate packages
+        run: |
+          $fixtureScript=(Resolve-Path tests/gaming-island/Test-OwnedGamingLink.ps1).Path
+          & $fixtureScript -Exe "$env:RUNNER_TEMP/gh-island-final/Nexora.exe" -Mode ordinary
+          $env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA='1'
+          try{& $fixtureScript -Exe "$env:RUNNER_TEMP/gh-proof-final/Nexora.exe" -Mode instrumented}
+          finally{Remove-Item Env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA}
       - name: Numeric and fixed-stage receipt only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: GamingHub-Verified-Pair
-          path: ${{ runner.temp }}/GamingHub-Pair-Stages.json
+          path: |
+            ${{ runner.temp }}/GamingHub-Pair-ordinary.json
+            ${{ runner.temp }}/GamingHub-Pair-instrumented.json
           retention-days: 1
           if-no-files-found: warn
