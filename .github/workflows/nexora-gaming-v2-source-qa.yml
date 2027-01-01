@@ -1,15 +1,20 @@
-name: Gaming Hub independent PresentMon v2 semantics (QA only)
+name: Gaming Hub display-tracking differential (QA only)
 on:
   push:
-    branches: [feature/gaming-hub-v2-metrics-qa]
+    branches: [feature/gaming-hub-v1-1-display-probe-qa]
 permissions:
   contents: read
 jobs:
   v2-source:
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [v1-display, v2-no-frame-type]
     env:
       NexoraPresentMonV2Qa: 'true'
+      NEXORA_DISPLAY_PROBE: ${{ matrix.probe }}
     defaults:
       run:
         shell: pwsh
@@ -41,11 +46,12 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: GamingHub-PresentMon-v2-Source-Only
+          name: GamingHub-Display-Probe-${{ matrix.probe }}
           path: |
             ${{ runner.temp }}/GamingHub-v2-stages.json
             ${{ runner.temp }}/GamingHub-v2-receipt.json
             ${{ runner.temp }}/GamingHub-v2-measurements.json
             ${{ runner.temp }}/GamingHub-v2-direct-only.json
+            ${{ runner.temp }}/GamingHub-display-probe.json
           retention-days: 1
           if-no-files-found: warn

@@ -16,3 +16,12 @@ try{new PresentV2Fixture(221).Complete([(1,true),(2,true)]);throw new Exception(
 catch(InvalidDataException e){check(e.Message=="v2-stdout-empty-at-clean-eof");}
 check(p.SawHeader && p.CompleteLines==4 && p.Rows.Count==1);
 Console.WriteLine("v2 fixture reader: positive zero, missing, source schema/resource/clock/identity and ambiguity rejection passed");
+var d=new PresentV2Fixture(221,"v1-display");d.Add(PresentV2Fixture.V1DisplayHeader);
+d.Add("NexoraSyntheticPresent.exe,221,0xF00,DXGI,0,0,0,1.234,0.1,21.0,0,Composed: Flip,0,0,0,0,888888");
+check(d.ProbeRows.Count==1 && d.ProbeRows[0].PresentMs==21 && d.ProbeRows[0].CpuFrameMs==null && d.ProbeRows[0].DisplayIntervalMs==0);
+var v=new PresentV2Fixture(221,"v2-no-frame-type");v.Add(PresentV2Fixture.V2NoFrameTypeHeader);
+v.Add(row.Replace("Application,888","888"));
+check(v.ProbeRows.Count==1 && v.ProbeRows[0].CpuFrameMs==20 && v.ProbeRows[0].PresentMs==null);
+rejects(()=>v.Add(row.Replace("Application,888","888")));
+rejects(()=>new PresentV2Fixture(221,"v1-display").Add(PresentV2Fixture.Header));
+Console.WriteLine("Display differential reader checks passed");

@@ -105,7 +105,9 @@ internal sealed class PresentMonAtomicChild : IDisposable
 #if NEXORA_PM_V2_QA
             if(v2){
                 if(seconds!=30)throw new InvalidDataException("source-scope");
-                cmd=new StringBuilder($"\"{exe}\" --process_id {pid.ToString(CultureInfo.InvariantCulture)} --session_name {trace} --v2_metrics --track_frame_type --qpc_time --output_stdout --no_console_stats --no_track_input --no_track_gpu --timed 30 --terminate_after_timed --terminate_on_proc_exit");
+                string probe=Environment.GetEnvironmentVariable("NEXORA_DISPLAY_PROBE")??"";
+                string metric=probe switch {"v1-display"=>"--v1_metrics","v2-no-frame-type"=>"--v2_metrics", _=>throw new InvalidDataException("display-probe-mode")};
+                cmd=new StringBuilder($"\"{exe}\" --process_id {pid.ToString(CultureInfo.InvariantCulture)} --session_name {trace} {metric} --qpc_time --output_stdout --no_console_stats --no_track_input --no_track_gpu --timed 30 --terminate_after_timed --terminate_on_proc_exit");
             }
 #endif
             if(!CreateProcessW(exe,cmd,0,0,true,0x08080404,env.AddrOfPinnedObject(),Environment.SystemDirectory,ref startup,out var c))throw Fail();

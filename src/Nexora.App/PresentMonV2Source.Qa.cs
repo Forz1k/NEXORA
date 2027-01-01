@@ -15,7 +15,7 @@ public partial class App
         try{
             if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
                 Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
-                Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v2-metrics-qa" ||
+                Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v1-1-display-probe-qa" ||
                 Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push")throw new InvalidDataException("scope");
             string root=Environment.GetEnvironmentVariable("RUNNER_TEMP")??"";
             if(!Path.IsPathFullyQualified(root))throw new InvalidDataException("fixture-root");
@@ -27,19 +27,21 @@ public partial class App
             using var render=Process.GetProcessById(pid);
             var gen=new GameProcessGeneration(pid,render.StartTime.ToUniversalTime().ToFileTimeUtc());
             if(!gen.IsVerified || GameProcessProbe.Observe(target,pid).Generation!=gen)throw new InvalidDataException("fixture-generation");
-            data=new PresentV2Fixture(pid);
+            string probe=Environment.GetEnvironmentVariable("NEXORA_DISPLAY_PROBE")??"";
+            if(probe is not ("v1-display" or "v2-no-frame-type"))throw new InvalidDataException("display-probe-mode");
+            data=new PresentV2Fixture(pid,probe);
             using var limit=new CancellationTokenSource(45_000);
             var r=await PresentMonGameCapture.V2HostedOnly(target,gen,data,limit.Token);
             if(r.Status!="v2-source-only" || r.Summary!=null || render.HasExited)throw new InvalidDataException("v2-run-unknown");
             // Only temporary source fixture. The upload step independently validates, redacts & normalizes;
             // it does not upload PIDs, addresses, paths, absolute QPC or the complete vendor CSV.
-            File.WriteAllText(Path.Combine(dir,"source.json"),JsonSerializer.Serialize(new{header=PresentV2Fixture.Header,
-                frequency=Stopwatch.Frequency,rows=data.Rows,focus=data.Focus.Select(x=>new{x.Tick,x.Foreground})}));
+            File.WriteAllText(Path.Combine(dir,"source.json"),JsonSerializer.Serialize(new{header=data.ObservedHeader,mode=probe,
+                frequency=Stopwatch.Frequency,rows=data.ProbeRows,focus=data.Focus.Select(x=>new{x.Tick,x.Foreground})}));
             File.WriteAllText(Path.Combine(dir,"state.txt"),"complete");code=0;
         }catch(Exception e){if(dir!=null)File.WriteAllText(Path.Combine(dir,"state.txt"),e is InvalidDataException?e.Message:e.GetType().Name);}
         finally{
             if(dir!=null && data!=null)File.WriteAllText(Path.Combine(dir,"quality-counts.json"),JsonSerializer.Serialize(new{
-                complete_lines=data.CompleteLines,known_header=data.SawHeader,parsed_rows=data.Rows.Count,
+                complete_lines=data.CompleteLines,known_header=data.SawHeader,parsed_rows=data.ProbeRows.Count,
                 focus_observations=data.Focus.Length,focused_observations=data.Focus.Count(x=>x.Foreground)}));
             if(dir!=null && data?.ObservedHeader is {} header)
                 File.WriteAllText(Path.Combine(dir,"schema.txt"),header);
