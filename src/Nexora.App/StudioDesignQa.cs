@@ -240,16 +240,32 @@ public partial class MainWindow
         {
             if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth - 62) > 1 || StudioWordmark.IsVisible)
                 throw new InvalidOperationException("Studio did not switch to the 62 DIP icon rail.");
+            // The product intentionally groups secondary modules under «Ещё». Exercise the
+            // real disclosure in the compact rail, then keep every original per-route assertion.
+            if (!NavMoreToggle.IsVisible || !NavMoreToggle.IsEnabled ||
+                string.IsNullOrWhiteSpace(NavMoreToggle.ToolTip?.ToString()) ||
+                string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(NavMoreToggle)))
+                throw new InvalidOperationException("ICON_RAIL_DISCLOSURE");
+            if (NavMore.IsVisible) NavMoreToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+            if (NavMore.IsVisible) throw new InvalidOperationException("ICON_RAIL_DISCLOSURE");
+            foreach (var command in studioCommands)
+                if (command.Route.IsVisible == (command.Route.Parent == NavMore))
+                    throw new InvalidOperationException("ICON_RAIL_DISCLOSURE");
+            NavMoreToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+            if (!NavMore.IsVisible || !GamingNav.IsVisible || !WallpaperNav.IsVisible)
+                throw new InvalidOperationException("ICON_RAIL_DISCLOSURE");
             foreach (var command in studioCommands)
             {
                 var route = command.Route;
                 if (route.Template.FindName("ShellGlyph", route) is not Viewbox glyph ||
                     !glyph.IsVisible || string.IsNullOrWhiteSpace(route.ToolTip?.ToString()) ||
                     route.Template.FindName("ShellNavLabel", route) is not TextBlock label || label.IsVisible)
-                    throw new InvalidOperationException("Compact navigation lost its glyph or tooltip.");
+                    throw new InvalidOperationException("ICON_RAIL_CONTENT:" + route.Name);
                 var center = glyph.TranslatePoint(new Point(glyph.ActualWidth / 2, 0), route);
                 if (glyph.ActualWidth < 16 || Math.Abs(center.X - route.ActualWidth / 2) > 1)
-                    throw new InvalidOperationException($"Misaligned Studio icon for {command.Label}.");
+                    throw new InvalidOperationException("ICON_RAIL_ALIGNMENT:" + route.Name);
             }
         }
 

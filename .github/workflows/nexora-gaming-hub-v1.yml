@@ -31,7 +31,12 @@ jobs:
           $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
           $p=Start-Process $exe -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
           try{
-            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Studio smoke failed'}
+            $done=$p.WaitForExit(120000)
+            foreach($ext in @('png','json')) {
+              $compact=Join-Path $dir ("smoke-gaming-compact."+$ext)
+              if(Test-Path -LiteralPath $compact -PathType Leaf){Copy-Item -LiteralPath $compact -Destination (Join-Path $env:RUNNER_TEMP ("GamingHub-Compact."+$ext)) -ErrorAction Stop}
+            }
+            if(!$done -or $p.ExitCode -ne 0){throw 'Studio smoke failed'}
             if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')){throw 'No final marker'}
             $log=Join-Path $dir 'nexora.log'
             if(!(Select-String -Quiet -LiteralPath $log -Pattern ' gaming_hub_empty_and_safe_controls_verified$')){throw 'No Gaming Hub product UI marker'}
@@ -43,10 +48,14 @@ jobs:
           }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
 
       - name: Synthetic Studio evidence only (no executable or desktop capture)
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: GamingHub-Studio-Safe
-          path: ${{ runner.temp }}/GamingHub-Studio-Safe.png
+          path: |
+            ${{ runner.temp }}/GamingHub-Studio-Safe.png
+            ${{ runner.temp }}/GamingHub-Compact.png
+            ${{ runner.temp }}/GamingHub-Compact.json
           retention-days: 1
           if-no-files-found: error
   hosted-external-frames:

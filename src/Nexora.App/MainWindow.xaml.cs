@@ -732,6 +732,7 @@ public partial class MainWindow : Window
         hubSection.BringIntoView();UpdateLayout();CaptureWindow(Path.Combine(store.DirectoryPath,"smoke-gaming-hub.png"));
         log.Write("gaming_hub_empty_and_safe_controls_verified");
         hubSection.IsExpanded=false;
+        VerifyCompactGamingProfileForSmoke(store.DirectoryPath);
         SmokeWallpaper(store.DirectoryPath);
         VerifyWallpaperGifQa();
         var fixture = VerifiedWallpaperVideoFixture();

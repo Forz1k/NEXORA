@@ -63,6 +63,35 @@ public partial class MainWindow
         RenderHubHistory();RenderHubLive();
     }
 
+    // Actual isolated smoke window, not a rescaled preview. No desktop capture and no real game.
+    private void VerifyCompactGamingProfileForSmoke(string directory)
+    {
+        double oldWidth=Width,oldHeight=Height;
+        try
+        {
+            Width=760;Height=620;UpdateLayout();
+            GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            var grid=(Grid)GameLibraryCard.Parent;
+            var top=GamingHeroCard.TranslatePoint(new Point(),grid);
+            var bottom=GameLibraryCard.TranslatePoint(new Point(),grid);
+            var data=new{windowWidth=ActualWidth,windowHeight=ActualHeight,clientWidth=StudioRoot.ActualWidth,
+                viewportWidth=PageScroll.ViewportWidth,commonParentWidth=grid.ActualWidth,
+                row=Grid.GetRow(GameLibraryCard),col=Grid.GetColumn(GameLibraryCard),
+                heroTop=top.Y,heroHeight=GamingHeroCard.ActualHeight,heroWidth=GamingHeroCard.ActualWidth,
+                libraryTop=bottom.Y,libraryHeight=GameLibraryCard.ActualHeight,libraryWidth=GameLibraryCard.ActualWidth,
+                profileVisible=GameProfilePane.IsVisible,expanded=GameAdditionalOptions.IsExpanded,
+                heroVisible=GamingHeroCard.IsVisible,libraryVisible=GameLibraryCard.IsVisible};
+            File.WriteAllText(Path.Combine(directory,"smoke-gaming-compact.json"),JsonSerializer.Serialize(data));
+            GamingHeroCard.BringIntoView(new Rect(0,0,1,1));UpdateLayout();CaptureWindow(Path.Combine(directory,"smoke-gaming-compact.png"));
+            if(grid!=GamingHeroCard.Parent || !data.profileVisible || !data.expanded || !data.heroVisible || !data.libraryVisible ||
+                data.row!=1 || data.col!=0 || data.heroHeight<=0 || data.libraryHeight<=0 || data.heroWidth<=0 || data.libraryWidth<=0 ||
+                data.libraryTop<data.heroTop+data.heroHeight-0.01 || StudioClientWidth>=1190)
+                throw new InvalidOperationException("GAMING_COMPACT_PROFILE_GEOMETRY");
+        }
+        finally{Width=oldWidth;Height=oldHeight;GameTab25.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();}
+    }
+
     private static bool HubError(Exception e)=>IsWallpaperError(e) || e is JsonException or System.Security.SecurityException;
     private void RefreshGamingHubControls()
     {
