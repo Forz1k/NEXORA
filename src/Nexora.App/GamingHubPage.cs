@@ -131,11 +131,11 @@ public partial class MainWindow
             recordHub.IsChecked=p?.RecordSessions==true;SyncHubRecoveryControl(p);SyncWorkerControl(p);hubSensors.IsEnabled=CanEditGames && !hubHistoryDamaged;UpdateHubActions();
         }finally{syncingHub=false;}
     }
-    private void ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)
+    private HubRecord[] ObserveHub(GameProfileObservation[] samples,bool consecutive,long tick)
     {
-        if(hubHistoryDamaged)return;
+        if(hubHistoryDamaged)return [];
         var update=hubSessions.Advance(samples.Where(s=>s.Profile.WorkerGrant==Guid.Empty).ToArray(),consecutive,DateTimeOffset.UtcNow,tick);
-        activeHub=update.Live;SyncFrameCaptureTargets();RenderHubLive();AppendHubSessions(update.Ended);ReconcileHardware();RefreshHubHardware();SyncEndpointBatch();
+        activeHub=update.Live;SyncFrameCaptureTargets();RenderHubLive();AppendHubSessions(update.Ended);ReconcileHardware();RefreshHubHardware();SyncEndpointBatch();return update.Ended;
     }
     private bool HubSensorDemand=>!gameWindowClosed && CanEditGames && !hubHistoryDamaged && hubSection.IsVisible && hubSection.IsExpanded &&
         hubSensors.IsChecked==true && activeHub.Any(s=>s.MatchedExecutable!=null) && profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Paused;
@@ -210,7 +210,7 @@ public partial class MainWindow
             if(all)expected=current;
             if(!expected.SequenceEqual(current)){savedHub=current;RenderHubHistory();hubNotice.Text="История изменилась. Выбери запись ещё раз.";return;}
             var next=all?Array.Empty<HubRecord>():current.Where(r=>r.Id!=expected[i].Id).ToArray();
-            RetireBeforeDelete(all?null:expected[i].Id);RemoveFrameHistory(all?null:expected[i].Id);RemoveMachine(all?null:expected[i].Id,next);GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
+            RevokeIslandLifecycle();RetireBeforeDelete(all?null:expected[i].Id);RemoveFrameHistory(all?null:expected[i].Id);RemoveMachine(all?null:expected[i].Id,next);GameLibrary.SaveHubHistory(next);if(all)unsavedHub.Clear();savedHub=next;RenderHubHistory();
         }catch(Exception e) when(HubError(e)){hubNotice.Text="Удаление не подтверждено.";}
     }
     private void ExportHub(bool csv)

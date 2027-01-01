@@ -1,20 +1,38 @@
 // Source-stamped, bounded projection; never contains a PID, HWND, game title, path or command.
 use std::io::{self, Read};
 use super::gaming_chart::{self,Chart};
+use super::gaming_notice::{self,Cue};
 const MISSING:u16=u16::MAX;
 const SESSION_LIMIT:u32=31_536_000;
 pub(crate) const CONTEXT_TTL:u64=6000;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Alert {pub kind:u8,pub baseline10:u16,pub observed10:u16}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct View {pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>}
+pub(crate) struct View {pub seconds:u32,pub fps10:Option<u16>,pub mean100:Option<u32>,pub alert:Option<Alert>,pub chart:Option<Chart>,pub cue:Option<Cue>}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct Snapshot {context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>}
+pub(crate) struct Snapshot {context:u64,seconds:u32,meter:Option<(u64,u64,u16,Option<u32>)>,alert:Option<(u64,Alert)>,chart:Option<Chart>,cue:Option<Cue>}
+pub(in crate::tray) const RECHECK:u32=0x8000+0x3b1;
+#[cfg(windows)]
+#[link(name="kernel32")]
+unsafe extern "system" {fn GetTickCount64()->u64;fn GetCurrentThreadId()->u32;}
+#[cfg(windows)]
+#[link(name="user32")]
+unsafe extern "system"{fn PostThreadMessageW(thread:u32,message:u32,w:usize,l:isize)->i32;}
+#[cfg(windows)]
+pub(super) fn now()->u64{unsafe{GetTickCount64()}}
+#[cfg(windows)]
+pub(super) fn recheck(){unsafe{PostThreadMessageW(GetCurrentThreadId(),RECHECK,0,0)};}
 impl Snapshot{
+    pub(super) fn has_cue(self)->bool{self.cue.is_some()}
     pub(crate) fn project(self,now:u64)->Option<(View,u64)>{
         if now<self.context || now-self.context>=CONTEXT_TTL{return None}
-        let mut view=View{seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None};
+        let mut view=View{seconds:self.seconds,fps10:None,mean100:None,alert:None,chart:None,cue:None};
         let mut left=CONTEXT_TTL-(now-self.context);
+        if let Some(c)=self.cue{
+            let ceiling=if c.phase==2{3000}else{60000};
+            if now<c.event||now-c.event>=ceiling{return None}
+            view.cue=Some(c);left=left.min(ceiling-(now-c.event));
+        }
         if let Some((tick,ttl,fps,mean))=self.meter && now>=tick && now-tick<ttl{
             left=left.min(ttl-(now-tick));view.fps10=Some(fps);view.mean100=mean;view.chart=self.chart;
         }
@@ -31,8 +49,8 @@ impl Snapshot{
 }
 pub(crate) fn read_one<R:Read>(r:&mut R,prior:u64,clock:impl FnOnce()->u64)->io::Result<(u64,Option<Snapshot>)>{
     let mut b=[0;gaming_chart::BYTES];r.read_exact(&mut b[..8])?;
-    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=3){return Err(io::ErrorKind::InvalidData.into())}
-    let len=match b[4]{1=>32,2=>56,_=>gaming_chart::BYTES};r.read_exact(&mut b[8..len])?;
+    if &b[..4]!=b"NXG1" || !matches!(b[4],1..=4){return Err(io::ErrorKind::InvalidData.into())}
+    let len=match b[4]{1=>32,2=>56,4=>64,_=>gaming_chart::BYTES};r.read_exact(&mut b[8..len])?;
     decode(&b[..len],prior,clock()).ok_or(io::ErrorKind::InvalidData.into())
 }
 pub(super) fn compatible(fps:u16,mean:u32)->bool{
@@ -44,8 +62,12 @@ fn decode(b:&[u8],prior:u64,now:u64)->Option<(u64,Option<Snapshot>)>{
     let context=u64::from_le_bytes(b[16..24].try_into().ok()?);
     let seconds=u32::from_le_bytes(b[24..28].try_into().ok()?);
     let fps=u16::from_le_bytes(b[28..30].try_into().ok()?);
-    if seq<=prior || context>now || seconds>SESSION_LIMIT || b[7]!=0 || b[30..32]!=[0;2]{return None}
-    let mut s=Snapshot{context,seconds,meter:None,alert:None,chart:None};
+    if seq<=prior || context>now || seconds>SESSION_LIMIT{return None}
+    let mut s=Snapshot{context,seconds,meter:None,alert:None,chart:None,cue:None};
+    if b[4]==4{
+        s.cue=Some(gaming_notice::parse(b,context,seconds)?);return Some((seq,s.project(now).map(|_|s)))
+    }
+    if b[7]!=0 || b[30..32]!=[0;2]{return None}
     if b[4]==1{
         if b[6]!=0{return None}
         match b[5]{

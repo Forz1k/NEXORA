@@ -1173,7 +1173,7 @@ impl PassiveStyle{
 #[link(name="kernel32")]
 unsafe extern "system" { fn GetTickCount64()->u64; }
 pub(super) fn visible_game(d:&Data)->Option<super::gaming_snapshot::View>{
-    d.live_gaming.get().and_then(|s|s.project(unsafe{GetTickCount64()})).map(|v|v.0)
+    d.live_gaming.get().and_then(|s|d.cue_projection(s,unsafe{GetTickCount64()})).map(|v|v.0)
 }
 fn live_game_caption(seconds:u32,fps:Option<u16>)->String{
     match fps{
@@ -1301,7 +1301,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if c.r-c.l>=88 && !hc {
             let _=glass::mark(dc,dp(c.l+12),dp((c.t+c.b)/2-10),dp(20));
         }
-        if let Some(sample)=visible_game(d) {
+        if let Some(cue)=visible_game(d).and_then(|v|v.cue) {
+            let (left,_,end)=live_game_lanes(c,hc);
+            let tint=if hc{ink}else{theme(if cue.phase==2{0xb59af7}else{0x71d7bb},8)};
+            let title=if cue.catalogue==1{"VALORANT"}else if cue.phase==2{"Игра обнаружена"}else{"Игровая сессия"};
+            let sub=match (cue.phase,cue.mode){(2,1)=>"Режим включён",(2,_)=>"Начало сессии",_=>"Сессия завершена"};
+            let mid=(c.t+c.b)/2;
+            txt(title,left,c.t+2,end,mid+1,12,650,ink);
+            txt(sub,left,mid,end,c.b-1,10,500,tint);
+        } else if let Some(sample)=visible_game(d) {
             let value=live_game_caption(sample.seconds,sample.fps10);
             let (left,start,end)=live_game_lanes(c,hc);
             let (caption,color)=event_label(sample.alert.map_or(0,|a|a.kind));
@@ -1946,6 +1954,43 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 low,
             );
         }
+        Page::Pc if w>=340 && d.game_cue_open.get().is_some() && visible_game(d).is_some_and(|v|v.cue.is_some_and(|n|Some(n.event)==d.game_cue_open.get())) => {
+            if let Some((v,c))=visible_game(d).and_then(|v|v.cue.map(|c|(v,c))) {
+                let started=c.phase==2;
+                let tint=if hc{ink}else if started{theme(0xb69af0,8)}else{theme(0x7adabe,8)};
+                let time=|s:u32|if s>=3600{format!("{} ч {:02} мин",s/3600,(s%3600)/60)}else{format!("{:02}:{:02}",s/60,s%60)};
+                let rate=|f:Option<u16>|f.map(|n|format!("{:.1}",f64::from(n)/10.).replace('.',",")).unwrap_or_else(||"—".into());
+                public_txt(if started{"GAME HUB  /  ОБНАРУЖЕНИЕ"}else{"GAME HUB  /  ИТОГ"},22,106,w-34,126,11,650,tint);
+                txt(c.game(),22,128,w-22,167,29,650,ink);
+                public_txt(if started{"Игра обнаружена"}else{"Сессия завершена"},23,169,w-24,192,15,550,low);
+                let hero=rect(16,202,w-16,303);
+                wash(hero,16,blend(card,tint,10),panel);primary_crown(hero,16,tint);
+                let left=32;let right=w-32;let mid=w/2+6;
+                public_txt("Длительность",left,213,mid-6,237,12,500,low);
+                txt(&time(v.seconds),left,239,mid-5,272,23,650,ink);
+                public_txt("В фокусе · наблюдалось",mid,214,right,236,11,550,low);
+                txt(&time(c.focus),mid,238,right,271,21,600,ink);
+                rounded(dc,rect(left,282,right,286),dp(4),rail);
+                if v.seconds!=0 && c.focus!=0{let pos=left+(i64::from(right-left)*i64::from(c.focus)/i64::from(v.seconds))as i32;
+                    if pos>left{rounded(dc,rect(left,282,pos,286),dp(4),tint);}}
+                if c.windows!=0{
+                    let report=[("Средний FPS",rate(c.mean)),("Пик окна",rate(c.peak)),("Просадки",c.dips.map_or_else(||"—".into(),|x|x.to_string())),
+                      ("1% Low",rate(c.low)),("0,1% Low",rate(c.tail)),("Покрытие",format!("{:.1} с",f64::from(c.coverage)/1000.).replace('.',","))];
+                    let step=(w-40)/3;
+                    for (i,(caption,n)) in report.into_iter().enumerate(){let l=22+(i%3)as i32*step;let t=311+(i/3)as i32*45;
+                        public_txt(caption,l,t,l+step-2,t+19,11,500,low);txt(&n,l,t+18,l+step-2,t+43,17,600,ink);}
+                    txt(&format!("Present · окон: {} · интервалов: {}",c.windows,c.frames),22,407,w-22,433,12,550,ink);
+                }else if started{
+                    public_txt("Началось локальное наблюдение",22,321,w-20,350,18,600,ink);
+                    public_txt("Кадровые метрики требуют отдельного замера.",22,354,w-20,382,12,400,low);
+                }else{
+                    public_txt("Нет кадровых замеров",22,321,w-20,350,19,600,ink);
+                    public_txt("Средний FPS и просадки недоступны.",22,355,w-20,380,13,400,low);
+                }
+                let mode=match c.mode{1=>"Игровой режим включён",2=>"Штатный режим восстановлен",_=>"Изменение режима не подтверждено"};
+                txt(mode,22,438,w-20,465,13,550,if c.mode!=0{tint}else{low});
+            }
+        }
         Page::Pc if w>=340 && d.game_chart_axis.get().is_some() && visible_game(d).is_some_and(|v|v.chart.is_some()) => {
             if let Some((v,g))=visible_game(d).and_then(|v|v.chart.map(|g|(v,g))) {
                 let ms=d.game_chart_axis.get()==Some(true);
@@ -2006,7 +2051,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
         Page::Pc => {
-            let chart_available=visible_game(d).is_some_and(|v|v.chart.is_some());
+            let chart_available=visible_game(d).is_some_and(|v|v.chart.is_some()||v.cue.is_some());
             let view = d.pc_view.borrow();
             let reading = if let super::pc::View::Ready(r) = &*view {
                 Some(r)

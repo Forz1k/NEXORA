@@ -588,9 +588,9 @@ public partial class MainWindow
             bool consecutive = lastGameProbe is long prior && Stopwatch.GetElapsedTime(prior, started) <= TimeSpan.FromSeconds(9);
             lastGameProbe = started;
             GameProcessProbe.ValidateFreshness(observation,focusSample,started,hub:true,inHub:p=>p.WorkerGrant==Guid.Empty);
-            ObserveHub(observation,consecutive,started);
+            var previousHub=activeHub;bool modeBefore=gaming;var endedHub=ObserveHub(observation,consecutive,started);
             observation=observation.Where(o=>o.Profile.Auto).ToArray();
-            if(observation.Length==0){GameDetectionStatus.Text="Авто-режим выключен. Наблюдение Gaming Hub не включает Boost.";return;}
+            if(observation.Length==0){CompleteIslandLifecycle(previousHub,endedHub,GameBoostAction.Nothing,modeBefore);GameDetectionStatus.Text="Авто-режим выключен. Наблюдение Gaming Hub не включает Boost.";return;}
             var actualState=GameLibraryData.MergePresence(observation.Select(o=>o.Presence));
             var state=GameLibraryData.MergePresence(observation.Select(o=>o.Eligible));
             var generations=observation.Where(o=>o.Eligible==GamePresence.Running).Select(o=>o.Generation).ToArray();
@@ -603,6 +603,11 @@ public partial class MainWindow
             if (action == GameBoostAction.Enter) SetGamingMode(true);
             else if (action is GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed) SetGamingMode(false);
 
+            var corroborated=action switch{
+                GameBoostAction.Enter when activeHub.Length==1&&observation.Count(x=>x.Eligible==GamePresence.Running)==1&&observation.Any(x=>x.Eligible==GamePresence.Running&&x.Generation==activeHub[0].Generation)=>action,
+                GameBoostAction.Exit when observation.Length==1&&observation[0].Presence==GamePresence.NotRunning&&CardOwnsEndingCue(observation[0].Profile)=>action,
+                _=>GameBoostAction.Nothing};
+            CompleteIslandLifecycle(previousHub,endedHub,corroborated,modeBefore);
             SaveCompletedGameHistory(timeline.Finished);
             GameDetectionStatus.Text = action == GameBoostAction.ExitUnconfirmed
                 ? "Авто-режим приостановлен: запуск игр больше не подтверждается."

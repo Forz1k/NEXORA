@@ -7,7 +7,16 @@ $ownIsland=Join-Path (Split-Path -Parent $exe) 'island/nexora-host.exe'
 $studioSha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $islandSha=(Get-FileHash -LiteralPath $ownIsland -Algorithm SHA256).Hash
 $p=Start-Process $exe -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+$fixture=$null
 try{
+  if($env:NEXORA_GAMING_LIFECYCLE_PAIRS -ceq '1'){
+    if($env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v8-lifecycle' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA'){throw 'Invalid lifecycle branch'}
+    $sw=[Diagnostics.Stopwatch]::StartNew()
+    while(!(Test-Path -LiteralPath (Join-Path $dir 'gaming-lifecycle.ready'))-and !$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 55){Start-Sleep -Milliseconds 150}
+    if(!(Test-Path -LiteralPath (Join-Path $dir 'gaming-lifecycle.ready'))){throw 'Pair did not request fixture'}
+    $fixture=Start-Process (Join-Path $env:RUNNER_TEMP 'gaming-life-own-bin/NexoraLifecycleFixture.exe') -ArgumentList '--disposable-held-window' -PassThru
+    [void]$fixture.SafeHandle
+  }
   $done=$p.WaitForExit(120000)
   $stage=Join-Path $dir 'gaming-link-stages.txt';$lines=@()
   if(Test-Path -LiteralPath $stage -PathType Leaf){
@@ -20,5 +29,12 @@ try{
   $expected=if($Mode -eq 'ordinary'){'ORDINARY_VERIFIED_PAIR V2_HELLO OWNED_TRANSPORT_ALIVE OWNED_EXIT'}else{'INSTRUMENTED_VERIFIED_PAIR V2_HELLO APPLIED_PRINT_DENIED EXPIRED_RESTORED REVOKED_RESTORED EOF_RESTORED OWNED_EXIT'}
   if($Mode -eq 'instrumented' -and $env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v5-live-alerts' -and @($lines|Where-Object {$_ -ceq 'V2_FIELDS_INDEPENDENTLY_EXPIRED'}).Count -ne 1){throw 'Missing independent v2 field expiry'}
   if($proof -cne $expected){throw 'Missing exact receipt'}
+  if($null-ne $fixture){
+    if(!$fixture.WaitForExit(5000) -or $fixture.ExitCode -ne 0){throw 'The external fixture did not close naturally'}
+    $record=Get-Content -Raw (Join-Path $dir 'gaming-life-observation.json')|ConvertFrom-Json
+    if($record.schema -ne 1 -or !$record.temporary_background_same_session -or $record.packets.Count -ne 2 -or $record.packets[0].phase -cne 'Detected' -or $record.packets[1].phase -cne 'Finished' -or
+       $record.packets[0].completed_windows -ne 0 -or $null -ne $record.packets[1].fps -or $record.instrumented_native_handler -ne ($Mode -eq 'instrumented')){throw 'Wrong lifecycle proof'}
+    Copy-Item -LiteralPath (Join-Path $dir 'gaming-life-observation.json') -Destination (Join-Path $env:RUNNER_TEMP ("GamingHub-Real-Lifecycle-"+$Mode+".json")) -ErrorAction Stop
+  }
   Write-Host $proof
-}finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
+}finally{if($null-ne $fixture){if(!$fixture.HasExited){$fixture.Kill();[void]$fixture.WaitForExit(5000)};$fixture.Dispose()};if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}

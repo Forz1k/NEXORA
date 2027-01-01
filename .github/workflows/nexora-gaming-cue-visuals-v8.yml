@@ -1,0 +1,51 @@
+name: Gaming lifecycle native visuals (separate synthetic inputs)
+on:
+  push:
+    branches: [feature/gaming-hub-v8-lifecycle]
+permissions:
+  contents: read
+jobs:
+  native-cues:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate strict native decoder and render in owned non-activating HWND
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
+          cargo +1.100.1 clippy --locked --manifest-path native/media-experiment/Cargo.toml --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Strict Clippy regression'}
+          $filter='tray::island::paint::gaming::live_qa::verified_cue_geometry_interaction_and_loss'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'GH8-visual-qa'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA -ErrorAction Stop | Out-Null
+          $env:NX_GH8_CUES='1'
+          cargo +1.100.1 test --locked --manifest-path native/media-experiment/Cargo.toml --bin nexora-host tray::island::gaming_notice::tests -- --test-threads=1
+          if($LASTEXITCODE){throw 'Cue semantics failed'}
+          cargo +1.100.1 test --locked --manifest-path native/media-experiment/Cargo.toml --bin nexora-host $filter -- --exact --ignored --test-threads=1 --nocapture
+          if($LASTEXITCODE){throw 'Real native notice presentation failed'}
+      - name: Lossless PNGs and independent geometry and destination check
+        if: always()
+        run: |
+          $d=Join-Path $env:RUNNER_TEMP 'gaming-owned-cues'
+          if(!(Test-Path $d)){throw 'No original captures'}
+          python -m pip install --only-binary=:all: Pillow==11.3.0
+          if($LASTEXITCODE){throw 'Encoder unavailable'}
+          python -c 'from pathlib import Path; from PIL import Image; import sys; [Image.open(p).convert("RGB").save(p.with_suffix(".png")) for p in Path(sys.argv[1]).glob("*.bmp")]' $d
+          if($LASTEXITCODE){throw 'Original raster conversion failed'}
+          python -B tests/gaming-island/notice_images.py $d
+          if($LASTEXITCODE){throw 'Pixel or geometry QA failed'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: GamingHub-Lifecycle-OwnHWND
+          path: |
+            ${{ runner.temp }}/gaming-owned-cues/*.png
+            ${{ runner.temp }}/gaming-owned-cues/lifecycle-qa.json
+          retention-days: 1
+          if-no-files-found: warn

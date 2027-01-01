@@ -25,6 +25,8 @@ fn capture(island:&Island,path:&Path)->(i32,i32){
     let (x0,y0,x1,y1)=if d.curve.get().to==0.{
         let c=d.compact_layout(width).core;let (left,_,end)=super::super::live_game_lanes(c,false);
         (left,c.t+3,end,c.b-3)
+    }else if std::env::var("NX_GH8_CUES").as_deref()==Ok("1"){
+        (20,106,width-22,465)
     }else if std::env::var("NX_GH7_GRAPH").as_deref()==Ok("1"){
         (54,226,width-32,312)
     }else{
@@ -140,4 +142,65 @@ fn verified_measured_chart_no_focus(){
     }
     assert!(d.live_gaming.get().is_none());capture(&island,&dir.join("pc-terminal.bmp"));
     assert_ne!(unsafe{GetForegroundWindow()},hwnd);drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
+}
+
+#[test]
+#[ignore="hosted V4 known fixtures; only own window, bounded hover, explicit local input and source expiry"]
+fn verified_cue_geometry_interaction_and_loss(){
+    use super::super::super::{scene::Target,UpdateWindow};
+    use std::{fs,thread,time::Duration};
+    for (key,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_EVENT_NAME","push"),
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/feature/gaming-hub-v8-lifecycle"),("NX_GH8_CUES","1")] {
+        assert_eq!(std::env::var(key).as_deref(),Ok(value));
+    }
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-owned-cues");fs::create_dir(&dir).unwrap();
+    let foreground=unsafe{GetForegroundWindow()};let island=Island::open(false).unwrap();let d=&island.data;
+    let hwnd=d.window.get();assert_ne!(foreground,hwnd);
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));d.no_motion.set(true);d.media_enabled.set(false);
+    d.set_behavior(behavior::Behavior{magnet:0,border:0,..Default::default()});d.paint_layout(true);
+    let stamp=||unsafe{super::super::GetTickCount64()};
+    let raw=|phase:u8,catalogue:u8,mode:u8,measured:bool,original:u64|{
+        let now=stamp();let mut b=[0;64];b[..4].copy_from_slice(b"NXG1");b[4]=4;b[5]=phase;b[6]=catalogue;b[7]=mode;b[8]=1;
+        b[16..24].copy_from_slice(&now.to_le_bytes());b[24..28].copy_from_slice(&(if phase==2{0u32}else{2174}).to_le_bytes());
+        b[28..32].copy_from_slice(&(if phase==2{0u32}else{2052}).to_le_bytes());b[32..40].copy_from_slice(&original.to_le_bytes());
+        b[40..42].copy_from_slice(&(if phase==2{3000u16}else{5000}).to_le_bytes());b[52..62].fill(255);
+        if measured{b[42]=1;b[44..48].copy_from_slice(&5400u32.to_le_bytes());b[48..52].copy_from_slice(&30000u32.to_le_bytes());
+            for (i,k) in [(52,1800u16),(54,2120),(56,910),(58,600),(60,2)]{b[i..i+2].copy_from_slice(&k.to_le_bytes());}}
+        gaming_snapshot::read_one(&mut &b[..],0,||now).unwrap().1.unwrap()
+    };
+    let click=|pt:isize|unsafe{UpdateWindow(hwnd);SendMessageW(hwnd,0x201,1,pt);SendMessageW(hwnd,0x202,0,pt);UpdateWindow(hwnd);};
+    let core=||{let c=d.compact_layout(d.logical(d.size.get().0)).core;
+        ((d.dip((c.t+c.b)/2)as isize)<<16)|(d.dip((c.l+c.r)/2)as isize)};
+    let photo=|name:&str|{d.paint_layout(true);let size=capture(&island,&dir.join(format!("{name}.bmp")));
+        assert_ne!(unsafe{GetForegroundWindow()},hwnd);size};
+    let base=photo("compact-ordinary");
+    let start=stamp();island.set_live_gaming(Some(raw(2,1,1,false,start)),true);
+    assert_eq!(d.curve.get().to,0.);assert_eq!(photo("compact-start"),base);
+    unsafe{SendMessageW(hwnd,0x200,0,core());}assert_eq!(d.curve.get().to,0.,"passive cue must not expand");
+    click(core());assert_eq!(d.game_cue_open.get(),Some(start));d.qa_width.set(Some(760));photo("start-wide");
+    // Confirm absence directly at the source-stamped deadline, even without the parent clearing it.
+    assert!(d.live_gaming.get().unwrap().project(start+3000).is_none());
+    island.set_live_gaming(None,true);d.dismiss_expansion();d.qa_width.set(None);
+    thread::sleep(Duration::from_millis(32));
+    let end=stamp();island.set_live_gaming(Some(raw(3,0,0,false,end)),true);
+    let finish=photo("compact-end");assert_eq!(finish,base);
+    unsafe{SendMessageW(hwnd,0x200,0,core());} // authentic own-window pointer handler, never the system cursor
+    click(core());assert_eq!(d.game_cue_open.get(),Some(end));d.qa_width.set(Some(760));photo("end-missing");
+    // Keep source fresh while the user is interacting. Both the hold and release use the real WndProc.
+    unsafe{SendMessageW(hwnd,0x200,0,0x01000040);}
+    thread::sleep(Duration::from_millis(2700));island.set_live_gaming(Some(raw(3,0,0,false,end)),false);
+    thread::sleep(Duration::from_millis(2500));island.set_live_gaming(Some(raw(3,0,0,false,end)),false);
+    assert!(stamp()-end>=5000 && super::super::visible_game(d).and_then(|v|v.cue).is_some(),"hover may pause soft TTL, not owner TTL");
+    photo("end-held");assert_eq!(d.curve.get().to,1.);
+    unsafe{SendMessageW(hwnd,0x2a3,0,0);} // WM_MOUSELEAVE
+    click(d.test_point(Target::DismissCue));assert!(d.game_cue_open.get().is_none());
+    assert!(super::super::visible_game(d).is_none());island.set_live_gaming(Some(raw(3,0,0,false,end)),true);
+    assert!(super::super::visible_game(d).is_none(),"repeated same-key heartbeat may not resurrect dismissed notice");
+    photo("end-dismissed");
+    let newer=stamp();assert!(newer>end);island.set_live_gaming(Some(raw(3,1,2,true,newer)),true);
+    assert!(d.game_cue_open.get().is_none());click(d.test_point(Target::ShowCue));assert_eq!(d.game_cue_open.get(),Some(newer));
+    photo("report-wide");d.qa_width.set(Some(360));photo("report-narrow");
+    island.set_live_gaming(None,true);assert!(!d.private_pixel_surface() && d.game_cue_open.get().is_none());
+    photo("report-revoked");assert_eq!(unsafe{GetForegroundWindow()},foreground);
+    drop(island);assert_eq!(unsafe{IsWindow(hwnd as Raw)},0);
 }

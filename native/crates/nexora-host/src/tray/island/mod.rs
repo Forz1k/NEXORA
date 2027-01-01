@@ -2,6 +2,7 @@
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 pub(in crate::tray) mod gaming_snapshot;
 mod gaming_chart;
+mod gaming_notice;
 mod behavior;
 mod keyboard;
 mod route_cycle;
@@ -462,6 +463,7 @@ struct Data {
     suppressed: Cell<bool>,
     game: Cell<bool>,
     live_gaming: Cell<Option<gaming_snapshot::Snapshot>>,
+    game_cue_gate:Cell<gaming_notice::Gate>,game_cue_open:Cell<Option<u64>>,
     game_chart_axis:Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
     suspended: Cell<bool>,
     position: Cell<u8>,
@@ -1037,7 +1039,19 @@ impl Data {
         self.invalidate_border_cache();
         self.drawn.set(None);
     }
+    fn cue_projection(&self,s:gaming_snapshot::Snapshot,now:u64)->Option<(gaming_snapshot::View,u64)>{
+        let (v,mut ttl)=s.project(now)?;
+        if let Some(n)=v.cue{let mut g=self.game_cue_gate.get();let until=g.view(n,now);self.game_cue_gate.set(g);ttl=ttl.min(until?);}
+        Some((v,ttl))
+    }
+    fn cue_hover(&self,on:bool){
+        let Some(s)=self.live_gaming.get() else{return};
+        let now=gaming_snapshot::now();let Some(c)=s.project(now).and_then(|v|v.0.cue) else{return};
+        let mut g=self.game_cue_gate.get();let changed=g.interaction(c,now,on);self.game_cue_gate.set(g);
+        if changed{gaming_snapshot::recheck();}
+    }
     fn to_page(&self, p: Page) {
+        self.game_cue_open.set(None);
         self.game_chart_axis.set(None);
         self.keyboard.clear();
         if p == Page::Pc && self.page.get() == Page::Pc {
@@ -1219,6 +1233,10 @@ impl Data {
                 return;
             }
             if hit(layout.core) {
+                if !frame.morph && let Some(n)=paint::visible_game(self).and_then(|v|v.cue){
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Pc);
+                    self.game_cue_open.set(Some(n.event));self.target();return;
+                }
                 if frame.morph {self.pinned.set(true);self.hover.set(false);self.to_page(Page::Home);self.target();}
                 else if self.pinned.get()||self.hover.get()||self.curve.get().to==1. {self.dismiss_expansion();}
                 else {self.to_page(Page::Home);self.toggle_expansion();}
@@ -1255,6 +1273,12 @@ impl Data {
         self.hover.set(false);
         if scene::is_home_tile(self.page.get(),b.target){self.activate_home_route(b.target);return;}
         match b.target {
+            Target::ShowCue => {if self.page.get()==Page::Pc && let Some(n)=paint::visible_game(self).and_then(|v|v.cue){
+                self.game_cue_open.set(Some(n.event));self.drawn.set(None);self.redraw();}}
+            Target::DismissCue => {if let Some(n)=paint::visible_game(self).and_then(|v|v.cue) && self.game_cue_open.get()==Some(n.event){
+                let mut g=self.game_cue_gate.get();g.retire();self.game_cue_gate.set(g);
+                self.game_cue_open.set(None);self.drawn.set(None);self.prepared.borrow_mut().take();self.redraw();gaming_snapshot::recheck();
+            }}
             Target::GameChart(axis) => {
                 if self.page.get()==Page::Pc && (axis.is_none() || paint::visible_game(self).is_some_and(|v|v.chart.is_some())){
                     self.game_chart_axis.set(axis);self.drawn.set(None);self.prepared.borrow_mut().take();self.redraw();
@@ -1779,6 +1803,8 @@ impl Data {
     }
     fn preview(&self,x:i32,y:i32) {
         let Some(i)=self.capsule_at(x,y) else{return};
+        // A passive game notice never arms a hover-preview or changes keyboard focus.
+        if i==1 && paint::visible_game(self).is_some_and(|v|v.cue.is_some()){return}
         if self.look.get().click || self.hover_blocked.get() || self.pinned.get() || self.hover.get() ||
             self.magnet.get().blocked || self.magnet.get().pressed.is_some() || !self.focus_pointer_available(self.window.get()){return;}
         let current=self.logical(self.size.get().0);
@@ -1953,6 +1979,7 @@ impl Data {
         }
     }
     fn dismiss_expansion(&self) {
+        self.game_cue_open.set(None);
         self.game_chart_axis.set(None);
         self.leave_route_keyboard(self.window.get(),true);
         self.cancel_auto_leave();
@@ -2318,7 +2345,7 @@ impl Island {
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
             game: Cell::new(false),
-            live_gaming:Cell::new(None),game_chart_axis:Cell::new(None),
+            live_gaming:Cell::new(None),game_cue_gate:Cell::default(),game_cue_open:Cell::new(None),game_chart_axis:Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
             page: Cell::new(Page::Home),
@@ -2468,8 +2495,17 @@ impl Island {
     /// changing window visibility/size/focus, driver access, or enabling any profile.
     #[cfg(nexora_gaming_pair_probe)]
     pub(in crate::tray) fn qualify_owned_gaming_paint(&self)->std::io::Result<()>{gaming_pair_proof::write(self)}
+    pub(in crate::tray) fn projected_game(&self,s:gaming_snapshot::Snapshot,now:u64)->Option<(gaming_snapshot::View,u64)>{
+        self.data.cue_projection(s,now)
+    }
     pub(in crate::tray) fn set_live_gaming(&self, sample: Option<gaming_snapshot::Snapshot>,pixels_changed:bool) {
         let prior=self.data.live_gaming.replace(sample);
+        if prior.is_some_and(|s|s.has_cue()) && sample.is_none_or(|s|!s.has_cue()){
+            let mut gate=self.data.game_cue_gate.get();gate.retire();self.data.game_cue_gate.set(gate);
+        }
+        if self.data.game_cue_open.get().is_some() && self.data.game_cue_open.get()!=paint::visible_game(&self.data).and_then(|v|v.cue.map(|n|n.event)){
+            self.data.game_cue_open.set(None);self.data.drawn.set(None);
+        }
         if self.data.game_chart_axis.get().is_some() && paint::visible_game(&self.data).is_none_or(|v|v.chart.is_none()){
             self.data.game_chart_axis.set(None);self.data.drawn.set(None);
         }
@@ -2611,6 +2647,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                         delay: 0,
                     };
                     let tracked = unsafe { TrackMouseEvent(&mut t) } != 0;
+                    if d.live_gaming.get().is_some() {
+                        let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
+                        d.cue_hover(tracked && (d.game_cue_open.get().is_some() || d.capsule_at(x,y)==Some(1)));
+                    }
                     let mut mag=d.magnet.get();
                     if a&0x13!=0 && mag.pressed.is_none() && d.frame.get().is_some_and(|g|g.compact()){mag.blocked=true;d.magnet.set(mag);}
                     if tracked && !mag.blocked && mag.pressed.is_none() && !d.look.get().click && !d.hover_blocked.get() && !d.pinned.get() && !d.hover.get() {
@@ -2626,6 +2666,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x2a3 => {
+                d.cue_hover(false);
                 if d.suppressed.get() || d.region_failed.get() {
                     return Some(0);
                 }

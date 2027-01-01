@@ -34,10 +34,10 @@ pub(super) fn run(island:&Island)->u8{
         let r=unsafe{GetMessageW(&mut msg,null_mut(),0,0)};
         if r<=0{if timer!=0{unsafe{KillTimer(null_mut(),timer)};}return if r==0{0}else{2}}
         let wake=msg.window.is_null()&&msg.msg==WAKE;
-        if wake || timer!=0&&msg.window.is_null()&&msg.msg==0x113&&msg.w==timer{
+        if wake || msg.window.is_null()&&msg.msg==super::super::island::gaming_snapshot::RECHECK || timer!=0&&msg.window.is_null()&&msg.msg==0x113&&msg.w==timer{
             let now=unsafe{GetTickCount64()};
             let mut sample=state.lock().ok().and_then(|mut slot|slot.read(wake));
-            let mut view=sample.and_then(|s|s.project(now));
+            let mut view=sample.and_then(|s|island.projected_game(s,now));
             if timer!=0{unsafe{KillTimer(null_mut(),timer)};timer=0;}
             if let Some((_,left))=view{timer=unsafe{SetTimer(null_mut(),0,left as u32,null_mut())};}
             if timer==0{sample=None;view=None}

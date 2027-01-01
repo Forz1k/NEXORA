@@ -69,9 +69,11 @@ public partial class MainWindow
                     if(Stopwatch.GetElapsedTime(zero).TotalMilliseconds<5700)throw new IOException("Context expired too early");
                     Mark("V2_FIELDS_INDEPENDENTLY_EXPIRED");
                 }
+                if(Environment.GetEnvironmentVariable("NEXORA_GAMING_LIFECYCLE_PAIRS")=="1")await VerifyLifecycleOverAuthenticatedPair(directory,link,Expect);
                 link.Publish(11,0);await Expect((byte)'P',3000);
                 link.EndInputForHostedProof();await Expect((byte)'C',3500);Mark("EOF_RESTORED");
             }else{
+                if(Environment.GetEnvironmentVariable("NEXORA_GAMING_LIFECYCLE_PAIRS")=="1")await VerifyLifecycleOverAuthenticatedPair(directory,link,null);
                 link.Publish(9,0);await Task.Delay(150);link.Publish(null,0);await Task.Delay(150);
                 if(child.HasExited||!IsOwnIslandWindow(window))throw new IOException("Ordinary verified transport did not stay alive");
                 Mark("ORDINARY_TRANSPORT_ALIVE");
