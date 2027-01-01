@@ -21,8 +21,15 @@ for prefix in ('compact','expanded'):
         if not name.startswith(prefix):continue
         if value.size!=base.size:raise ValueError('geometry changed: '+name)
         # Compare actual in-place text lanes, not a whole dynamic frame/vague changed pixel total.
-        lane=(int(base.width*0.12),0,int(base.width*.82),base.height) if prefix=='compact' else (24,int(base.height*.79),base.width-24,int(base.height*.93))
-        crop=value.crop(lane)
-        if name.endswith(('-normal','-cleared')):continue
-        if ImageChops.difference(crop,base.crop(lane)).getbbox() is None:raise ValueError('missing private lane: '+name)
+        dpi,*lane=map(int,(d/(name+'.lane')).read_text(encoding="ascii").split())
+        if dpi<48 or dpi>400 or len(lane)!=4 or not (0<=lane[0]<lane[2]<=base.width and 0<=lane[1]<lane[3]<=base.height):raise ValueError('invalid native bounds')
+        if list(map(int,(d/(prefix+'-normal.lane')).read_text().split()))!=[dpi,*lane]:raise ValueError('value changed native bounds')
+        seen[name]['dpi']=dpi;seen[name]['measured_lane']=lane
+        crop=value.crop(lane).convert('L'); public=base.crop(lane).convert('L')
+        # Count large glyph-strength contrast differences, not ambient one-level changes or content of other cards.
+        change=ImageChops.difference(crop,public)
+        changed=sum(change.histogram()[48:]);seen[name]['high_contrast_changed_pixels']=changed
+        if name.endswith(('-normal','-cleared')):
+            if changed>8:raise ValueError('withdrawn text did not match real public control: '+name)
+        elif changed<12:raise ValueError('missing change inside measured text strip: '+name)
 (d/'owned-ui.json').write_text(json.dumps({'fixture':'synthetic typed HUD values, own Windows HWND, not gameplay or real ETW alerts','files':seen},indent=2))

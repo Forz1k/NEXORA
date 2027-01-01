@@ -20,6 +20,19 @@ fn capture(island:&Island,path:&Path)->(i32,i32){
     let d=&island.data;let hwnd=d.window.get();assert_eq!(hwnd,island.data.window.get());let mut r=Rect::default();
     assert_ne!(unsafe{GetClientRect(hwnd,&mut r)},0);assert!((32..=1200).contains(&r.r)&&(12..=550).contains(&r.b));
     assert!(d.reference_scene());assert!(!d.media_enabled.get());assert!(!d.privacy.enabled());
+    // Geometry from the actual layout and its own DPI/work-area mapping, not a percent of bounding box.
+    let width=d.logical(r.r);
+    let (x0,y0,x1,y1)=if d.curve.get().to==0.{
+        let c=d.compact_layout(width).core;let (left,_,end)=super::super::live_game_lanes(c,false);
+        (left,c.t+3,end,c.b-3)
+    }else{
+        assert!(!super::scene::narrow(width),"EC5 wide frame strip is the intended test screen");
+        (30,244,width-30,270)
+    };
+    let lane=[d.dip(x0),d.dip(d.fit_y(y0)),d.dip(x1),d.dip(d.fit_y(y1))];
+    assert!(lane[0]>=0 && lane[1]>=0 && lane[2]<=r.r && lane[3]<=r.b && lane[2]>lane[0] && lane[3]>lane[1]);
+    let mut anchors=std::fs::File::create_new(path.with_extension("lane")).unwrap();
+    writeln!(anchors,"{} {} {} {} {}",d.dpi(),lane[0],lane[1],lane[2],lane[3]).unwrap();
     let canvas=Canvas::new(r.r,r.b).unwrap();let pattern=0xa7u8;
     for msg in [0x317,0x318]{unsafe{
         std::ptr::write_bytes(canvas.ptr.cast_mut(),pattern,canvas.len);
