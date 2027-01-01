@@ -499,6 +499,7 @@ struct Data {
     hide_owned_gaming: Cell<bool>,
     game_cue_gate: Cell<gaming_notice::Gate>,
     game_cue_open: Cell<Option<u64>>,
+    game_chart_details: Cell<bool>,
     game_chart_axis: Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
     suspended: Cell<bool>,
     position: Cell<u8>,
@@ -1339,6 +1340,7 @@ impl Data {
     }
     fn to_page(&self, p: Page) {
         self.game_cue_open.set(None);
+        self.game_chart_details.set(false);
         self.game_chart_axis.set(None);
         self.keyboard.clear();
         if p == Page::Pc && self.page.get() == Page::Pc {
@@ -1745,11 +1747,23 @@ impl Data {
                     gaming_snapshot::recheck();
                 }
             }
+            Target::GameChartDetails => {
+                if self.page.get() == Page::Pc
+                    && self.game_chart_axis.get().is_some()
+                    && paint::visible_game(self).is_some_and(|v| v.chart.is_some())
+                {
+                    self.game_chart_details.set(!self.game_chart_details.get());
+                    self.drawn.set(None);
+                    self.prepared.borrow_mut().take();
+                    self.redraw();
+                }
+            }
             Target::GameChart(axis) => {
                 if self.page.get() == Page::Pc
                     && (axis.is_none()
                         || paint::visible_game(self).is_some_and(|v| v.chart.is_some()))
                 {
+                    self.game_chart_details.set(false);
                     self.game_chart_axis.set(axis);
                     self.drawn.set(None);
                     self.prepared.borrow_mut().take();
@@ -2747,6 +2761,7 @@ impl Data {
     }
     fn dismiss_expansion(&self) {
         self.game_cue_open.set(None);
+        self.game_chart_details.set(false);
         self.game_chart_axis.set(None);
         self.leave_route_keyboard(self.window.get(), true);
         self.cancel_auto_leave();
@@ -3146,6 +3161,7 @@ impl Island {
             hide_owned_gaming: Cell::new(false),
             game_cue_gate: Cell::default(),
             game_cue_open: Cell::new(None),
+            game_chart_details: Cell::new(false),
             game_chart_axis: Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
@@ -3338,6 +3354,7 @@ impl Island {
         if self.data.game_chart_axis.get().is_some()
             && paint::visible_game(&self.data).is_none_or(|v| v.chart.is_none())
         {
+            self.data.game_chart_details.set(false);
             self.data.game_chart_axis.set(None);
             self.data.drawn.set(None);
         }

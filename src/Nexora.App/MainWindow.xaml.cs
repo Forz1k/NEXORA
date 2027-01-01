@@ -736,6 +736,7 @@ public partial class MainWindow : Window
         LightTheme.IsChecked=true;UpdateLayout();
         log.Write("gaming_hub_empty_and_safe_controls_verified");
         VerifyFrameMeterRevocationSmoke();
+        VerifyGamingV11ScenesForSmoke(store.DirectoryPath);
         VerifyMeasuredReportForSmoke(store.DirectoryPath);
         hubSection.IsExpanded=false;
         VerifyCompactGamingProfileForSmoke(store.DirectoryPath);

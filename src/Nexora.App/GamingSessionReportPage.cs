@@ -19,16 +19,27 @@ public partial class MainWindow
     private readonly Canvas reportChart=new(){Height=124,ClipToBounds=true,Margin=new(0,6,0,4)};
     private readonly ComboBox reportWindowChoice=new(){MinWidth=150,HorizontalAlignment=HorizontalAlignment.Left};
     private readonly TextBlock chartLabel=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly List<GameScopeReceipt> pendingScopes=[];
+    private GameScopeReceipt[] scopeReceipts=[];
+    private (Guid,Guid)? comparedPair;
+    private readonly CheckBox sameConditions=new(){Content="Подтверждаю одинаковые сцену, сборку игры, настройки, железо и драйвер в обеих сессиях."};
+    private void SyncComparisonReceipts(HubRecord[] rows){
+        try{scopeReceipts=GameLibrary.SyncComparisonScopes(rows,pendingScopes);pendingScopes.Clear();}
+        catch(Exception ex) when(HubError(ex)){scopeReceipts=[];log.Write("gaming_compare_index_unavailable");}
+    }
     private readonly CheckBox comparePrevious=new(){Content="Сравнить измеренные окна с прошлой сессией той же игры"};
     private readonly Expander reportDetails=new(){Header="Подробная статистика и локальная диагностика",Margin=new(0,6,0,6)};
     private bool loadingReport;
     private void InstallSessionReport(StackPanel parent)
     {
+        try{if(CanEditGames)scopeReceipts=GameLibrary.LoadComparisonScopes();}
+        catch(Exception ex) when(HubError(ex)){scopeReceipts=[];}
         var controls=new StackPanel();
         BuildMeasuredReportLayout(controls);
         var section=reportDetails;section.Content=controls;
         parent.Children.Add(section);
         hubPast.SelectionChanged+=(_,_)=>RefreshSessionReport();
+        sameConditions.Click+=(_,_)=>RefreshSessionReport(false);
         comparePrevious.Click+=(_,_)=>RefreshSessionReport(false);
         reportWindowChoice.SelectionChanged+=(_,_)=>{if(!loadingReport)RefreshSessionReport(false);};
         reportChart.SizeChanged+=(_,_)=>DrawFrameHistory(SelectedWindow);
@@ -185,12 +196,23 @@ public partial class MainWindow
             reportCoverage.Visibility=Visibility.Visible;
             ShowReportEvents(w);
             if(comparePrevious.IsChecked==true){
-                var previous=savedHub.Where(x=>x.Id!=entry.Id&&x.StartUtc<entry.StartUtc&&string.Equals(x.Game,entry.Game,StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(x=>x.StartUtc).Select(x=>storedWindows.FirstOrDefault(v=>v.Session==x.Id)).FirstOrDefault(x=>x!=null);
+                var scope=scopeReceipts.FirstOrDefault(r=>r.Session==entry.Id)?.Scope;
+                var earlier=scope==null?null:savedHub.Where(r=>r.Id!=entry.Id&&r.StartUtc<entry.StartUtc&&scopeReceipts.Any(k=>k.Session==r.Id&&k.Scope==scope))
+                    .OrderByDescending(r=>r.StartUtc).FirstOrDefault(r=>storedWindows.Any(x=>x.Session==r.Id));
+                var current=storedWindows.FirstOrDefault(r=>r.Session==entry.Id);
+                var other=storedWindows.FirstOrDefault(r=>r.Session==earlier?.Id);
+                var pair=(entry.Id,earlier?.Id??Guid.Empty);if(comparedPair!=pair){sameConditions.IsChecked=false;comparedPair=pair;}
+                sameConditions.Visibility=earlier==null?Visibility.Collapsed:Visibility.Visible;
                 reportComparison.Visibility=Visibility.Visible;
-                if(previous==null)reportComparisonText.Text="Для этого названия игры предыдущих замеров нет.";
-                else{var(fps,seconds)=HubFrameAnalysis.Weighted(previous.Windows);reportComparisonText.Text=$"Сейчас: {allFps:0.#} FPS за {total:0.#} с\nРанее: {fps:0.#} FPS за {seconds:0.#} с\nСцены и настройки могли различаться.";}
-            }
+                if(current==null||earlier==null||other==null)reportComparisonText.Text="Нет предыдущих измерений с подтверждённой локальной меткой профиля. Одинаковое название игры не подтверждает сопоставимость.";
+                else{
+                    var(fps,seconds)=HubFrameAnalysis.Weighted(other.Windows);
+                    var cmp=GamingSessionComparison.Compare(entry,earlier,scopeReceipts,current,other,sameConditions.IsChecked==true);
+                    reportComparisonText.Text=$"Сейчас: {allFps:0.#} Present FPS за {total:0.#} с\nРанее ({earlier.StartUtc.ToLocalTime():dd.MM HH:mm}): {fps:0.#} FPS за {seconds:0.#} с\n"+
+                        (cmp!=null?$"Разница измеренных окон: {cmp.DifferencePct:+0.#;-0.#;0}%. Это наблюдение, не доказательство ускорения.":
+                            "Процент не показан: нужны совпадающие условия и сопоставимое покрытие измерений.");
+                }
+            }else{sameConditions.IsChecked=false;comparedPair=null;}
         }finally{loadingReport=false;}
     }
 }

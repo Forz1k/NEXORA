@@ -16,7 +16,7 @@ internal sealed class GamingHubSessions
     private sealed class Slot
     {
         internal GameProcessGeneration Confirming, Active;
-        internal Guid Id,Grant;
+        internal Guid Id,Grant,Scope;
         internal string Name="";
         internal string? Matched;
         internal DateTimeOffset PendingUtc, Start, LastConfirmedUtc;
@@ -25,14 +25,9 @@ internal sealed class GamingHubSessions
         internal GameFocusState Focus;
     }
     private readonly Dictionary<string,Slot> slots=new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> Helpers=new(StringComparer.OrdinalIgnoreCase) {
-        "steam.exe","steamwebhelper.exe","epicgameslauncher.exe","riotclientservices.exe",
-        "riotclientux.exe","riotclientuxrender.exe","vgc.exe","vgtray.exe","easyanticheat.exe",
-        "easyanticheat_eos.exe","beservice.exe","beservice_x64.exe","battle.net.exe","galaxyclient.exe",
-        "launcher.exe","setup.exe","install.exe","uninstall.exe","unins000.exe","xboxpcapp.exe"
-    };
-    internal static bool IsSupported(GameProfile p)=>!p.Paths().Any(x=>
-        Helpers.Contains(x.Split('\\','/')[^1]));
+    private readonly List<GameScopeReceipt> endedScopes=[];
+    internal GameScopeReceipt[] TakeEndedScopes(){var items=endedScopes.ToArray();endedScopes.Clear();return items;}
+    internal static bool IsSupported(GameProfile p)=>!p.ExcludedFromDetection && !p.Paths().Any(GamingExecutableCatalog.IsInfrastructure);
     private static int Seconds(long a,long b)=>(int)Math.Clamp(Stopwatch.GetElapsedTime(a,b).TotalSeconds,0,31_536_000);
     internal HubUpdate Advance(IReadOnlyList<GameProfileObservation> batch,bool consecutive,DateTimeOffset utc,long tick)
     {
@@ -43,6 +38,7 @@ internal sealed class GamingHubSessions
             var p=sample.Profile;
             if(!p.RecordSessions || !IsSupported(p) || !seen.Add(p.Executable))continue;
             if(!slots.TryGetValue(p.Executable,out var s))slots.Add(p.Executable,s=new());
+            if(s.Scope!=p.ComparisonScope)s.Scope=Guid.Empty;
             if(!consecutive){s.Confirming=default;s.Absent=false;s.PreviousObserved=false;}
             if(sample.Presence==GamePresence.Running && sample.Generation.IsVerified && !sample.HubAmbiguous)
             {
@@ -52,7 +48,7 @@ internal sealed class GamingHubSessions
                     if(s.Confirming==sample.Generation)
                     {
                         End(s,HubEnd.GenerationChanged,ended);
-                        s.Active=sample.Generation;s.Id=Guid.NewGuid();s.Name=p.Name;
+                        s.Active=sample.Generation;s.Id=Guid.NewGuid();s.Name=p.Name;s.Scope=p.ComparisonScope;
                         s.Start=s.PendingUtc;s.StartTick=s.PendingTick;s.FocusTicks=0;
                         s.Confirming=default;s.PreviousObserved=false;
                     }
@@ -67,6 +63,7 @@ internal sealed class GamingHubSessions
                 if(s.PreviousObserved && s.Focus==GameFocusState.Foreground && sample.Focus==s.Focus &&
                     tick>=s.LastVerified && Stopwatch.GetElapsedTime(s.LastVerified,tick)<=TimeSpan.FromSeconds(9))
                     s.FocusTicks+=tick-s.LastVerified;
+                if(s.Scope!=p.ComparisonScope||!string.Equals(sample.MatchedExecutable,p.Executable,StringComparison.OrdinalIgnoreCase))s.Scope=Guid.Empty;
                 s.Grant=p.RecoveryGrant;s.Matched=sample.MatchedExecutable;s.Focus=sample.Focus;s.LastConfirmedUtc=utc;s.LastVerified=tick;s.PreviousObserved=true;
             }
             else
@@ -87,6 +84,7 @@ internal sealed class GamingHubSessions
         foreach(var (key,s) in slots.ToArray())
             if(!allowed.TryGetValue(key,out var p) || (s.Matched is {} image && !p.Paths().Contains(image,StringComparer.OrdinalIgnoreCase)))
                 slots.Remove(key);
+            else if(s.Scope!=p.ComparisonScope)s.Scope=Guid.Empty;
         return slots.Values.Where(s=>s.Active.IsVerified).Select(s=>s.Id).ToHashSet();
     }
     internal HubRecord[] Stop()
@@ -95,10 +93,12 @@ internal sealed class GamingHubSessions
         slots.Clear();return ended.ToArray();
     }
     private static HubLive Snapshot(Slot s)=>new(s.Id,s.Name,s.Active,s.Focus,s.PreviousObserved?s.Matched:null,Seconds(s.StartTick,s.LastVerified),Seconds(0,s.FocusTicks),s.LastConfirmedUtc,s.LastVerified){StartUtc=s.Start,RecoveryGrant=s.Grant};
-    private static void End(Slot s,HubEnd why,List<HubRecord> ended)
+    private void End(Slot s,HubEnd why,List<HubRecord> ended)
     {
         if(!s.Active.IsVerified)return;
         var v=Snapshot(s);ended.Add(new(v.Id,v.Game,s.Start,v.ElapsedSeconds,v.ForegroundSeconds,why));
+        if(s.Scope!=Guid.Empty && why==HubEnd.NoLongerRunning){endedScopes.Add(new(s.Id,s.Scope));
+            if(endedScopes.Count>GameLibraryData.HistoryLimit)endedScopes.RemoveAt(0);}
         s.Active=default;
     }
 }

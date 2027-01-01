@@ -1,0 +1,72 @@
+name: Gaming Hub V1.1 user preview and Studio evidence
+on:
+  push:
+    branches: [feature/gaming-hub-v1-1-physical-visual]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Capture the actual preview command, using visibly labelled invented game/telemetry
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
+          cargo +1.100.1 build --locked --release --manifest-path native/media-experiment/Cargo.toml --bin nexora-host
+          if($LASTEXITCODE){throw 'Product native build failed'}
+          python -m pip install --only-binary=:all: Pillow==11.3.0
+          if($LASTEXITCODE){throw 'PNG encoder unavailable'}
+          $exe=(Resolve-Path native/media-experiment/target/release/nexora-host.exe).Path
+          python -B tests/gaming-island/gallery.py $exe "$env:RUNNER_TEMP/V11-Preview-Demo"
+          if($LASTEXITCODE){throw 'Product preview route failed'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-V1-1-Preview-DEMO
+          path: |
+            ${{ runner.temp }}/V11-Preview-Demo/compact.png
+            ${{ runner.temp }}/V11-Preview-Demo/alt-tab.png
+            ${{ runner.temp }}/V11-Preview-Demo/gallery.json
+          retention-days: 1
+          if-no-files-found: error
+  studio:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Reach, render and verify five bounded controls in a disposable real Studio window
+        run: |
+          dotnet build src/Nexora.App/Nexora.App.csproj -c Release -warnaserror
+          if($LASTEXITCODE){throw 'Studio compilation failed'}
+          $dir=Join-Path $env:RUNNER_TEMP ('gh-v11-ui-'+[Guid]::NewGuid().ToString('N'))
+          $env:LOCALAPPDATA=Join-Path $dir 'local'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA -Force | Out-Null
+          $env:NEXORA_GAMING_V11_VISUALS='1'
+          $exe=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=Start-Process $exe -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Safe mode UI smoke failed'}
+            if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')){throw 'No completion marker'}
+            if((@(Get-ChildItem (Join-Path $dir 'v11-demo') -Filter *.png)).Count -ne 5){throw 'Five required own-window captures missing'}
+            Copy-Item (Join-Path $dir 'v11-demo') "$env:RUNNER_TEMP/V11-Studio-DEMO" -Recurse -ErrorAction Stop
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-V1-1-Studio-DEMO
+          path: ${{ runner.temp }}/V11-Studio-DEMO/
+          retention-days: 1
+          if-no-files-found: error

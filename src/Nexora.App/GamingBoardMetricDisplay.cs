@@ -21,9 +21,9 @@ public partial class MainWindow
         if(shareBoardReadings.IsChecked!=true||shareHubIsland.IsChecked!=true||hubLink is not {Closed:false}||
             profileRestrictions.SamplerScope(gaming)!=GameSamplerScope.Full||VerifiedMachineForeground() is not {} a)return null;
         var target=ArmedGames.Where(p=>p.RecordSessions&&!p.HideGamingContext&&p.HudVisibility!=2&&p.Paths().Contains(a.MatchedExecutable!,StringComparer.OrdinalIgnoreCase)).Take(2).ToArray();
-        if(target.Length!=1||!GamingDeviceSlots.Valid(target[0].DeviceCompactPriority)||GamingHudWindows.Read(a.Generation)!=GamingScreenFootprint.Windowed)return null;
+        if(target.Length!=1||!GamingDeviceSlots.Valid(GamingNetworkFallback.Requested(target[0]))||GamingHudWindows.Read(a.Generation)!=GamingScreenFootprint.Windowed)return null;
         if(target[0].HudVisibility==1&&(hudSession!=a.Id||hudGeneration!=a.Generation||hudKeys?.Registered!=true||hudUntil<=Environment.TickCount64))return null;
-        return new(a.Id,a.Generation,target[0].DeviceCompactPriority);
+        return new(a.Id,a.Generation,GamingNetworkFallback.Requested(target[0]));
     }
     private BoardOwner? ScopeBoardDashboard(){var next=BoardTarget();if(next!=boardScope){ResetBoardScope();boardScope=next;}return next;}
     private void AcceptBoardSample(BoardOwner target,WidgetResourceObservation<ProcessLoad.Graphics> gpu,long now){

@@ -1,6 +1,6 @@
 [CmdletBinding()]param([string]$Renderer)
 $ErrorActionPreference='Stop'
-$race=$env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v12-clean-prefix'
+$race=$env:GITHUB_REF -cin @('refs/heads/feature/gaming-hub-v12-clean-prefix','refs/heads/feature/gaming-hub-v1-1-physical-visual')
 $history=$env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v11-hardware-and-reports'
 if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or (!$race -and !$history -and $env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v10-foreground-lease') -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NexoraPresentMonLongQa -or $env:NexoraPresentMonV2Qa -or $env:RUSTFLAGS){throw 'Only boxed ordinary profile fixture permitted'}
 $dir=Join-Path $env:RUNNER_TEMP 'NX-Gaming-Profile-QA'

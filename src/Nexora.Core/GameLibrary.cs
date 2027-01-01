@@ -17,6 +17,13 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RecordSessions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ExcludedFromDetection {get; init;}
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public Guid ComparisonScope {get;init;}
+    // 0 = no change to legacy preferences; 1..3 = user-selected slot requesting real game RTT.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public byte NetworkSlot {get;init;}
+    // 0 = hide missing RTT; 3 duration, 5 temperature, 6 board load, 7 VRAM. Not a source grant.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public byte NetworkFallback {get;init;}
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? LocalIconPng {get;init;}
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ushort CompactPriority {get;init;}
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public ushort DeviceCompactPriority {get;init;}
@@ -206,9 +213,10 @@ public sealed partial class GameLibraryStore(string profile)
     private static void Validate(GameLibraryData data)
     {
         if (data.Games == null || data.Games.Length > GameLibraryData.Limit ||
-            data.Games.Any(game => game == null || !GamingDeviceSlots.Joined(game.CompactPriority,game.DeviceCompactPriority) || !GamingHudPreference.Valid(game.HudVisibility,game.HudShortcut) || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
+            data.Games.Any(game => game == null || !GamingNetworkFallback.Valid(game) || (game.LocalIconPng!=null && (!Valid(game.LocalIconPng,350)||!game.LocalIconPng.EndsWith(".png",StringComparison.OrdinalIgnoreCase))) || !GamingDeviceSlots.Joined(game.CompactPriority,game.DeviceCompactPriority) || !GamingHudPreference.Valid(game.HudVisibility,game.HudShortcut) || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
                 game.AlternateExecutable != null && !Valid(game.AlternateExecutable,350)) ||
             data.Games.Any(g=>g.RecoveryGrant!=Guid.Empty&&!g.RecordSessions || g.WorkerGrant!=Guid.Empty&&(!g.RecordSessions||g.RecoveryGrant!=Guid.Empty)) ||
+            data.Games.Where(g=>g.ComparisonScope!=Guid.Empty).GroupBy(g=>g.ComparisonScope).Any(g=>g.Count()!=1) ||
             data.Games.Where(g=>g.WorkerGrant!=Guid.Empty).GroupBy(g=>g.WorkerGrant).Any(g=>g.Count()!=1) ||
             data.Games.Where(g=>g.RecoveryGrant!=Guid.Empty).GroupBy(g=>g.RecoveryGrant).Any(g=>g.Count()!=1) ||
             data.Games.SelectMany(x=>x.Paths()).GroupBy(x=>x,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()!=1) ||

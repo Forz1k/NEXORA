@@ -64,8 +64,10 @@ public partial class MainWindow
         long now=Environment.TickCount64;
         var cue=hubLifecycle.Project(now,allow&&!hideOwned&&LifecyclePermitted,shareCatalogue.IsChecked==true,sec!=null,IslandGamePaths());
         if(cue?.Phase==GamingCuePhase.Finished&&activeHub.Length!=0)cue=null;
-        var order=sec!=null?profile?.DeviceCompactPriority??(ushort)0:(ushort)0;
-        var board=order!=0?BoardForDisplay(active[0],order,now):null;
+        ushort requested=sec!=null&&profile!=null?GamingNetworkFallback.Requested(profile):(ushort)0;
+        var board=GamingDeviceSlots.Valid(requested)?BoardForDisplay(active[0],requested,now):null;
+        ushort resolved=sec!=null&&profile!=null?GamingNetworkFallback.Effective(profile,board):(ushort)0;
+        ushort priority=GamingDeviceSlots.Base(resolved),order=GamingDeviceSlots.Valid(resolved)?resolved:(ushort)0;
         string state=!shareHubIsland.IsEnabled?"Игровой канал недоступен в этой сборке." : !allow?"Передача выключена.":
             link==null || link.Closed ? "Канал не подключён. После включения открой свой остров в NEXORA." :
             hudDecision.Length!=0?hudDecision:cue?.Phase==GamingCuePhase.Detected?"В острове: подтверждённое обнаружение игры.":cue?.Phase==GamingCuePhase.Finished?"Завершённая сессия доступна в острове.":
@@ -78,7 +80,7 @@ public partial class MainWindow
         var scope=profileRestrictions.SamplerScope(gaming);
         var memory=sec!=null&&deviceAlertOpt.IsChecked==true&&scope!=GameSamplerScope.Paused?gamingMemoryPressure.Current(active[0].Id,active[0].Generation,now):null;
         if(memory?.Pool==GameMemoryPool.BoardVram&&scope!=GameSamplerScope.Full)memory=null;
-        link?.Publish(sec,sec!=null||hideOwned?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,sec!=null?profile?.CompactPriority??0:(ushort)0,hideOwned,memory,order,board);
+        link?.Publish(sec,sec!=null||hideOwned?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart,cue,cue!=null?hubLifecycle.Heartbeat:null,priority,hideOwned,memory,order,board);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable

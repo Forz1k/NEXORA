@@ -133,6 +133,9 @@ fn verified_private_pixels_stable_geometry_no_focus() {
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));
     }
+    alerts_fixture();
+}
+fn alerts_fixture() {
     let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
         .join("gaming-owned-live-ui");
     std::fs::create_dir(&dir).unwrap();
@@ -329,8 +332,6 @@ fn verified_measured_chart_no_focus() {
 #[test]
 #[ignore = "hosted V4 known fixtures; only own window, bounded hover, explicit local input and source expiry"]
 fn verified_cue_geometry_interaction_and_loss() {
-    use super::super::super::{UpdateWindow, scene::Target};
-    use std::{fs, thread, time::Duration};
     for (key, value) in [
         ("GITHUB_ACTIONS", "true"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
@@ -345,6 +346,11 @@ fn verified_cue_geometry_interaction_and_loss() {
         Ok("refs/heads/feature/gaming-hub-v8-lifecycle"
             | "refs/heads/feature/gaming-hub-v9-profile-insights")
     ));
+    cue_fixture();
+}
+fn cue_fixture() {
+    use super::super::super::{UpdateWindow, scene::Target};
+    use std::{fs, thread, time::Duration};
     let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
         .join("gaming-owned-cues");
     fs::create_dir(&dir).unwrap();
@@ -483,11 +489,6 @@ fn verified_cue_geometry_interaction_and_loss() {
 #[test]
 #[ignore = "hosted only, explicit synthetic memory events, private own HWND, no live sources; numeric real-time morph"]
 fn verified_machine_pressure_no_focus_and_timed_morph() {
-    use std::fmt::Write as _;
-    use std::{
-        fs, thread,
-        time::{Duration, Instant},
-    };
     for (key, value) in [
         ("GITHUB_ACTIONS", "true"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
@@ -501,6 +502,14 @@ fn verified_machine_pressure_no_focus_and_timed_morph() {
     ] {
         assert_eq!(std::env::var(key).as_deref(), Ok(value));
     }
+    pressure_fixture();
+}
+fn pressure_fixture() {
+    use std::fmt::Write as _;
+    use std::{
+        fs, thread,
+        time::{Duration, Instant},
+    };
     let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
         .join("gaming-memory-fixture");
     fs::create_dir(&dir).unwrap();
@@ -615,7 +624,6 @@ fn verified_machine_pressure_no_focus_and_timed_morph() {
 #[test]
 #[ignore = "hosted only, separate explicitly synthetic global-device field states, private own HWND"]
 fn verified_board_slots_owned_focus_and_geometry() {
-    use std::{fs, path::PathBuf};
     for (key, value) in [
         ("GITHUB_ACTIONS", "true"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
@@ -629,6 +637,10 @@ fn verified_board_slots_owned_focus_and_geometry() {
     ] {
         assert_eq!(std::env::var(key).as_deref(), Ok(value));
     }
+    board_fixture();
+}
+fn board_fixture() {
+    use std::{fs, path::PathBuf};
     let dir = PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-board-fixture");
     fs::create_dir(&dir).unwrap();
     let fg = unsafe { GetForegroundWindow() };
@@ -704,6 +716,210 @@ fn verified_board_slots_owned_focus_and_geometry() {
     island.set_live_gaming(None, true);
     assert!(!d.private_pixel_surface());
     assert_eq!(capture(&island, &dir.join("withdrawn.bmp")), dims);
+    drop(island);
+    assert_eq!(unsafe { IsWindow(hwnd as Raw) }, 0);
+}
+
+// New hosted fixture entry points. Historical entry points retain their original
+// exact branches, syntax and gates. No product route accepts any fixture flag.
+fn v11_hosted(flag: &str) {
+    for (k, v) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("NX_GH11_REFINEMENT", "1"),
+        (flag, "1"),
+    ] {
+        assert_eq!(std::env::var(k).as_deref(), Ok(v));
+    }
+    assert!(matches!(
+        std::env::var("GITHUB_REF").as_deref(),
+        Ok("refs/heads/feature/gaming-hub-v1-1-visual-qa"
+            | "refs/heads/feature/gaming-hub-v1-1-physical-visual")
+    ));
+}
+#[test]
+#[ignore = "scoped V1.1 held/revoked cues"]
+fn v11_cue() {
+    v11_hosted("NX_GH8_CUES");
+    cue_fixture();
+}
+#[test]
+#[ignore = "scoped V1.1 no-focus alert states"]
+fn v11_alerts() {
+    v11_hosted("NX_GH5_OWNED");
+    alerts_fixture();
+}
+#[test]
+#[ignore = "scoped V1.1 pressure and actual motion times"]
+fn v11_pressure() {
+    v11_hosted("NX_GH11_MEMORY_FIXTURE");
+    pressure_fixture();
+}
+#[test]
+#[ignore = "scoped V1.1 fresh, zero, missing and expired board readings"]
+fn v11_board() {
+    v11_hosted("NX_GH13_BOARD_FIXTURE");
+    board_fixture();
+}
+
+#[test]
+#[ignore = "scoped V1.1 synthetic chart and private own-window interaction"]
+fn v11_chart() {
+    use super::super::super::{UpdateWindow, scene::Target};
+    v11_hosted("NX_GH7_GRAPH");
+    let out =
+        std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("gaming-v11-chart");
+    std::fs::create_dir(&out).unwrap();
+    let fg = unsafe { GetForegroundWindow() };
+    let island = Island::open(false).unwrap();
+    let d = &island.data;
+    let hwnd = d.window.get();
+    d.reference_clock.set(Some([2026, 12, 3, 30, 22, 48, 0, 0]));
+    d.no_motion.set(true);
+    d.media_enabled.set(false);
+    d.system_reduced.set(false);
+    d.set_behavior(behavior::Behavior {
+        magnet: 0,
+        border: 0,
+        ..Default::default()
+    });
+    let packet = || {
+        let now = unsafe { super::super::GetTickCount64() };
+        let mut b = [0u8; 680];
+        b[..4].copy_from_slice(b"NXG1");
+        b[4] = 3;
+        b[5] = 1;
+        b[8] = 1;
+        b[16..24].copy_from_slice(&now.to_le_bytes());
+        b[24..28].copy_from_slice(&380u32.to_le_bytes());
+        b[28..30].copy_from_slice(&600u16.to_le_bytes());
+        b[32..40].copy_from_slice(&now.to_le_bytes());
+        b[48..52].fill(255);
+        b[52..56].copy_from_slice(&1667u32.to_le_bytes());
+        b[56] = 4;
+        b[60..64].copy_from_slice(&240u32.to_le_bytes());
+        b[64..68].copy_from_slice(&4000u32.to_le_bytes());
+        b[68..70].copy_from_slice(&600u16.to_le_bytes());
+        b[70..74].fill(255);
+        for (i, (age, joined, rate, avg)) in [
+            (23000u16, false, 600u16, 1667u32),
+            (22000, true, 630, 1587),
+            (1000, false, 570, 1754),
+            (0, true, 600, 1667),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = 80 + i * 10;
+            b[at..at + 2].copy_from_slice(&age.to_le_bytes());
+            b[at + 2..at + 4]
+                .copy_from_slice(&(if joined { 0x8000 | 1000u16 } else { 1000 }).to_le_bytes());
+            b[at + 4..at + 6].copy_from_slice(&rate.to_le_bytes());
+            b[at + 6..at + 10].copy_from_slice(&avg.to_le_bytes());
+        }
+        gaming_snapshot::read_one(&mut &b[..], 0, || now)
+            .unwrap()
+            .1
+            .unwrap()
+    };
+    island.toggle_pin();
+    d.page.set(Page::Pc);
+    *d.pc_view.borrow_mut() = pc::View::Unavailable;
+    let click = |target| unsafe {
+        UpdateWindow(hwnd);
+        SendMessageW(hwnd, 0x202, 0, d.test_point(target));
+        UpdateWindow(hwnd);
+    };
+    for (name, width, axis, info) in [
+        ("fps", 760, false, false),
+        ("frametime", 760, true, false),
+        ("fps-small", 360, false, false),
+        ("method", 760, false, true),
+    ] {
+        island.set_live_gaming(Some(packet()), true);
+        d.qa_width.set(Some(width));
+        d.paint_layout(true);
+        click(Target::GameChart(Some(axis)));
+        if info {
+            click(Target::GameChartDetails);
+        }
+        assert_eq!(d.game_chart_axis.get(), Some(axis));
+        assert_eq!(d.game_chart_details.get(), info);
+        assert!(d.private_pixel_surface());
+        capture(&island, &out.join(format!("{name}.bmp")));
+        assert_eq!(unsafe { GetForegroundWindow() }, fg);
+    }
+    // A withdrawn context must hide details and stop painting any game content.
+    island.set_live_gaming(None, true);
+    assert!(d.game_chart_axis.get().is_none() && !d.game_chart_details.get());
+    capture(&island, &out.join("returned.bmp"));
+    assert_eq!(unsafe { GetForegroundWindow() }, fg);
+    drop(island);
+    assert_eq!(unsafe { IsWindow(hwnd as Raw) }, 0);
+}
+
+#[test]
+#[ignore = "scoped V1.1 no-RTT fallback projection, own HWND and fixed geometry"]
+fn v11_fallback() {
+    v11_hosted("NX_GH11_FALLBACK");
+    let path = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("gaming-v11-fallback");
+    std::fs::create_dir(&path).unwrap();
+    let fg = unsafe { GetForegroundWindow() };
+    let island = Island::open(false).unwrap();
+    let d = &island.data;
+    let hwnd = d.window.get();
+    d.reference_clock.set(Some([2026, 12, 3, 30, 22, 48, 0, 0]));
+    d.no_motion.set(true);
+    d.media_enabled.set(false);
+    d.system_reduced.set(false);
+    d.set_behavior(behavior::Behavior {
+        magnet: 0,
+        border: 0,
+        ..Default::default()
+    });
+    // This is the *resolved* v9 profile (FPS, GPU °C, GPU utilization), not an RTT reading.
+    let mut baseline = None;
+    for (name, fps, temp, busy) in [
+        ("no-ping", 1840u16, 64u8, 78u8),
+        ("large-fps", 65534, 66, 100),
+        ("zero-board", 300, 0, 0),
+    ] {
+        let now = unsafe { super::super::GetTickCount64() };
+        let mut bytes = [0u8; 96];
+        bytes[..4].copy_from_slice(b"NXG1");
+        bytes[4] = 9;
+        bytes[5] = 1;
+        bytes[8] = 56;
+        bytes[10..12].copy_from_slice(&(1 | (5 << 3) | (6u16 << 6)).to_le_bytes());
+        bytes[12..20].copy_from_slice(&now.to_le_bytes());
+        bytes[20] = temp;
+        bytes[21] = busy;
+        let b = &mut bytes[40..];
+        b[..4].copy_from_slice(b"NXG1");
+        b[4] = 2;
+        b[5] = 1;
+        b[8] = 1;
+        b[16..24].copy_from_slice(&now.to_le_bytes());
+        b[24..28].copy_from_slice(&179u32.to_le_bytes());
+        b[28..30].copy_from_slice(&fps.to_le_bytes());
+        b[32..40].copy_from_slice(&now.to_le_bytes());
+        b[48..52].fill(255);
+        b[52..56].copy_from_slice(&((1_000_000.0 / f64::from(fps)).round() as u32).to_le_bytes());
+        let snap = gaming_snapshot::read_one(&mut &bytes[..], 0, || now)
+            .unwrap()
+            .1
+            .unwrap();
+        island.set_live_gaming(Some(snap), true);
+        d.paint_layout(true);
+        assert!(d.private_pixel_surface() && d.curve.get().to == 0.);
+        let dims = capture(&island, &path.join(format!("{name}.bmp")));
+        assert_eq!(*baseline.get_or_insert(dims), dims);
+        assert_eq!(unsafe { GetForegroundWindow() }, fg);
+    }
+    island.set_live_gaming(None, true);
     drop(island);
     assert_eq!(unsafe { IsWindow(hwnd as Raw) }, 0);
 }

@@ -231,7 +231,7 @@ public partial class MainWindow
     private GameProfile? SelectedGame => GamePicker.SelectedItem as GameProfile;
     private bool CanEditGames => desktopAllowed && !gameLibraryReadOnly;
     private GameProfile[] ArmedGames => CanEditGames
-        ? gameLibrary.Games.Where(game => game.Auto || (game.RecordSessions && game.WorkerGrant==Guid.Empty && GamingHubSessions.IsSupported(game))).ToArray()
+        ? gameLibrary.Games.Where(game => GamingHubSessions.IsSupported(game) && (game.Auto || (game.RecordSessions && game.WorkerGrant==Guid.Empty))).ToArray()
         : [];
 
     private GameSessionRestrictions profileRestrictions;
@@ -304,6 +304,7 @@ public partial class MainWindow
         pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions; foregroundOnlyProfile.Click+=EditProfileRestrictions; cpuRamProfile.Click+=EditProfileRestrictions;
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
+        InitializeGameIdentityEditor(editor);
         InitializeGamingHub();
         var historyPanel = (StackPanel)GameHistory.Parent;
         historyPanel.Children.Insert(historyPanel.Children.IndexOf(GameHistory),gameHistoryWriteStatus);
@@ -350,6 +351,7 @@ public partial class MainWindow
             GameProfileName.IsEnabled = CanEditGames && game != null;
             GameProfileName.Text = game?.Name ?? "";
             UpdateAlternateGameControls();
+            SyncGameIdentityEditor(game);
             pauseProfileSampler.IsEnabled=ownOnlyProfile.IsEnabled=foregroundOnlyProfile.IsEnabled=cpuRamProfile.IsEnabled=CanEditGames && valid;
             pauseProfileSampler.IsChecked=game?.PauseDetailedSampler==true;
             ownOnlyProfile.IsChecked=game?.OwnResourcesOnly==true;
@@ -358,7 +360,7 @@ public partial class MainWindow
             alternateGamePath.Text=game?.AlternateExecutable is { } other ? Path.GetFileName(other) :
                 "Для вариантов запуска одной игры (например, DX11 и DX12). Не добавляй общий лаунчер.";
             alternateGamePath.ToolTip=game?.AlternateExecutable;
-            GameAuto.IsEnabled = CanEditGames && valid;
+            GameAuto.IsEnabled = CanEditGames && valid && game!=null && GamingHubSessions.IsSupported(game);
             GameAuto.IsChecked = valid && game?.Auto == true;
             GameSelection.Text = valid && game != null ? Path.GetFileName(game.Executable) : TranslateStudio("Игра не выбрана.");
             GameSelection.ToolTip = valid ? game?.Executable : null;
@@ -412,7 +414,7 @@ public partial class MainWindow
 
     private async void ScanLauncherGames(object sender, RoutedEventArgs e)
     {
-        if (!CanEditGames || launcherScanBusy || LauncherSource.SelectedIndex is < 0 or > 2) return;
+        if (!CanEditGames || launcherScanBusy || !Enum.IsDefined((GameLauncher)LauncherSource.SelectedIndex)) return;
         var launcher = (GameLauncher)LauncherSource.SelectedIndex;
         var folder = new OpenFolderDialog
         {
@@ -421,20 +423,23 @@ public partial class MainWindow
             {
                 GameLauncher.Steam => "Папка steamapps выбранной библиотеки",
                 GameLauncher.Epic => "Папка Epic Manifests с файлами .item",
-                _ => "Установленная папка игры GOG с файлом goggame-*.info"
+                GameLauncher.Gog => "Установленная папка игры GOG с файлом goggame-*.info",
+                GameLauncher.Xbox => "Доступная папка игры Xbox с MicrosoftGame.config",
+                GameLauncher.Riot => "Папка VALORANT (live), содержащая ShooterGame",
+                _ => "Выбери папку с EXE самой игры (без поиска во вложенных папках)"
             }
         };
         if (folder.ShowDialog(this) != true) return;
         launcherScanBusy = true;
         SyncGameBoost();
-        LauncherImportStatus.Text = "Читаем локальные манифесты…";
+        LauncherImportStatus.Text = "Проверяем выбранную локальную папку…";
         try
         {
             var results = await Task.Run(() => LauncherGameHints.Scan(folder.FolderName, launcher));
             LauncherHints.ItemsSource = results;
             LauncherHints.SelectedIndex = results.Length == 0 ? -1 : 0;
             LauncherImportStatus.Text = results.Length == 0
-                ? "Подходящих манифестов нет. Можно выбрать EXE напрямую."
+                ? "Подсказок нет. Можно выбрать EXE напрямую, не меняя права доступа к папкам."
                 : $"Подсказок: {results.Length}. Выбери игру и подтверди её EXE.";
         }
         catch (Exception ex) when (IsWallpaperError(ex))
@@ -461,16 +466,24 @@ public partial class MainWindow
             dialog.FileName = Path.GetFileName(executable);
         }
         if (dialog.ShowDialog(this) != true) return;
-        if (!GameProcessProbe.IsLocalGamePath(dialog.FileName) || !File.Exists(dialog.FileName))
+        if (!SafeChosenGame(dialog.FileName))
         {
-            GameDetectionStatus.Text = TranslateStudio("Выбери существующий EXE на локальном диске.");
+            GameDetectionStatus.Text = TranslateStudio("Выбери локальный EXE самой игры, не лаунчер, установщик или античит.");
             return;
         }
         var previous = gameLibrary.Games.FirstOrDefault(x => x.Paths().Contains(dialog.FileName,StringComparer.OrdinalIgnoreCase));
         if (previous != null) { SyncGameBoost(previous.Executable); return; }
-        ConfigureGameLibrary(gameLibrary.Put(new(hint?.Name ?? GameName(dialog.FileName), dialog.FileName)), dialog.FileName);
+        string name=hint!=null && (hint.Executable!=null?string.Equals(hint.Executable,dialog.FileName,StringComparison.OrdinalIgnoreCase):
+            hint.Folder!=null&&dialog.FileName.StartsWith(hint.Folder.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+            ?hint.Name:GameName(dialog.FileName);
+        ConfigureGameLibrary(gameLibrary.Put(new(name, dialog.FileName)), dialog.FileName);
     }
 
+    private static bool SafeChosenGame(string path){
+        if(!GameProcessProbe.IsLocalGamePath(path)||GamingExecutableCatalog.IsInfrastructure(path)||!File.Exists(path))return false;
+        try{WallpaperLibrary.RequireLocal(path);return true;}
+        catch(Exception ex) when(IsWallpaperError(ex)){return false;}
+    }
     private void UpdateAlternateGameControls()
     {
         var game=SelectedGame;
@@ -485,7 +498,7 @@ public partial class MainWindow
         var dialog=new OpenFileDialog { Title="Выбери второй EXE этой игры, не общий лаунчер",
             Filter="Windows executable (*.exe)|*.exe",CheckFileExists=true,Multiselect=false,DereferenceLinks=false };
         if(dialog.ShowDialog(this)!=true || gaming || SelectedGame!=game) return;
-        if (!GameProcessProbe.IsLocalGamePath(dialog.FileName) || !File.Exists(dialog.FileName) || gameLibrary.ContainsExecutable(dialog.FileName))
+        if (!SafeChosenGame(dialog.FileName) || gameLibrary.ContainsExecutable(dialog.FileName))
         { GameDetectionStatus.Text="Этот EXE уже входит в профиль или недоступен на локальном диске."; return; }
         ConfigureGameLibrary(gameLibrary.Put(game with { AlternateExecutable=dialog.FileName }),game.Executable);
     }
