@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -9,9 +8,50 @@ using System.Threading.Tasks;
 namespace Nexora.App;
 public partial class MainWindow
 {
-    [DllImport("user32.dll",ExactSpelling=true,SetLastError=true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern IntPtr SendMessageTimeoutW(IntPtr w,uint message,IntPtr wp,IntPtr lp,uint flags,uint timeout,out IntPtr result);
+    [DllImport("user32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int PrintWindow(IntPtr window,IntPtr dc,uint flags);
+    [StructLayout(LayoutKind.Sequential)]private struct GamingPrintRect{internal int Left,Top,Right,Bottom;}
+    [DllImport("user32.dll",EntryPoint="GetClientRect",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int GetGamingPrintRect(IntPtr window,out GamingPrintRect rect);
+    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr CreateCompatibleDC(IntPtr reference);
+    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr CreateDIBSection(IntPtr dc,int[] info,uint usage,out IntPtr pixels,IntPtr section,uint offset);
+    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int GdiFlush();
+    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll",ExactSpelling=true)][DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int DeleteDC(IntPtr dc);
+
+    private enum PairPrint{NoResult,Untouched,Solid,Drawn}
+    // An app memory HDC is not a transferable pointer. Use the documented USER32
+    // print facility, the exact owned HWND and a persistent explicit 32-bit DIB.
+    // No desktop DC, screenshots, BitBlt from screen or export of pixels.
+    private PairPrint ProbeOwnedClient(IntPtr window,int sentinel)
+    {
+        if(!IsOwnIslandWindow(window) || GetGamingPrintRect(window,out var rect)==0) return PairPrint.NoResult;
+        int w=rect.Right-rect.Left,h=rect.Bottom-rect.Top;
+        if(w is <32 or >1200 || h is <12 or >400)return PairPrint.NoResult;
+        var dc=CreateCompatibleDC(IntPtr.Zero);if(dc==IntPtr.Zero)return PairPrint.NoResult;
+        IntPtr bm=IntPtr.Zero,old=IntPtr.Zero;
+        try{
+            bm=CreateDIBSection(dc,[40,w,-h,0x00200001,0,0,0,0,0,0,0],0,out var ptr,IntPtr.Zero,0);
+            if(bm==IntPtr.Zero || ptr==IntPtr.Zero)return PairPrint.NoResult;
+            old=SelectObject(dc,bm);if(old==IntPtr.Zero||old==new IntPtr(-1))return PairPrint.NoResult;
+            var data=new int[checked(w*h)];Array.Fill(data,sentinel);Marshal.Copy(data,0,ptr,data.Length);
+            if(PrintWindow(window,dc,1)==0 || GdiFlush()==0 || !IsOwnIslandWindow(window))return PairPrint.NoResult;
+            Marshal.Copy(ptr,data,0,data.Length);int first=-1;
+            foreach(int pixel in data){int rgb=pixel&0xffffff;if(rgb==sentinel)continue;
+                if(first<0)first=rgb;else if(rgb!=first)return PairPrint.Drawn;}
+            return first<0?PairPrint.Untouched:PairPrint.Solid;
+        }finally{
+            if(old!=IntPtr.Zero&&old!=new IntPtr(-1))SelectObject(dc,old);
+            if(bm!=IntPtr.Zero)DeleteObject(bm);DeleteDC(dc);
+        }
+    }
 
     // GHA-only clean, digest-pinned synthetic package fixture. No desktop/user screen capture.
     // The test surface is the app's own DC and only a written/not-written boolean is retained.
@@ -30,25 +70,25 @@ public partial class MainWindow
         Mark("V2_AUTHENTICATED");using var child=Process.GetProcessById(proof.Pid);
         _=child.SafeHandle;
         if(child.StartTime.ToFileTimeUtc()!=proof.Generation || child.HasExited)throw new IOException("Wrong child");
-        int oldPid=startedIslandPid;long oldBorn=startedIslandGeneration;
+        Mark("V2_GENERATION_VERIFIED");int oldPid=startedIslandPid;long oldBorn=startedIslandGeneration;
         startedIslandPid=proof.Pid;startedIslandGeneration=proof.Generation;
         try{
-            var window=IslandWindow;
+            IntPtr window=IntPtr.Zero;
+            for(int i=0;i<30;i++){window=IslandWindow;if(IsOwnIslandWindow(window))break;await Task.Delay(100);}
             if(window==IntPtr.Zero || !IsOwnIslandWindow(window))throw new IOException("No verified window");
-            bool Printed(){
-                if(!IsOwnIslandWindow(window))throw new IOException("Window changed");
-                using var bmp=new Bitmap(512,80);using(var g=Graphics.FromImage(bmp)){
-                    g.Clear(Color.Fuchsia);var dc=g.GetHdc();try{
-                        if(SendMessageTimeoutW(window,0x0318,dc,IntPtr.Zero,2,500,out _)==IntPtr.Zero)throw new IOException("Print route timeout");
-                    }finally{g.ReleaseHdc(dc);}
-                }
-                for(int y=4;y<75;y+=5)for(int x=4;x<500;x+=5)if(bmp.GetPixel(x,y).ToArgb()!=Color.Fuchsia.ToArgb())return true;
-                return false;
-            }
+            Mark("V2_HWND_VERIFIED");
+            int probes=0;
             async Task WaitPrint(bool expected,int maxMs){
-                long begin=Stopwatch.GetTimestamp();
-                do{if(Printed()==expected)return;await Task.Delay(100);}while(Stopwatch.GetElapsedTime(begin).TotalMilliseconds<maxMs);
-                throw new IOException("Unexpected verified window print policy: "+expected);
+                long begin=Stopwatch.GetTimestamp();PairPrint value=PairPrint.NoResult;
+                do{
+                    int color=(++probes%2==0?0x00ff17e7:0x0013d5fa);
+                    try{value=await Task.Run(()=>ProbeOwnedClient(window,color)).WaitAsync(TimeSpan.FromSeconds(2));}
+                    catch(TimeoutException){Mark("PRINT_TIMEOUT");throw;}
+                    if(value==(expected?PairPrint.Drawn:PairPrint.Untouched))return;
+                    await Task.Delay(120);
+                }while(Stopwatch.GetElapsedTime(begin).TotalMilliseconds<maxMs);
+                Mark(value switch{PairPrint.NoResult=>"PRINT_NO_RESULT",PairPrint.Solid=>"PRINT_SOLID",PairPrint.Drawn=>"PRINT_DRAWN",_=>"PRINT_UNTOUCHED"});
+                throw new IOException("Owned PrintWindow contract not established");
             }
             await WaitPrint(true,3000);Mark("BASELINE_PRINT");link.Publish(9,0);
             await WaitPrint(false,3000);Mark("LIVE_PRINT_DENIED"); // External print cannot leak the live context.
