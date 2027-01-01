@@ -273,6 +273,11 @@ fn verified_board_slots_owned_focus_and_geometry(){
         q[..4].copy_from_slice(b"NXG1");q[4]=1;q[5]=1;q[8..16].copy_from_slice(&seq.to_le_bytes());q[16..24].copy_from_slice(&now.to_le_bytes());q[24]=30;q[28..30].copy_from_slice(&u16::MAX.to_le_bytes());
         gaming_snapshot::read_one(&mut &b[..],seq-1,||now).unwrap().1.unwrap()
     };
+    // First deliver a normal public frame: a cold GDI+ process may use its flat brush
+    // on that first drawing. Compare identically settled public states before/after revoke.
+    assert!(!d.private_pixel_surface() && !d.flat.get());
+    assert!(d.present(hwnd,None), "first public native presentation must succeed");
+    assert_eq!(unsafe{GetForegroundWindow()},fg);
     let dims=capture(&island,&dir.join("ordinary.bmp"));
     for (i,(name,age,c,b,u,t)) in [("unavailable",0,255,255,0,0),("measured",0,64,78,2_642_411_520,3_221_225_472),("zero",0,0,0,0,3_221_225_472),("expired",5100,64,78,2_642_411_520,3_221_225_472)].into_iter().enumerate(){
         island.set_live_gaming(Some(sample(i as u64+1,age,c,b,u,t)),true);
