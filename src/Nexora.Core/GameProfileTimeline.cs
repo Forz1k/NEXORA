@@ -4,7 +4,7 @@ namespace Nexora.Core;
 
 internal enum GameFocusState { Unknown, Background, Foreground }
 internal readonly record struct GameProfileObservation(GameProfile Profile, GamePresence Presence,
-    GameProcessGeneration Generation, GameFocusState Focus = GameFocusState.Unknown)
+    GameProcessGeneration Generation, GameFocusState Focus = GameFocusState.Unknown,string? MatchedExecutable=null,bool HubAmbiguous=false)
 {
     internal GamePresence Eligible => !Profile.ForegroundOnly || Presence != GamePresence.Running
         ? Presence : Focus switch {

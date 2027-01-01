@@ -464,6 +464,8 @@ var tests = new (string Name, Action<string> Run)[]
         var restarted = new GameRecoveryEngine(dir, new SamplingCadence());
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
+    ("Gaming Hub: native PresentMon raw intervals, scope and minimum coverage", PresentMonGamingChecks.Run),
+    ("Gaming Hub: verified generations, Alt-Tab, uncertain observations, foreground time, opt-out and bounded history", GamingHubChecks.Run),
     ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
     ("V20 desktop runtime composes gaming, sleep and session holds without early restore", DesktopRuntimeHoldsV20Checks.ComposedTriggers),
     ("V20 desktop runtime suppresses any restore on worker teardown", DesktopRuntimeHoldsV20Checks.StopDoesNotRestore),

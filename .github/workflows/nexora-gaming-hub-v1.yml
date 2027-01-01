@@ -1,0 +1,93 @@
+name: Gaming Hub V1 - isolated Windows qualification
+on:
+  push:
+    branches: [feature/gaming-hub-v1-core]
+permissions:
+  contents: read
+jobs:
+  gaming-hub:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Strict Studio and Foundation
+        run: |
+          Write-Host "GAMING_HUB_COMMIT=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
+          dotnet build src/Nexora.App/Nexora.App.csproj -c Release -p:TreatWarningsAsErrors=true
+          if ($LASTEXITCODE) {throw 'Studio build failed'}
+          dotnet run --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -c Release -p:TreatWarningsAsErrors=true
+          if ($LASTEXITCODE) {throw 'Foundation failed'}
+      - name: Real isolated WPF smoke (no game or anti-cheat claim)
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP ('hub-' + [guid]::NewGuid().ToString('N'))
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=Start-Process $exe -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Studio smoke failed'}
+            if(!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')){throw 'No final marker'}
+            $log=Join-Path $dir 'nexora.log'
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' gaming_hub_empty_and_safe_controls_verified$')){throw 'No Gaming Hub product UI marker'}
+            $png=Get-Item (Join-Path $dir 'smoke-gaming-hub.png')
+            if($png.Length -lt 1000){throw 'Screenshot missing/empty'}
+            Copy-Item -LiteralPath $png.FullName -Destination (Join-Path $env:RUNNER_TEMP 'GamingHub-Studio-Safe.png')
+            Write-Host "Synthetic own-window screenshot: bytes=$($png.Length) sha256=$((Get-FileHash $png.FullName).Hash)"
+            Write-Host 'PASS: Studio synthetic-profile smoke. Physical game/anti-cheat NOT_RUN.'
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
+
+      - name: Synthetic Studio evidence only (no executable or desktop capture)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-Studio-Safe
+          path: ${{ runner.temp }}/GamingHub-Studio-Safe.png
+          retention-days: 1
+          if-no-files-found: error
+  hosted-external-frames:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: External PresentMon on the QA process's own D3D11 WARP window
+        shell: pwsh
+        run: ./tests/gaming-hub-presentmon/Invoke-Hosted.ps1
+      - name: Hosted numeric receipt only (never an EXE)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-Hosted-PresentMon
+          path: ${{ runner.temp }}/GamingHub-Hosted-PresentMon.json
+          retention-days: 1
+          if-no-files-found: warn
+  restored-native-regression:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Windows strict Clippy and tests on both native manifests
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'No pinned toolchain'}
+          foreach($entry in @('native/Cargo.toml:nexora-host','native/media-experiment/Cargo.toml:nexora-island-media-host')){
+            $m,$p=$entry -split ':'
+            cargo +1.100.1 clippy --locked --manifest-path $m -p $p --all-targets -- -D warnings
+            if($LASTEXITCODE){throw "Clippy failed $p"}
+            cargo +1.100.1 test --locked --manifest-path $m -p $p -- --test-threads=1
+            if($LASTEXITCODE){throw "Tests failed $p"}
+          }

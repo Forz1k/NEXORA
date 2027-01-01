@@ -1,3 +1,15 @@
+## Gaming Hub V1 · candidate, not an Island release
+
+1. **Gaming Core:** Studio profile consent, verified process generations, foreground/background/uncertain states and local completed-session history implemented. Open-Studio only; abrupt observer shutdown is not a verified game exit.
+2. **Telemetry Engine:** optional pinned 30-second per-PID PresentMon acquisition, scoped frame statistics and an on-demand device-global hardware panel implemented. Not continuous game FPS. Windows hosted WARP and owner hardware are separate gates.
+3. **Gaming Dynamic Island:** next, transport fresh typed snapshots only between already authenticated product peers; preserve restored K geometry, priority, no-focus behavior and motion. Existing pictorial mockups do not count as a working path.
+4. **Smart Gaming Events:** after raw series qualify, add sustained thresholds with hysteresis and rate limits. No warning from merely high utilization.
+5. **Session Report / Hub:** add durable interval provenance, bounded charts, per-session aggregate coverage/distributions, comparisons and observed interruptions; never substitute selected captures for whole sessions.
+6. **Aurora and ecosystem:** deterministic local findings first, then explicit opt-in interpretation and read-only integrations. Do not send history to remote AI by default.
+7. **Physical and release gates:** controlled client D3D11/12/Vulkan, Valorant/Vanguard where permitted, focus/window modes, loss/recovery, actual game network source, overlay cross-check and alternating four-arm A/B. No release without independent QA.
+
+[Scope, UI and evidence](docs/GAMING_HUB_CORE.md) · [Frame provider and support boundaries](docs/GAMING_HUB_PRESENTMON.md)
+
 ## W28 visual candidate
 Actual Studio-only material and corner radius on workspace cards and standard buttons, preview and explicit local save. Opaque defaults unchanged; no Windows compositor, desktop sampling or global settings changes. Hosted UI, palette and migration QA plus independent review required; no physical/release claim.
 

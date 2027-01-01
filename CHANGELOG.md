@@ -1,3 +1,9 @@
+## Gaming Hub V1 · isolated engineering candidate (2027-01-01)
+
+- Added explicit per-profile session recording and local history to the existing Gaming routes without implicitly engaging Boost or starting the Native Host.
+- Added a short external PresentMon measurement for one verified game generation, conservative percentile availability, opt-in shared CPU/RAM/NVML, local exports and confirmed history deletion. No game-server ping, all-session FPS or official anti-cheat compatibility claim.
+- Added deterministic lifecycle/frame tests, actual WPF safe-mode route proof and a separate hosted DXGI/ETW integration scenario. Accepted native Island source is unchanged in this stage. No production release or physical sign-off.
+
 ## Liquid Aurora WDP1 · direct desktop clock placement (first scoped candidate)
 - Studio opens practical desktop controls first: choose and configure clocks, explicitly permit a move or lock the last committed placement, and leave the existing map as an optional canvas.
 - The independent desktop renderer keeps its ordinary cards click-through. An explicitly permitted clock receives a small verified no-activate grip; only its own captured pointer can preview position and a successful release persists one exact revision. Lock/revoke/hold, lost capture, stale topology or authority cancel without a write. Running equivalent boards re-read explicit permission/lock on the existing geometry cadence; new layouts still use the existing explicit Runtime start/reload path.
