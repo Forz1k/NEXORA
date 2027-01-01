@@ -8,7 +8,7 @@ internal readonly record struct GamingWireDetails(GamingWireMeter? Meter,GamingW
 
 // Read-only one-way display snapshot on the existing verified Studio-parent → Island-child pipe.
 // No title/path, process identifier, command, floating point, user text, or persisted authority.
-internal static class GamingIslandWire
+internal static partial class GamingIslandWire
 {
     internal const int Bytes=32;
     internal const int MaxAgeMs=6000;
@@ -26,13 +26,7 @@ internal static class GamingIslandWire
     internal const int DetailBytes=56;
     internal static byte[] EncodeDetails(ulong sequence,ulong tickMs,int elapsed,GamingWireDetails value)
     {
-        static bool Consistent(GamingWireMeter m){
-            // Exact integer rounding intervals: (FPS * mean external interval milliseconds)==1000.
-            // These are independently rounded measurements from the same raw ≈1s bin.
-            ulong f=m.Fps10*2UL,ms=m.MeanMs100*2UL;
-            return f>0 && ms>0 && (f-1)*(ms-1)<=4_000_000 && (f+1)*(ms+1)>4_000_000;
-        }
-        if((value.Meter is {} m && !Consistent(m)) || value is {Meter:null,Alert:null} || value.Meter is {TickMs:0} or {Fps10:0 or ushort.MaxValue} or {MeanMs100:0 or >125000} ||
+        if((value.Meter is {} m && !CompatibleMeter(m.Fps10,m.MeanMs100)) || value is {Meter:null,Alert:null} || value.Meter is {TickMs:0} or {Fps10:0 or ushort.MaxValue} or {MeanMs100:0 or >125000} ||
            value.Alert is {TickMs:0} or {BaselineMs10:0 or ushort.MaxValue} or {ObservedMs10:0 or ushort.MaxValue} ||
            (value.Alert is {} alert && !Enum.IsDefined(alert.Kind)))throw new ArgumentOutOfRangeException(nameof(value));
         byte[] b=new byte[DetailBytes];Encode(sequence,tickMs,elapsed,value.Meter?.Fps10).CopyTo(b,0);

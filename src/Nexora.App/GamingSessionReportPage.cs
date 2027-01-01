@@ -120,14 +120,17 @@ public partial class MainWindow
         var reports=storedWindows.Where(x=>ids.Contains(x.Session)).ToDictionary(x=>x.Session);
         if(!csv)return System.Text.Json.JsonSerializer.Serialize(new{schema=2,kind="nexora_observed_game_sessions",
             fps_scope="Only retained measured foreground application-present windows; no whole-session or displayed FPS.",
-            sessions=savedHub,measured_windows=reports.Values.ToArray(),
+            sessions=savedHub,machine_scope="System-wide CPU and RAM; device-wide NVIDIA ordinal 0, not game process usage. Sampled seconds join adjacent fresh reads only.",
+            machine_metrics=hardwareSaved.Where(x=>ids.Contains(x.Session)).Select(x=>new{session=x.Session,board_capacity_mib=x.BoardCapacityMiB,high_vram_samples=x.HighVramSamples,high_vram_sampled_seconds=x.HighVramSampledSeconds,metrics=x.Metrics.Select(m=>new{metric=m.Sensor.ToString(),samples=m.Samples,min=m.Minimum,max=m.Maximum,sampled_seconds=m.SampledSeconds})}).ToArray(),measured_windows=reports.Values.ToArray(),
             measured_event_offsets=reports.Values.SelectMany(r=>r.Windows.Where(w=>w.Marks!=null).Select(w=>new{session=r.Session,window=w.Key,events=w.Marks!.Select(e=>new{milliseconds=e.AtMs,kind=e.Kind.ToString()}).ToArray()})).ToArray()},new System.Text.Json.JsonSerializerOptions{WriteIndented=true});
-        string head="game,start_utc,observed_span_seconds,sampled_foreground_seconds,end,window_count,measured_seconds,measured_present_fps";
+        string head="game,start_utc,observed_span_seconds,sampled_foreground_seconds,end,window_count,measured_seconds,measured_present_fps,system_peak_cpu_percent,system_peak_ram_used_mib,nvml0_peak_gpu_percent,nvml0_peak_temp_c,nvml0_peak_clock_mhz,nvml0_peak_board_watts,nvml0_peak_vram_used_mib";
         return head+"\r\n"+string.Join("\r\n",savedHub.Select(s=>{
             string prefix=string.Create(CultureInfo.InvariantCulture,$"{Quote(s.Game)},{s.StartUtc:O},{s.ElapsedSeconds},{s.ForegroundSeconds},{s.End},");
-            if(!reports.TryGetValue(s.Id,out var r))return prefix+"0,,";
+            var machine=hardwareSaved.FirstOrDefault(x=>x.Session==s.Id);
+            var device=","+string.Join(",",Enum.GetValues<HubSensor>().Select(k=>machine?.Metrics.FirstOrDefault(m=>m.Sensor==k)?.Maximum.ToString("0.######",CultureInfo.InvariantCulture)??""));
+            if(!reports.TryGetValue(s.Id,out var r))return prefix+"0,,"+device;
             var(mean,seconds)=HubFrameAnalysis.Weighted(r.Windows);
-            return prefix+string.Create(CultureInfo.InvariantCulture,$"{r.Windows.Length},{seconds:0.######},{mean:0.######}");
+            return prefix+string.Create(CultureInfo.InvariantCulture,$"{r.Windows.Length},{seconds:0.######},{mean:0.######}")+device;
         }));
     }
     private void RefreshSessionReport(bool fills=true)
@@ -141,7 +144,7 @@ public partial class MainWindow
                 reportWindowChoice.SelectedIndex=windows.Length>0?0:-1;
             }
             reportWindowChoice.Visibility=comparePrevious.Visibility=windows.Length>0?Visibility.Visible:Visibility.Collapsed;
-            var w=SelectedWindow;ResetReportDetails(w);DrawFrameHistory(w);
+            var w=SelectedWindow;ShowMachineReceipt(entry?.Id);ResetReportDetails(w);DrawFrameHistory(w);
             if(reportDamaged){reportText.Text="Файл измерений недоступен. Исходные данные не изменены.";return;}
             if(entry==null){reportText.Text="Выбери завершённую сессию в истории.";return;}
             var duration=TimeSpan.FromSeconds(entry.ElapsedSeconds);
@@ -152,7 +155,7 @@ public partial class MainWindow
             var(allFps,total)=HubFrameAnalysis.Weighted(windows);
             FillReportCards(w);
             reportCoverage.Text=$"Принято {w.Frames} интервалов, исключено {w.Excluded}. {windows.Length} зам. · {total:0.#} с суммарно · {allFps:0.#} Present FPS только за измеренные интервалы. "+
-                (w.Low01 is {} lower?$"0,1% Low: {lower:0.#} FPS.":"0,1% Low недоступен: нужно ≥ 5 000 принятых интервалов.");
+                (w.Low01 is {} lower?$"0,1% Low: {lower:0.#} FPS.":w.Frames<5000?$"0,1% Low: недостаточно кадров ({w.Frames} из 5000 принятых интервалов).":"0,1% Low не подтверждён источником.");
             reportCoverage.Visibility=Visibility.Visible;
             ShowReportEvents(w);
             if(comparePrevious.IsChecked==true){

@@ -1,3 +1,9 @@
+## Gaming Hub · integration stages E5–E7 (not a release)
+- **E5:** optional delegated metadata using the *existing* protected desktop worker, local reports, and raw-frame-backed advisories. [Worker ownership and limits](docs/GAMING_HUB_BACKGROUND.md) · [Measured alerts](docs/gaming-hub/LIVE_FRAME_ALERTS_E5.md).
+- **E6:** normal opt-in 30-second source requires a package-verified independent cleanup watchdog. A standard Studio without the verified pair refuses acquisition. Real measured windows are presented with scope, coverage, tail availability, a clocked trend and separate corroborated events. [Guarded acquisition](docs/gaming-hub/GUARDED_CAPTURE_30S.md) · [Report design](docs/GAMING_HUB_REPORT_PRESENTATION.md).
+- **E7 source candidate:** user-invoked native FPS/frametime chart on an explicitly consented, fresh foreground capture and scoped device/system summaries in the existing report. No fake game network, title, thermal threshold or displayed FPS. [Actual chart](docs/GAMING_HUB_E7_MEASURED_CHART.md) · [Machine sources and missing metrics](docs/gaming-hub/MACHINE_HISTORY.md).
+- **Next:** actual start/end Island lifecycle, measured report display with dismissal/hover and genuine action receipts; longer explicitly authorized acquisition only after qualification. Read-only projections for existing ecosystem features require their own permissions. The independent physical compatibility/performance matrix (Valorant/Vanguard, DX11/12/Vulkan, window/focus/DPI, four-arm A/B on the owner hardware) is still **NOT_RUN**. This branch is not main or an owner-approved release.
+
 [E4 interrupted-session checkpoints](docs/GAMING_HUB_CHECKPOINTS.md) · [Physical four-arm protocol](docs/GAMING_HUB_PHYSICAL_AB.md)
 
 [E3 scope, method, retention and provider matrix](docs/GAMING_HUB_MEASURED_REPORTS.md)

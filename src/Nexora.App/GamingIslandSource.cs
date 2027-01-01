@@ -33,8 +33,8 @@ public partial class MainWindow
         bool fresh=active.Length==1 && age is >=0 and <GamingIslandWire.MaxAgeMs;
         int? sec=null;
         if(allow && fresh && GameProcessProbe.Foreground().Pid==active[0].Generation.Pid)sec=active[0].ElapsedSeconds;
-        GamingWireMeter? meter=null;GamingWireAlert? alert=null;
-        if(sec!=null && liveFrameOpt.IsChecked==true && visibleFrames is {} v && v.Choice==measuring &&
+        GamingWireMeter? meter=null;GamingWireAlert? alert=null;GamingWireChart? chart=null;
+        if(sec!=null && liveFrameOpt.IsChecked==true && visibleFrames is {} v && v.Choice==measuring && v.Capture==frameEpoch && measureToken is {IsCancellationRequested:false} &&
             active[0].Id==v.Choice.Session && active[0].Generation==v.Choice.Generation &&
             v.View is {Active:true} view && FrameChoiceIsCurrent(v.Choice)){
             long qpc=Stopwatch.GetTimestamp(),uptime=Environment.TickCount64;
@@ -47,6 +47,8 @@ public partial class MainWindow
                cur.PresentFps is >=0.1 and <6553.45 && cur.MeanMs is >=0.01 and <=1250)
                 meter=new(mt,(ushort)Math.Round(cur.PresentFps*10,MidpointRounding.AwayFromZero),
                     (uint)Math.Round(cur.MeanMs*100,MidpointRounding.AwayFromZero));
+            if(meter!=null && shareFrameChart.IsChecked==true && chartLease is {IsCancellationRequested:false})
+                chart=GamingIslandWire.MakeChart(view,Stopwatch.Frequency);
             if(frameAdvisories.IsChecked==true && advisoryLease is {IsCancellationRequested:false} &&
                view.Alert is {} n && Stamp(n.SourceTick,4000) is ulong et && Stamp(view.SourceQpc,2000)!=null &&
                n.BaselineMs is >=0.1 and <6553.45 && n.ObservedMs is >=0.1 and <6553.45)
@@ -57,7 +59,7 @@ public partial class MainWindow
             link==null || link.Closed ? "Канал не подключён. После включения открой свой остров в NEXORA." :
             sec==null?"Игровой контекст не подтверждён." : meter!=null?"В острове: измеренные Present FPS · окно ≈1 с.":"В острове: время подтверждённой сессии. Свежего измерения FPS нет.";
         shareHubState.Text=state;
-        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null);
+        link?.Publish(sec,sec!=null?age:0,null,meter!=null || alert!=null?new(meter,alert):null,chart);
     }
 
     private sealed partial class GamingWriteLink(Process owned, Stream stream) : IDisposable
@@ -67,13 +69,16 @@ public partial class MainWindow
         private byte[]? pending;
         private ulong sequence;
         internal bool Closed { get{lock(gate)return closed;} }
-        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null)
+        internal void Publish(int? elapsed,long age,ushort? fps=null,GamingWireDetails? detail=null,GamingWireChart? chart=null)
         {
             lock(gate)
             {
                 if(closed || (elapsed==null && cleared))return;
                 var stamp=Math.Max(0,Environment.TickCount64-age);cleared=elapsed==null;
-                pending=elapsed is {} e && detail is {} d?GamingIslandWire.EncodeDetails(++sequence,(ulong)stamp,e,d):GamingIslandWire.Encode(++sequence,(ulong)stamp,elapsed,fps); // one latest, no growing backlog
+                ulong next=++sequence;
+                try{pending=elapsed is {} e && detail is {} d ? chart is {} c ? GamingIslandWire.EncodeChart(next,(ulong)stamp,e,d,c):
+                    GamingIslandWire.EncodeDetails(next,(ulong)stamp,e,d):GamingIslandWire.Encode(next,(ulong)stamp,elapsed,fps);}
+                catch(ArgumentOutOfRangeException){pending=GamingIslandWire.Encode(next,(ulong)stamp,null);} // one latest, no growing backlog
                 if(writing)return;writing=true;
             }
             _=Task.Run(Pump);

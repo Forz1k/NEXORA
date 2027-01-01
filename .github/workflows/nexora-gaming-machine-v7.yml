@@ -1,0 +1,44 @@
+name: Gaming Hub real machine summary and acceptance
+on:
+  push:
+    branches: [feature/gaming-hub-v7-frame-chart]
+permissions:
+  contents: read
+jobs:
+  own-hosted-sensors-report:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          dotnet-version: 10.0.404
+      - name: Foundation, ordinary unchanged Win10 gate and isolated own-HWND hardware report
+        env:
+          NEXORA_GAMING_MACHINE_PROOF: '1'
+        run: |
+          dotnet run --project tests/Nexora.Foundation.Tests -c Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Unit coverage failed'}
+          dotnet publish src/Nexora.App -c Release -r win-x64 --self-contained false -p:NexoraGamingMachineQa=true -p:TreatWarningsAsErrors=true -o "$env:RUNNER_TEMP/machine-own-bin"
+          if($LASTEXITCODE){throw 'Test-only client failed to build'}
+          $dir=Join-Path $env:RUNNER_TEMP ('gaming-machine-own-'+[Guid]::NewGuid().ToString('N'))
+          $p=Start-Process "$env:RUNNER_TEMP/machine-own-bin/Nexora.exe" -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(115000)-or $p.ExitCode -ne 0){throw 'Own-window device acceptance failed'}
+            python tests/gaming-hub-machine/inspect.py "$dir/gaming-machine-receipt.json"
+            if($LASTEXITCODE){throw 'Independent arithmetic mismatch'}
+            foreach($n in @('gaming-machine-receipt.json','gaming-machine-report.png')){Copy-Item "$dir/$n" "$env:RUNNER_TEMP/$n" -ErrorAction Stop}
+          }finally{if(!$p.HasExited){$p.Kill();[void]$p.WaitForExit(5000)};$p.Dispose()}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GamingHub-Own-Window-Machine-Summary
+          path: |
+            ${{ runner.temp }}/gaming-machine-receipt.json
+            ${{ runner.temp }}/gaming-machine-report.png
+          retention-days: 1
+          if-no-files-found: error

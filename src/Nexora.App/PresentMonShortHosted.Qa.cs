@@ -16,7 +16,7 @@ public partial class MainWindow
         if(IsHitTestVisible || ShowActivated || CanEditGames || Environment.GetEnvironmentVariable("NEXORA_GAMING_30S_PROOF")!="1" ||
            Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
-           Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v6-guarded-capture")
+           Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/gaming-hub-v6-guarded-capture" or "refs/heads/feature/gaming-hub-v7-frame-chart"))
             throw new InvalidDataException("ordinary-short-scope");
         string root=Environment.GetEnvironmentVariable("RUNNER_TEMP")??"";
         var dir=new DirectoryInfo(Path.Combine(root,"NX-Gaming-Short-QA"));
@@ -40,13 +40,27 @@ public partial class MainWindow
         if(stale.Status!="target-changed" || stale.Summary!=null)throw new InvalidDataException("stale-generation");
         using var stop=new CancellationTokenSource(mode=="cancel"?6500:50000);
         long origin=Stopwatch.GetTimestamp(),prev=origin,foreground=0;var started=DateTimeOffset.UtcNow;bool was=false;
-        var task=PresentMonGameCapture.RunLiveWindowAsync(target,gen,v=>{
-            if(v==null){cleared++;return;}if(v.Current is not {} p || p.EndQpc==last)return;
+        bool graphRun=mode=="positive" && Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v7-frame-chart";
+        ulong graphSeq=0;
+        // E7 hosted source-only numeric mirror. A concurrent Rust fixture reads this bounded packet during
+        // the REAL capture on the same runner. Never rebases timestamps or enables external print.
+        void Mirror(byte[] b){
+            var temp=Path.Combine(dir.FullName,"chart.pending");File.WriteAllBytes(temp,b);
+            File.Move(temp,Path.Combine(dir.FullName,"chart.packet"),true);
+        }
+        var task=PresentMonGameCapture.RunLiveAdvisoryWindowAsync(target,gen,v=>{
+            if(v==null){cleared++;if(graphRun)Mirror(GamingIslandWire.Encode(++graphSeq,(ulong)Environment.TickCount64,null));return;}if(v.Current is not {} p || p.EndQpc==last)return;
             double age=Stopwatch.GetElapsedTime(p.EndQpc).TotalSeconds;
             if(bins.Count>=60)throw new InvalidDataException("observed-bin-bound");
             fresh &= age is >=0 and <2.10 && p.EndQpc>last && p.StartQpc<p.EndQpc && p.PresentFps>0;
             bins.Add((p,age));last=p.EndQpc;
-        },stop.Token);
+            if(graphRun && GamingIslandWire.MakeChart(v,Stopwatch.Frequency) is {} graph && graph.Bins.Length>0){
+                var lastBin=graph.Bins[^1];var now=(ulong)Environment.TickCount64;
+                ulong end=now-(ulong)Math.Ceiling(age*1000);
+                Mirror(GamingIslandWire.EncodeChart(++graphSeq,now,(int)Stopwatch.GetElapsedTime(origin).TotalSeconds,
+                    new(new(end,lastBin.Fps10,lastBin.Mean100),null),graph));
+            }
+        },stop.Token,null,default,graphRun?stop.Token:default);
         bool busy=true;
         if(mode!="without-anchor"){
             var parallel=await PresentMonGameCapture.RunAsync(target,gen,stop.Token);

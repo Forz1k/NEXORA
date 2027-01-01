@@ -5,7 +5,7 @@ namespace Nexora.Core;
 internal readonly record struct StreamFramePoint(long StartQpc,long EndQpc,int Frames,double PresentFps,double MeanMs,int Run);
 internal sealed record StreamFrameView(long SourceQpc,StreamFramePoint? Current,StreamFramePoint[] Recent,long Frames,
     long Excluded,double CoveredSeconds,bool Active)
-{ internal GamingFrameNotice? Alert {get;init;} }
+{ internal GamingFrameNotice? Alert {get;init;} internal StreamFrameTotals? ChartTotals {get;init;} }
 internal sealed record StreamFrameTotals(long Frames,long Excluded,double CoveredSeconds,double? AveragePresentFps,
     double? Low1PresentFps,double? Low01PresentFps,double? MaxWindowPresentFps,int CompletedWindows);
 
@@ -30,6 +30,7 @@ internal sealed class PresentMonStreamWindow
     private readonly GamingFrameEvents? advisories;
     private readonly GamingEventScope? alertScope;
     private readonly CancellationToken alertAuthority;
+    private long chartEnd;private StreamFrameTotals? chart;
     private GamingFrameNotice? notice;
     internal PresentMonStreamWindow(long frequency,GamingEventScope? scope=null,CancellationToken alertPermission=default)
     {
@@ -117,7 +118,7 @@ internal sealed class PresentMonStreamWindow
     }
     private void Discontinuity(){runEnd=-1;inBlock=0;blockMs=0;}
     private void Trim(long now){while(recent.TryPeek(out var p) && (p.EndQpc<now-60*hz || recent.Count>61))recent.Dequeue();}
-    internal StreamFrameView View(long now)
+    internal StreamFrameView View(long now,bool includeChart=false)
     {
         Trim(now);var trend=recent.ToArray();StreamFramePoint? current=null;
         if(!finished && focus.Count>=2 && focus[^1].Window!=0 && now>=focus[^1].Tick && now-focus[^1].Tick<=hz*0.25 &&
@@ -126,12 +127,21 @@ internal sealed class PresentMonStreamWindow
         bool fresh=!finished && focus.Count>=2 && focus[^1].Window!=0 && runEnd>=0 && latestEnd>0 && now>=latestEnd &&
             now-latestEnd<2*hz && now>=focus[^1].Tick && now-focus[^1].Tick<=0.25*hz && !alertAuthority.IsCancellationRequested;
         if(!fresh || (notice is {} n && (now<n.SourceTick || now-n.SourceTick>=4*hz)))notice=null;
-        return new(latestEnd,current,trend,count,excluded,totalMs/1000,!finished){Alert=notice};
+        // At most once per distinct completed source bin and only for an explicitly enabled chart.
+        // Tails use accepted raw intervals, never rolling averages; cached totals are an as-of snapshot.
+        if(includeChart && current is {} end && chartEnd!=end.EndQpc){
+            chart=Totals();chartEnd=end.EndQpc;
+        }
+        return new(latestEnd,current,trend,count,excluded,totalMs/1000,!finished){Alert=notice,ChartTotals=includeChart && current!=null?chart:null};
     }
     internal StreamFrameTotals Finish()
     {
         CheckOpen();Drain();excluded+=pending.Count;pending.Clear();finished=true;advisories?.SourceLost();notice=null;focus.Clear();recent.Clear();
-        var worst=slow.UnorderedItems.Select(x=>x.Element).OrderDescending().ToArray();slow.Clear();
+        var totals=Totals();slow.Clear();chart=null;return totals;
+    }
+    private StreamFrameTotals Totals()
+    {
+        var worst=slow.UnorderedItems.Select(x=>x.Element).OrderDescending().ToArray();
         double? Tail(int divisor,int min){if(count<min)return null;
             int k=checked((int)((count+divisor-1)/divisor));return 1000*k/worst.AsSpan(0,k).ToArray().Sum();}
         return new(count,excluded,totalMs/1000,totalMs>=1000?1000*count/totalMs:null,Tail(100,300),Tail(1000,5000),

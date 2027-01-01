@@ -1946,7 +1946,67 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 low,
             );
         }
+        Page::Pc if w>=340 && d.game_chart_axis.get().is_some() && visible_game(d).is_some_and(|v|v.chart.is_some()) => {
+            if let Some((v,g))=visible_game(d).and_then(|v|v.chart.map(|g|(v,g))) {
+                let ms=d.game_chart_axis.get()==Some(true);
+                let tint=if hc{ink}else if ms{theme(0x69d5ea,8)}else{theme(0xbc9bff,8)};
+                let points=&g.bins[..usize::from(g.count)];
+                let last=points[points.len()-1];
+                let axis=if ms{"Время кадра"}else{"Present FPS"};
+                let unit=if ms{"мс"}else{"FPS"};
+                let panel_rect=rect(16,190,w-16,347);
+                wash(panel_rect,17,panel,card);primary_crown(panel_rect,17,tint);
+                public_txt("ИГРОВОЙ МОНИТОР",24,105,w-160,123,11,650,tint);
+                label_right(dc,&format!("{:02}:{:02} · сессия",v.seconds/60,v.seconds%60),rect(w-171,104,w-23,124),dp(12),500,low);
+                let main=if ms{format!("{:.1}",last.mean100 as f64/100.)}else{format!("{:.1}",f64::from(last.fps10)/10.)};
+                txt(&main,22,126,w/2,179,34,650,ink);
+                txt(&format!("{axis} · ≈1 с"),w/2,130,w-22,156,15,600,tint);
+                public_txt("Интервалы вызовов Present",w/2,156,w-18,179,11,400,low);
+                let ytop=226;let ybottom=311;let left=54;let right=w-32;
+                let measured=|p:&super::gaming_chart::Bin|if ms{f64::from(p.mean100)/100.}else{f64::from(p.fps10)/10.};
+                let max=points.iter().map(measured).fold(0.,f64::max);
+                let step=10f64.powf(max.max(0.1).log10().floor());
+                let ceiling=((max/step).ceil()*step).max(0.1);
+                txt(&format!("{axis} · {unit}"),30,193,w-160,219,13,600,ink);
+                label_right(dc,"Шкала · 60 с",rect(w-150,194,w-31,219),dp(11),500,low);
+                let y=|v:f64|ybottom-((v/ceiling).clamp(0.,1.)*f64::from(ybottom-ytop)).round()as i32;
+                let x=|age:u32|right-(i64::from(right-left)*i64::from(age)/60000)as i32;
+                for (tick,label) in [(ytop,format!("{ceiling:.0}")),(ybottom,"0".into())] {
+                    txt(&label,25,tick-9,left-3,tick+10,10,500,low);
+                    rounded(dc,rect(left,tick,right,tick+1),1,rail);
+                }
+                let mut lines:Vec<Vec<glass::PointF>>=Vec::new();
+                for p in points{
+                    let xx=x(u32::from(p.end_age));let sx=x(u32::from(p.end_age)+u32::from(p.span));
+                    let yy=y(measured(p));
+                    if !p.joined || lines.is_empty(){lines.push(vec![at(sx,yy)]);}
+                    if let Some(path)=lines.last_mut(){path.push(at(xx,yy));}
+                }
+                if !glass::lines(dc,&lines,dp(2).max(1)as f32,tint){
+                    // Fixed-size measured bins also remain legible on a non-GDI+ display; no interpolation.
+                    for p in points{let xx=x(p.end_age.into());let sx=x(u32::from(p.end_age)+u32::from(p.span));let yy=y(measured(p));
+                        rounded(dc,rect(sx,yy-1,xx.max(sx+1),yy+1),dp(2),tint);}
+                }
+                let yy=y(measured(&last));rounded(dc,rect(right-3,yy-3,right+3,yy+3),dp(6),tint);
+                public_txt("−60 с",left,315,left+50,338,10,400,low);
+                label_right(dc,"последний замер",rect(w-164,315,right,338),dp(10),400,low);
+                let stat=|n:Option<u16>|n.map(|v|format!("{:.1}",f64::from(v)/10.)).unwrap_or_else(||"—".into());
+                let stride=(w-32)/3;
+                for (i,(title,val)) in [("Среднее",Some(g.avg)),("1% Low",g.low),("0,1% Low",g.low01)].into_iter().enumerate(){
+                    let dx=20+i as i32*stride;
+                    public_txt(title,dx,359,dx+stride-4,382,12,500,low);
+                    let needed=match i{1=>300,2=>5000,_=>0};
+                    if val.is_none() && g.frames<needed {
+                        txt(&format!("{} / {}",g.frames,needed),dx,384,dx+stride-4,406,14,600,ink);
+                        public_txt("мало кадров",dx,405,dx+stride-4,423,10,400,low);
+                    }else{txt(&stat(val),dx,383,dx+stride-4,414,21,650,ink);}
+                }
+                txt(&format!("Выборка: {:.1} с · {} интервалов",f64::from(g.coverage)/1000.,g.frames),20,425,w-20,450,14,500,ink);
+                public_txt("Пробелы не заполнены. Игровой пинг недоступен.",20,452,w-20,474,11,400,low);
+            }
+        }
         Page::Pc => {
+            let chart_available=visible_game(d).is_some_and(|v|v.chart.is_some());
             let view = d.pc_view.borrow();
             let reading = if let super::pc::View::Ready(r) = &*view {
                 Some(r)
@@ -2009,7 +2069,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 }
                 let divider=rect(30,239,w-30,240);
                 if touches(divider){rounded(dc,divider,dp(1),blend(edge,panel,45));}
-                if let Some(game)=visible_game(d) && (game.mean100.is_some() || game.alert.is_some()){
+                if let Some(game)=visible_game(d) && game.chart.is_none() && (game.mean100.is_some() || game.alert.is_some()){
                     let left=game.mean100.map(|n|format!("Интервал Present: {:.1} мс",f64::from(n)/100.).replace('.',","))
                         .unwrap_or_else(||"Интервал Present: —".into());
                     if let Some(alert)=game.alert{
@@ -2115,7 +2175,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }};
             txt(
                 status,
-                18,
+                if chart_available{159}else{18},
                 497,
                 if matches!(*view, super::pc::View::Reading) {
                     w - 18

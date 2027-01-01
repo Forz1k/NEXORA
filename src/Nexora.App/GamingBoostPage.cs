@@ -46,6 +46,15 @@ internal static class GameProcessProbe
             pid is > 0 and <= int.MaxValue && GetForegroundWindow()==window ? (window,(int)pid) : default;
     }
 
+    // Existing trusted profile observer supplies generation/path/user/session. Reconfirm the exact
+    // foreground kernel object at both ends of a delayed device/global observation, without enumeration.
+    internal static bool IsSameForegroundGeneration(GameProcessGeneration generation){
+        var before=Foreground();if(!generation.IsVerified||before.Pid!=generation.Pid)return false;
+        using var h=OpenProcess(QueryAndSynchronize,false,generation.Pid);
+        return !h.IsInvalid&&GetProcessTimes(h,out long born,out _,out _,out _)&&born==generation.CreationFileTime&&
+            WaitForSingleObject(h,0)==StillRunning&&Foreground()==before;
+    }
+
     internal static (GamePresence State, GameProcessGeneration Generation) Observe(string executable)
     {
         var probe=Observe(executable,0);
@@ -362,7 +371,7 @@ public partial class MainWindow
         RenderGameCards();
         var armed=ArmedGames;
         var retained=hubSessions.Retain(armed.Where(g=>g.WorkerGrant==Guid.Empty)); // Synchronous revoke on edit, not on the next timer.
-        activeHub=activeHub.Where(s=>retained.Contains(s.Id)).ToArray();RetainWindows(retained);SyncEndpointBatch(checkGrant:true);SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();
+        activeHub=activeHub.Where(s=>retained.Contains(s.Id)).ToArray();RetainWindows(retained);ReconcileHardware();SyncEndpointBatch(checkGrant:true);SyncFrameCaptureTargets();RenderHubLive();RefreshHubHardware();
         bool hasArmed=armed.Length>0,hasAuto=armed.Any(g=>g.Auto);
         if(!hasAuto && hasArmed){
             SaveCompletedGameHistory(gameTimeline.Advance([],false,false,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp()).Finished);
