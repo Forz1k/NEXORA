@@ -14,6 +14,9 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
     public bool ForegroundOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CpuRamSummary { get; init; }
+    // A CPU Scheduler laboratory preference only; never authorizes or applies a game affinity.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public byte CpuSchedulerTrial { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RecordSessions { get; init; }
@@ -213,7 +216,7 @@ public sealed partial class GameLibraryStore(string profile)
     private static void Validate(GameLibraryData data)
     {
         if (data.Games == null || data.Games.Length > GameLibraryData.Limit ||
-            data.Games.Any(game => game == null || !GamingNetworkFallback.Valid(game) || (game.LocalIconPng!=null && (!Valid(game.LocalIconPng,350)||!game.LocalIconPng.EndsWith(".png",StringComparison.OrdinalIgnoreCase))) || !GamingDeviceSlots.Joined(game.CompactPriority,game.DeviceCompactPriority) || !GamingHudPreference.Valid(game.HudVisibility,game.HudShortcut) || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
+            data.Games.Any(game => game == null || !CpuSchedulerPlan.ValidTrial(game.CpuSchedulerTrial) || !GamingNetworkFallback.Valid(game) || (game.LocalIconPng!=null && (!Valid(game.LocalIconPng,350)||!game.LocalIconPng.EndsWith(".png",StringComparison.OrdinalIgnoreCase))) || !GamingDeviceSlots.Joined(game.CompactPriority,game.DeviceCompactPriority) || !GamingHudPreference.Valid(game.HudVisibility,game.HudShortcut) || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
                 game.AlternateExecutable != null && !Valid(game.AlternateExecutable,350)) ||
             data.Games.Any(g=>g.RecoveryGrant!=Guid.Empty&&!g.RecordSessions || g.WorkerGrant!=Guid.Empty&&(!g.RecordSessions||g.RecoveryGrant!=Guid.Empty)) ||
             data.Games.Where(g=>g.ComparisonScope!=Guid.Empty).GroupBy(g=>g.ComparisonScope).Any(g=>g.Count()!=1) ||
