@@ -1,0 +1,13 @@
+# Smart Boost V1 E8 — Network Center
+
+Stacked on verified E7 62db9881a6193b1ca796f1012acd52e6440e7212. Draft, not a release.
+
+Extends the existing Monitor → Network → ICMP panel, not a second collector. Each explicit 12-echo series now includes an ordered volatile receipt (reply RTT, timeout, other IP status, local error, unattempted tail). Same 32-byte payload, 900 ms timeout and 300 ms gap; no extra packets, automatic server discovery, DNS lookup, remote service or generated download. Median/p95 and adjacent RTT changes remain the existing reducer; p95 from a small sample is approximate, not game-packet latency or loss.
+
+A local Windows IP Helper GetBestInterfaceEx read for the entered literal is bracketed before and after the existing probe. Correct sockaddr family and IPv6 zone, resolve same-family interface index to a unique up adapter ID and repeat local route lookup. Missing/ambiguous data remains unknown; compare requires stable observed family/index/adapter ID at both ends of both series, complete ordered receipts, same target and existing condition/time checks, a monotonic 10-minute limit and one-shot explicit same-conditions attestation. Selected traffic adapter is labelled matching/different/unconfirmed; only matching observed adapter may show the earlier rate as control. This is local table evidence, not an atomic snapshot, proof of full path, interface used by a particular packet, VPN tunnel or stable radio conditions; ABA and next-hop changes on same interface may go undetected. Baseline is in memory only and cleared when leaving/collapsing scope, changing target/scope/adapter or reset. Existing passive adapter/TCP PID tools remain unchanged. No setting changes, process restrictions, firewall edits or claims of network optimization.
+
+Tests exercise order, unavailable attempts, mismatched receipts, monotonic bounds, route/family/adapter identity, consent, and sockaddr ABI. The hosted native smoke reads the IPv4 loopback route table only, logs NETWORK_CENTER_ROUTE=VerifiedLocalTable family=IPv4 stable=true or NOT_AVAILABLE/NOT_RUN; no external probe or game/VPN measurement is implied. Owner-PC and separate visual acceptance remain open.
+
+API: https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getbestinterfaceex
+
+Route reads are synchronous OS metadata requests executed off the UI thread; cancellation stops subsequent echo work and publication, but is not a guarantee of immediate interruption of an in-flight OS query. Incompatible protocol adapters are skipped; an observed route mismatch/unknown or expired baseline invalidates that baseline rather than reviving it after a later reconnection.

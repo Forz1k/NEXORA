@@ -53,6 +53,8 @@ public sealed record NetworkProbeResult(NetworkProbeTarget Target, Guid SeriesId
     DateTimeOffset StartedAt, DateTimeOffset FinishedAt, int Planned, int Replies, int Timeouts, int OtherIpStatuses,
     bool ProbeUnavailable, double? MedianRttMs, long? P95RttMs, double? MeanAdjacentRttChangeMs)
 {
+    // Volatile ordered evidence from the same probe; no additional packets.
+    internal IReadOnlyList<NetworkEcho> Echoes { get; init; } = Array.Empty<NetworkEcho>();
     public int AccountedAttempts => Replies + Timeouts + OtherIpStatuses;
     public bool Complete => !ProbeUnavailable && AccountedAttempts == Planned;
     // Not game-packet loss. A timeout can be an ICMP filter/rate-limit; a local error is not an observation.
@@ -133,7 +135,8 @@ public static class NetworkDiagnostics
             echoes.Count(x => x.Kind == NetworkEchoKind.Timeout), echoes.Count(x => x.Kind == NetworkEchoKind.OtherIpStatus),
             echoes.Any(x => x.Kind == NetworkEchoKind.ProbeUnavailable),
             n == 0 ? null : sorted[n / 2] / 2d + sorted[(n - 1) / 2] / 2d,
-            n == 0 ? null : sorted[(int)Math.Ceiling(n * .95) - 1], changes.Count == 0 ? null : changes.Average());
+            n == 0 ? null : sorted[(int)Math.Ceiling(n * .95) - 1], changes.Count == 0 ? null : changes.Average())
+            { Echoes = Array.AsReadOnly(echoes.ToArray()) };
     }
 
     public static NetworkProbeComparison? Compare(NetworkProbeResult before, NetworkProbeResult after)
