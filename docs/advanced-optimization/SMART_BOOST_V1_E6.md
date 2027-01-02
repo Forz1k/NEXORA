@@ -1,0 +1,9 @@
+# Smart Boost V1 E6 — System Care 2.0 / exact review
+
+Stacked on verified E5 1a45c747d28a98b174c8dc519d99917aa5cfe214. Development candidate, not a release.
+
+System Care → files in plan now shows the total, excluded and remaining counts and logical bytes from the actual prepared managed plan. Bulk exclude / clear exclusions are review-only controls. Existing analysis, category breakdown, worker observations, cleanup history and native Windows storage handoff remain unchanged. No new delete rule, scan root, background task or elevated operation is enabled.
+
+Before consent, the presented rows are checked against the exact opaque keys and sizes of the prepared batch; count/byte mismatches, duplicate (including case-insensitive) keys, invalid sizes, arithmetic overflow and unknown exclusions fail closed. All excluded/empty plans cannot be executed. Consent belongs to the same in-memory batch reference and exact case-sensitive set of exclusions, is single-use, expires after five minutes on a monotonic clock, and is revoked on selection changes, loss of visible/eligible scope, or explicit uncheck. Timer runs only while consent exists. Immediately before execution, recheck scope, rows, counts and exclusions; do not generate a fresh deletion list. Existing per-file pinned identity/content validation and one-use PreparedPlan/Batch.Apply remain the only deletion path. Logical bytes are not attributable reclaimed disk space.
+
+Foundation fixtures exercise exact counts/bytes, zero-length files, exclusion of every file, invalid metadata, key ambiguity, overflow, unknown exclusions, consent replay, scope identity, exclusion changes, monotonic expiry and failed attempts. Windows CI is the technical gate; physical UI/cleanup qualification on owner PC remains separate. No claim of disk-space savings.

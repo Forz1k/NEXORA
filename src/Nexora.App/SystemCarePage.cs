@@ -108,7 +108,8 @@ public partial class MainWindow
         CachePlanItems.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Ground");
         CachePlanItems.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Ink");
         ((System.Windows.Controls.TextBlock)PermitCache.Content).Text =
-            "Разрешаю безвозвратно удалить только файлы из этого плана с учётом исключений";
+            "Разрешаю безвозвратно удалить только оставшиеся файлы этого плана";
+        InstallCarePlanReview();
     }
 
     private bool cacheCareBusy;
@@ -200,8 +201,14 @@ public partial class MainWindow
         if (!CareFilesPane.IsVisible || desktopSessionLocked || cacheCareBusy || diskScan != null || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
             !PermitCache.IsEnabled || cachePlan is not { Count: > 0 } plan)
             return;
+        // Re-evaluate the exact reviewed plan and exclusions before the existing one-shot executor.
+        if (!TryTakeCareReviewApproval(plan, out var excluded))
+        {
+            PermitCache.IsChecked = false;
+            CareReport.Text = "Подтверждение устарело или состав плана не совпадает. Проверь список заново.";
+            return;
+        }
         PermitCache.IsChecked = false;
-        var excluded = CachePlanItems.SelectedItems.Cast<PlanRow>().Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
         CachePlanItems.ItemsSource = null;
         careSize.Text = "— МиБ";
         cachePlan = null; // A confirmed list cannot be retried or silently refreshed.
