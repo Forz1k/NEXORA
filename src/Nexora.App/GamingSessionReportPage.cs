@@ -213,6 +213,6 @@ public partial class MainWindow
                             "Процент не показан: нужны совпадающие условия и сопоставимое покрытие измерений.");
                 }
             }else{sameConditions.IsChecked=false;comparedPair=null;}
-        }finally{loadingReport=false;}
+        }finally{loadingReport=false; RefreshBenchmarkLab();}
     }
 }

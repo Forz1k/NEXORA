@@ -46,6 +46,7 @@ public partial class MainWindow
         reportComparison.Child=compare;reportComparison.SetResourceReference(Border.BackgroundProperty,"Elevated");
         foreach(var c in new FrameworkElement[]{reportText,reportSub,reportWindowChoice,reportGrid,chartLabel,reportChart,reportCoverage,longDetails,eventList,hardwareReceipt,comparePrevious,reportComparison})target.Children.Add(c);
         InstallGamingInsights(target);
+        InstallBenchmarkLab(target);
     }
     private void ResetReportDetails(HubFrameWindow? w)
     {
