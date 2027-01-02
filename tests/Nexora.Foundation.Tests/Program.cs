@@ -474,6 +474,7 @@ var tests = new (string Name, Action<string> Run)[]
     ("Gaming Hub hardware: opt-in boundaries, true sampled coverage and device-only retained summaries",MachineHistoryChecks.Run),
     ("Gaming Hub memory warnings: sustained fresh global capacity with hysteresis and no false recovery",GamingPressureChecks.Run),
     ("Smart Boost: bounded paired CPU evidence and process identity", SmartBoostEvidenceChecks.Run),
+    ("Smart Boost Balance: sustained system pressure and bounded recommendation freshness", SmartBoostBalanceChecks.Run),
     ("Gaming Hub V1.1: local catalog, identity exclusions, fallback semantics and qualified matched reports",GamingCatalogV11Checks.Run),
     ("Gaming Hub V1.1B: bounded PBGRA envelope, consent epochs, exact primary and lifecycle negative cases",GamingIconV10Checks.Run),
     ("Gaming Hub compact board slots: source timestamps, independent consent, nullable values and legacy compatibility",GamingBoardSlotsChecks.Run),
