@@ -483,6 +483,8 @@ var tests = new (string Name, Action<string> Run)[]
     ("Benchmark Lab: hardware coverage and unavailable sensor handling", BenchmarkLabChecks.RunMachine),
     ("System Care 2.0: exact review counts, exclusions and ambiguous plan rejection", CarePlanReviewChecks.Run),
     ("System Care 2.0: single-use consent bound to plan, exclusions and monotonic expiry", CarePlanReviewChecks.RunApproval),
+    ("Hardware Health: storage ABI bounds, missing fields and conservative warnings", HardwareHealthChecks.Run),
+    ("Hardware Health: hosted system-volume read-only probe (availability separately)", HardwareHealthChecks.RunNative),
     ("Gaming Hub V1.1: local catalog, identity exclusions, fallback semantics and qualified matched reports",GamingCatalogV11Checks.Run),
     ("Gaming Hub V1.1B: bounded PBGRA envelope, consent epochs, exact primary and lifecycle negative cases",GamingIconV10Checks.Run),
     ("Gaming Hub compact board slots: source timestamps, independent consent, nullable values and legacy compatibility",GamingBoardSlotsChecks.Run),

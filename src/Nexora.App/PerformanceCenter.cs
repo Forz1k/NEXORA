@@ -68,11 +68,13 @@ public partial class MainWindow
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdatePerformanceSampling();
         StateChanged += (_, _) => UpdatePerformanceSampling();
         Closed += (_, _) => {timer.Stop();LeaveMonitorProcesses();savedMonitorSnapshots.Clear();};
+        InstallHardwareHealth();
     }
 
     private void UpdatePerformanceSampling()
     {
         if (performanceTimer is null) return;
+        SyncHardwareHealth();
         if (MonitorProcessesPane.IsVisible){if(!MayReadProcessList)LeaveMonitorProcesses();ProcessListCapture.IsEnabled=MayReadProcessList&&activeProcessCapture==null;}
         if (!DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized || MonitorProcessesPane.IsVisible || MonitorNetworkPane.IsVisible || desktopSessionLocked)
         {
