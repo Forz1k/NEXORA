@@ -54,11 +54,13 @@ public partial class MainWindow
         CareFilesEmpty.Visibility=CachePlanItems.Items.Count==0?Visibility.Visible:Visibility.Collapsed;
         if(cacheCareBusy)CareSharedFeedback.Visibility=Visibility.Visible;
         else CareSharedFeedback.Visibility=careRoute!=32?Visibility.Visible:Visibility.Collapsed;
+        RefreshCarePlanReview();
     }
     private void CareFileSelectionChanged(object sender,SelectionChangedEventArgs e)
     {
         if(PermitCache!=null)PermitCache.IsChecked=false;
         ClearCareFileDetail();if(CareFileDetails!=null)CareFileDetails.IsEnabled=MayShowCareFileDetail;
+        RefreshCarePlanReview();
     }
     private bool MayShowCareFileDetail=>careRoute==31&&CareFilesPane.IsVisible&&IsVisible&&WindowState!=WindowState.Minimized&&!desktopSessionLocked&&!gaming&&cachePlan!=null&&!cacheCareBusy&&CachePlanItems.SelectedItems.Count==1&&CachePlanItems.SelectedItem is PlanRow;
     private void ClearCareFileDetail()
