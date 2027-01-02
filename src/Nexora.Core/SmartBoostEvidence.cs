@@ -23,7 +23,11 @@ internal static class SmartBoostEvidence
         double minimum = Math.Min(x, y);
         // Both intervals must account for at least half of one logical CPU. This is
         // a diagnostic threshold, not proof of contention, safety or a gaming benefit.
-        return new(minimum, (x + y) / 2, minimum >= 50d / processors);
+        long firstTicks = (b.At - a.At).Ticks, secondTicks = (c.At - b.At).Ticks;
+        bool sustained = (b.Cpu - a.Cpu).Ticks >= (firstTicks + 1) / 2 &&
+            (c.Cpu - b.Cpu).Ticks >= (secondTicks + 1) / 2;
+        double mean = (x * firstTicks + y * secondTicks) / (firstTicks + secondTicks);
+        return new(minimum, mean, sustained);
     }
 
     private static double? Rate(SmartBoostCpuSample a, SmartBoostCpuSample b, int processors)
