@@ -133,7 +133,8 @@ public partial class MainWindow
         string digest = IslandDigest;
         bool anchored = NamedRuntimePilot.HasIslandPortableAnchor;
         bool gamingLink=anchored && CanEditGames && shareHubIsland.IsChecked==true;
-        IslandStartResult result = await Task.Run(() => LaunchIslandAsync(digest, anchored,gamingLink));
+        bool iconLink=gamingLink&&IconLaunchRequested;
+        IslandStartResult result = await Task.Run(() => LaunchIslandAsync(digest, anchored,gamingLink,iconLink));
         hubLink?.Dispose();hubLink=result.Link;
         if(islandUiClosed){hubLink?.Dispose();hubLink=null;}
         PublishGamingIslandContext();
@@ -154,8 +155,9 @@ public partial class MainWindow
         nonce.CopyTo(frame, 32);
         return frame;
     }
-    private static async Task<IslandStartResult> LaunchIslandAsync(string expectedDigest, bool anchored,bool gamingLink)
+    private static async Task<IslandStartResult> LaunchIslandAsync(string expectedDigest, bool anchored,bool gamingLink,bool iconLink=false)
     {
+        if(iconLink&&(!anchored||!gamingLink))return new("Для значка нужен защищённый игровой канал.",0,0,false);
         Process? launched = null;
         try
         {
@@ -169,7 +171,8 @@ public partial class MainWindow
                 // A declared package anchor must validate; do not downgrade
                 // corrupted authenticated package to ordinary standalone.
                 string identity = NamedRuntimePilot.IslandLaunchIdentity();
-                info.ArgumentList.Add(gamingLink?"--owned-island-gaming-session-v1":"--owned-island-session-v1");
+                info.ArgumentList.Add(iconLink?"--owned-island-gaming-session-v10":
+                    gamingLink?"--owned-island-gaming-session-v1":"--owned-island-session-v1");
                 info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 info.ArgumentList.Add(identity);
                 info.RedirectStandardInput = true; info.RedirectStandardOutput = true;
@@ -185,18 +188,18 @@ public partial class MainWindow
                 byte[] nonce = RandomNumberGenerator.GetBytes(16);
                 var hello = IslandHello(1,(uint)Environment.ProcessId,
                     (ulong)parent.StartTime.ToFileTimeUtc(),(ulong)created,nonce);
-                if(gamingLink)hello[5]=2; // must receive mode-specific response, no legacy downgrade
+                if(iconLink)hello[5]=3;else if(gamingLink)hello[5]=2; // must receive mode-specific response, no legacy downgrade
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 await launched.StandardInput.BaseStream.WriteAsync(hello.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
                 await launched.StandardInput.BaseStream.FlushAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
                 byte[] reply = new byte[48];
                 await launched.StandardOutput.BaseStream.ReadExactlyAsync(reply.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
-                hello[5] = gamingLink?(byte)0x82:(byte)0x81;
+                hello[5] = iconLink?(byte)0x83:gamingLink?(byte)0x82:(byte)0x81;
                 if(!CryptographicOperations.FixedTimeEquals(hello,reply) || launched.HasExited)
                     throw new InvalidDataException("Unexpected verified Island handshake.");
             }
             if(gamingLink){
-                var link=new GamingWriteLink(launched,launched.StandardInput.BaseStream);
+                var link=new GamingWriteLink(launched,launched.StandardInput.BaseStream,iconLink);
                 launched=null;return new(null,pid,created,true,link);
             }
             return new(null,pid,created,anchored);
@@ -265,6 +268,7 @@ public partial class MainWindow
         if(expect && gamingFixture){
             File.AppendAllText(Path.Combine(fixtureDirectory,"gaming-link-stages.txt"),"BASELINE_OWNED_EXIT\n");
             await VerifyGamingIslandSourceHosted(fixtureDirectory);
+            await VerifyGamingIconPairForHosted(fixtureDirectory);
         }
         File.WriteAllText(Path.Combine(fixtureDirectory,"clipboard-island-package-route.txt"),
             expect?"AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED":"LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED");

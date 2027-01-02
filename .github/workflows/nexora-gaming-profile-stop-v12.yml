@@ -1,7 +1,7 @@
 name: Gaming Hub scoped profile end and consent race
 on:
   push:
-    branches: [feature/gaming-hub-v12-clean-prefix]
+    branches: [feature/gaming-hub-v12-clean-prefix, feature/gaming-hub-v1-1-physical-visual]
 permissions:
   contents: read
 jobs:

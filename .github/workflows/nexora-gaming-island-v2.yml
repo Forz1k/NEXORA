@@ -1,12 +1,12 @@
 name: Gaming Island native gallery and fixed K regression
 on:
   push:
-    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v10-foreground-lease, feature/gaming-hub-v11-hardware-and-reports, feature/gaming-hub-v13-device-slots, feature/gaming-hub-v14-integration-qualification]
+    branches: [feature/gaming-hub-v1-island-snapshot, feature/gaming-hub-v5-live-alerts, feature/gaming-hub-v7-frame-chart, feature/gaming-hub-v8-lifecycle, feature/gaming-hub-v9-profile-insights, feature/gaming-hub-v10-foreground-lease, feature/gaming-hub-v11-hardware-and-reports, feature/gaming-hub-v13-device-slots, feature/gaming-hub-v14-integration-qualification, feature/gaming-hub-v1-1-physical-visual]
 permissions:
   contents: read
 jobs:
   gallery:
-    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart' && github.ref != 'refs/heads/feature/gaming-hub-v8-lifecycle' && github.ref != 'refs/heads/feature/gaming-hub-v9-profile-insights' && github.ref != 'refs/heads/feature/gaming-hub-v10-foreground-lease' && github.ref != 'refs/heads/feature/gaming-hub-v11-hardware-and-reports' && github.ref != 'refs/heads/feature/gaming-hub-v13-device-slots' && github.ref != 'refs/heads/feature/gaming-hub-v14-integration-qualification'
+    if: github.ref != 'refs/heads/feature/gaming-hub-v7-frame-chart' && github.ref != 'refs/heads/feature/gaming-hub-v8-lifecycle' && github.ref != 'refs/heads/feature/gaming-hub-v9-profile-insights' && github.ref != 'refs/heads/feature/gaming-hub-v10-foreground-lease' && github.ref != 'refs/heads/feature/gaming-hub-v11-hardware-and-reports' && github.ref != 'refs/heads/feature/gaming-hub-v13-device-slots' && github.ref != 'refs/heads/feature/gaming-hub-v14-integration-qualification' && github.ref != 'refs/heads/feature/gaming-hub-v1-1-physical-visual'
     runs-on: windows-2025
     timeout-minutes: 24
     defaults:
@@ -68,7 +68,7 @@ jobs:
           retention-days: 1
           if-no-files-found: warn
   board-slots:
-    if: github.ref == 'refs/heads/feature/gaming-hub-v13-device-slots'
+    if: github.ref == 'refs/heads/feature/gaming-hub-v13-device-slots' || github.ref == 'refs/heads/feature/gaming-hub-v1-1-physical-visual'
     runs-on: windows-2025
     timeout-minutes: 24
     defaults:
@@ -116,10 +116,11 @@ jobs:
           }finally{Remove-Item Env:RUSTFLAGS}
           ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island "$env:RUNNER_TEMP/gh13-proof/release/nexora-host.exe" -Runtime $runtime -First "$env:RUNNER_TEMP/gh13-p-first" -Final "$env:RUNNER_TEMP/gh13-p-final" -Manifest "$env:RUNNER_TEMP/gh13-p.sha256"
           $env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA='1'
+          if($env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v1-1-physical-visual'){$env:NEXORA_GAMING_ICON_PAIR='1'}
           try{./tests/gaming-island/Test-OwnedGamingLink.ps1 -Exe "$env:RUNNER_TEMP/gh13-p-final/Nexora.exe" -Mode instrumented}
-          finally{Remove-Item Env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA}
+          finally{Remove-Item Env:NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA;Remove-Item Env:NEXORA_GAMING_ICON_PAIR -ErrorAction SilentlyContinue}
       - name: Actual synthetic private own-HWND board cells, absent, measured zero, expiry and revoke
-        if: success() || failure()
+        if: (success() || failure()) && github.ref == 'refs/heads/feature/gaming-hub-v13-device-slots'
         run: |
           $env:NX_GH13_BOARD_FIXTURE='1'
           $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'GH13-EmptyLocal'
@@ -138,6 +139,7 @@ jobs:
           path: |
             ${{ runner.temp }}/GamingHub-Pair-ordinary.json
             ${{ runner.temp }}/GamingHub-Pair-instrumented.json
+            ${{ runner.temp }}/GamingHub-Icon-Pair.json
             ${{ runner.temp }}/gaming-board-fixture/board-qa.json
             ${{ runner.temp }}/gaming-board-fixture/ordinary.png
             ${{ runner.temp }}/gaming-board-fixture/unavailable.png
@@ -162,7 +164,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
           if($LASTEXITCODE){throw 'Pinned Rust unavailable'}
-          if($env:GITHUB_REF -ceq 'refs/heads/feature/gaming-hub-v14-integration-qualification'){
+          if($env:GITHUB_REF -cin @('refs/heads/feature/gaming-hub-v14-integration-qualification','refs/heads/feature/gaming-hub-v1-1-physical-visual')){
             rustup component add rustfmt --toolchain 1.100.1
             if($LASTEXITCODE){throw 'Pinned rustfmt unavailable'}
           }

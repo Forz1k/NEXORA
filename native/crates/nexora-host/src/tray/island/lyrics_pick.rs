@@ -180,8 +180,13 @@ pub(super) fn own_fixture(key: TrackKey, path: &std::path::Path) -> Option<Pendi
     // The full integration gate uses only the existing current-process create_new
     // fixture. It does not enable private artwork QA or broaden a product file picker.
     let integration_opted_in = std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
-        && std::env::var("GITHUB_REF").as_deref()
-            == Ok("refs/heads/feature/gaming-hub-v14-integration-qualification")
+        && matches!(
+            std::env::var("GITHUB_REF").as_deref(),
+            Ok(
+                "refs/heads/feature/gaming-hub-v14-integration-qualification"
+                    | "refs/heads/feature/gaming-hub-v1-1-physical-visual"
+            )
+        )
         && std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref() == Ok("1")
         && std::env::var("NEXORA_GAMING_INTEGRATION_LRC_QA").as_deref() == Ok("1");
     let own_bounded_fixture = (art_opted_in || integration_opted_in)

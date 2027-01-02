@@ -7,19 +7,24 @@ unsafe extern "system" {
     fn SendMessageW(w: super::Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 pub(super) fn write(island: &Island) -> io::Result<()> {
+    let v11 = std::env::var("GITHUB_REF").as_deref()
+        == Ok("refs/heads/feature/gaming-hub-v1-1-physical-visual")
+        && std::env::var("GITHUB_EVENT_NAME").as_deref() == Ok("push")
+        && std::env::var("NEXORA_GAMING_ICON_PAIR").as_deref() == Ok("1");
     if std::env::var("NEXORA_GAMING_ISLAND_LOCAL_PRINT_QA").as_deref() != Ok("1")
         || std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref() != Ok("1")
         || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
         || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
         || std::env::var("GITHUB_REPOSITORY").as_deref() != Ok("Forz1k/NEXORA")
-        || !matches!(
-            std::env::var("GITHUB_REF").as_deref(),
-            Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"
-                | "refs/heads/feature/gaming-hub-v3-measured-reports"
-                | "refs/heads/feature/gaming-hub-v5-live-alerts"
-                | "refs/heads/feature/gaming-hub-v8-lifecycle"
-                | "refs/heads/feature/gaming-hub-v13-device-slots")
-        )
+        || (!v11
+            && !matches!(
+                std::env::var("GITHUB_REF").as_deref(),
+                Ok("refs/heads/feature/gaming-hub-v1-island-snapshot"
+                    | "refs/heads/feature/gaming-hub-v3-measured-reports"
+                    | "refs/heads/feature/gaming-hub-v5-live-alerts"
+                    | "refs/heads/feature/gaming-hub-v8-lifecycle"
+                    | "refs/heads/feature/gaming-hub-v13-device-slots")
+            ))
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -89,6 +94,38 @@ pub(super) fn write(island: &Island) -> io::Result<()> {
         } else {
             b'?'
         };
+    }
+    if v11 && both == b'P' && island.data.game_tile.borrow().is_some() {
+        let d = &*island.data;
+        let c = d.compact_layout(d.logical(r.r)).core;
+        if c.r - c.l < 88 || !d.frame.get().is_some_and(|g| g.compact()) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        // Same private render routine, exactly the mark lane; no screen source or pixel output.
+        if !super::paint::render_actual(dib.dc, w, d) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let a = dib.snapshot();
+        let tile = d.game_tile.take();
+        let ok = super::paint::render_actual(dib.dc, w, d);
+        d.game_tile.replace(tile);
+        if !ok {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let b = dib.snapshot();
+        let mut changed = 0;
+        for y in d.dip((c.t + c.b) / 2 - 10)..d.dip((c.t + c.b) / 2 + 10) {
+            for x in d.dip(c.l + 12)..d.dip(c.l + 32) {
+                if x < 0 || y < 0 || x >= r.r || y >= r.b {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                let i = (y * r.r + x) as usize;
+                if ((a[i] ^ b[i]) & 0x00ff_ffff) != 0 {
+                    changed += 1;
+                }
+            }
+        }
+        both = if changed >= 12 { b'I' } else { b'?' };
     }
     io::stdout().write_all(&[both])?;
     io::stdout().flush()

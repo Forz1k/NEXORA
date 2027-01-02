@@ -321,12 +321,15 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     } else {
         0xff080a12
     };
-    let fill = panel_fill(r, radius, color, line, px);
-    let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
-        Graphics::new(dc),
+    // The first owned paint may be the first GDI+ use in this process.
+    // Start GDI+ before creating paths or gradient brushes, including panel_fill.
+    let Some(g) = Graphics::new(dc) else {
+        return false;
+    };
+    let (Some(shape), Some(rim), Some(fill), Some(lit)) = (
         round_path(r, 0., radius),
         round_path(r, px / 2., radius),
-        fill,
+        panel_fill(r, radius, color, line, px),
         gradient(r, mix(edge, 0xffff_ffff, 48), mix(edge, shade, 48)),
     ) else {
         return false;
@@ -567,6 +570,20 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: i32) -> bool {
+    picture_format(dc, pixels, side, x, y, size, 0x0026_200a)
+}
+pub(super) fn game_tile(dc: Raw, pixels: &[u32; 400], x: i32, y: i32, size: i32) -> bool {
+    picture_format(dc, pixels, 20, x, y, size, 0x000e_200b) // GDI+ PixelFormat32bppPARGB.
+}
+fn picture_format(
+    dc: Raw,
+    pixels: &[u32],
+    side: i32,
+    x: i32,
+    y: i32,
+    size: i32,
+    format: i32,
+) -> bool {
     let Some(g) = Graphics::new(dc) else {
         return false;
     };
@@ -577,7 +594,7 @@ pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: 
                 side,
                 side,
                 side * 4,
-                0x0026_200a,
+                format,
                 pixels.as_ptr().cast(),
                 &mut bitmap,
             )

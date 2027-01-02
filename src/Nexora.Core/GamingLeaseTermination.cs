@@ -16,6 +16,14 @@ internal sealed class GamingLeaseTermination
     }
     internal bool Clean(long now)=>Pending is {Signal:not LeaseSignal.Denied} e && now>=e.At && now-e.At<=8500;
 
+    // Called only after collection authority has stopped at positively observed focus loss.
+    // Window destruction may precede process teardown. An exact held-handle signal in the
+    // bounded close window distinguishes that exit from a target that actually survived.
+    // This does not renew or replace Pending; a denial continues to override the result.
+    internal const uint ForegroundCloseWaitMs=250;
+    internal static LeaseSignal ResolveForegroundClose(bool exactGeneration,uint heldWait)=>
+        !exactGeneration?LeaseSignal.Denied:heldWait switch{0=>LeaseSignal.Exited,258=>LeaseSignal.Background,_=>LeaseSignal.Denied};
+
     // Project the same exact consented profile from the latest complete probe. Unknown siblings,
     // replacements, duplicate records, missed observations and changed paths are all a hard stop.
     internal static LeaseSignal Classify(NextFrameLeasePolicy.Ticket t,NextFrameLeasePolicy.Grant g,IReadOnlyList<HubLive> live,

@@ -3,6 +3,7 @@
 mod behavior;
 mod clipboard_ui;
 mod gaming_chart;
+pub(in crate::tray) mod gaming_icon;
 mod gaming_notice;
 #[cfg(nexora_gaming_pair_probe)]
 mod gaming_pair_proof;
@@ -496,9 +497,15 @@ struct Data {
     suppressed: Cell<bool>,
     game: Cell<bool>,
     live_gaming: Cell<Option<gaming_snapshot::Snapshot>>,
+    game_tile: RefCell<Option<std::sync::Arc<gaming_icon::Tile>>>,
+    game_icon_wts: Cell<bool>,
+    game_icon_retired: Cell<bool>,
+    game_icon_fence: Cell<u64>,
+
     hide_owned_gaming: Cell<bool>,
     game_cue_gate: Cell<gaming_notice::Gate>,
     game_cue_open: Cell<Option<u64>>,
+    game_chart_details: Cell<bool>,
     game_chart_axis: Cell<Option<bool>>, // Some(false)=FPS, Some(true)=ms; changed only by explicit UI action.
     suspended: Cell<bool>,
     position: Cell<u8>,
@@ -1308,6 +1315,16 @@ impl Data {
         self.invalidate_border_cache();
         self.drawn.set(None);
     }
+    fn clear_game_tile(&self, terminal: bool) {
+        if terminal {
+            self.game_icon_retired.set(true);
+        }
+        if self.game_tile.take().is_some() {
+            self.prepared.borrow_mut().take();
+            self.redraw();
+            self.force_clipboard_privacy_paint(self.window.get());
+        }
+    }
     fn cue_projection(
         &self,
         s: gaming_snapshot::Snapshot,
@@ -1339,6 +1356,7 @@ impl Data {
     }
     fn to_page(&self, p: Page) {
         self.game_cue_open.set(None);
+        self.game_chart_details.set(false);
         self.game_chart_axis.set(None);
         self.keyboard.clear();
         if p == Page::Pc && self.page.get() == Page::Pc {
@@ -1647,6 +1665,19 @@ impl Data {
                     self.target();
                     return;
                 }
+                if !frame.morph
+                    && !self.pinned.get()
+                    && self.curve.get().to == 0.
+                    && paint::visible_game(self).is_some_and(|v| v.chart.is_some())
+                {
+                    self.cancel_auto_leave();
+                    self.pinned.set(true);
+                    self.hover.set(false);
+                    self.to_page(Page::Pc);
+                    self.game_chart_axis.set(Some(false));
+                    self.target();
+                    return;
+                }
                 if frame.morph {
                     self.pinned.set(true);
                     self.hover.set(false);
@@ -1745,11 +1776,23 @@ impl Data {
                     gaming_snapshot::recheck();
                 }
             }
+            Target::GameChartDetails => {
+                if self.page.get() == Page::Pc
+                    && self.game_chart_axis.get().is_some()
+                    && paint::visible_game(self).is_some_and(|v| v.chart.is_some())
+                {
+                    self.game_chart_details.set(!self.game_chart_details.get());
+                    self.drawn.set(None);
+                    self.prepared.borrow_mut().take();
+                    self.redraw();
+                }
+            }
             Target::GameChart(axis) => {
                 if self.page.get() == Page::Pc
                     && (axis.is_none()
                         || paint::visible_game(self).is_some_and(|v| v.chart.is_some()))
                 {
+                    self.game_chart_details.set(false);
                     self.game_chart_axis.set(axis);
                     self.drawn.set(None);
                     self.prepared.borrow_mut().take();
@@ -2648,10 +2691,42 @@ impl Data {
             self.redraw();
         }
     }
+    // Only the quiet, visible gaming readout gets the lower contour rate. Keep
+    // normal K timings on every public page, on events, and while interacting.
+    fn steady_gaming_contour(&self, compact: bool) -> bool {
+        let Some(s) = self.live_gaming.get() else {
+            return false;
+        };
+        let now = Instant::now();
+        if self.suspended.get()
+            || !self.frame.get().is_some_and(|g| !g.morph)
+            || self.curve.get().animating(now)
+            || self.light_since.get().is_some()
+            || self.sides.get().iter().any(liquid::SideMotion::moving)
+            || (self.cursor_allowed() && self.cursor_glow.get().sample(now).1)
+        {
+            return false;
+        }
+        let Some((v, _)) = s.project(gaming_snapshot::now()) else {
+            return false;
+        };
+        !v.hide_owned
+            && v.cue.is_none()
+            && v.alert.is_none()
+            && v.pressure.is_none()
+            && (compact
+                || (self.page.get() == Page::Pc
+                    && self.game_chart_axis.get().is_some()
+                    && v.chart.is_some()
+                    && self.logical(self.size.get().0) >= 340))
+    }
     fn sync_border(&self) {
         let w = self.window.get();
         let interval = if self.border_motion() {
-            if self.border_cache_eligible() || self.frame.get().is_some_and(|g| g.compact()) {
+            let compact = self.frame.get().is_some_and(|g| g.compact());
+            if self.steady_gaming_contour(compact) {
+                if compact { 60 } else { 100 }
+            } else if self.border_cache_eligible() || compact {
                 40
             } else {
                 80
@@ -2747,6 +2822,7 @@ impl Data {
     }
     fn dismiss_expansion(&self) {
         self.game_cue_open.set(None);
+        self.game_chart_details.set(false);
         self.game_chart_axis.set(None);
         self.leave_route_keyboard(self.window.get(), true);
         self.cancel_auto_leave();
@@ -2921,10 +2997,14 @@ impl Data {
             || self.hide_owned_gaming.get()
             || full_foreground(w, self.mon.get());
         let changed = self.suppressed.replace(hide) != hide;
+        if changed && self.game_icon_wts.get() {
+            self.game_icon_fence.set(gaming_snapshot::now());
+        }
         if changed {
             self.next_volume_revision();
         }
         if hide {
+            self.clear_game_tile(false);
             self.aurora_motion_art.borrow_mut().take();
             self.leave_route_keyboard(w, true);
             self.cancel_compact_press();
@@ -3143,9 +3223,14 @@ impl Island {
             suppressed: Cell::new(true),
             game: Cell::new(false),
             live_gaming: Cell::new(None),
+            game_tile: RefCell::new(None),
+            game_icon_wts: Cell::new(false),
+            game_icon_retired: Cell::new(false),
+            game_icon_fence: Cell::new(0),
             hide_owned_gaming: Cell::new(false),
             game_cue_gate: Cell::default(),
             game_cue_open: Cell::new(None),
+            game_chart_details: Cell::new(false),
             game_chart_axis: Cell::new(None),
             suspended: Cell::new(false),
             position: Cell::new(0),
@@ -3306,11 +3391,55 @@ impl Island {
     ) -> Option<(gaming_snapshot::View, u64)> {
         self.data.cue_projection(s, now)
     }
+    pub(in crate::tray) fn enable_game_icon_session(&self) {
+        let w = self.data.window.get();
+        if !self.data.game_icon_wts.get() && !self.data.game_icon_retired.get() {
+            if gaming_icon::available_desktop() && session_notice::acquire(w) {
+                self.data.game_icon_wts.set(true);
+            } else {
+                self.data.clear_game_tile(true);
+            }
+        }
+    }
+    pub(in crate::tray) fn icon_allowed(&self, tick: u64) -> bool {
+        let d = &*self.data;
+        if !d.game_icon_wts.get() || d.game_icon_retired.get() || d.suspended.get() {
+            return false;
+        }
+        if !gaming_icon::available_desktop() {
+            d.clear_game_tile(true);
+            return false;
+        }
+        tick > d.game_icon_fence.get() && !d.suppressed.get() && !d.region_failed.get()
+    }
+    #[cfg(all(test, feature = "gsmtc-media"))]
     pub(in crate::tray) fn set_live_gaming(
         &self,
         sample: Option<gaming_snapshot::Snapshot>,
         pixels_changed: bool,
     ) {
+        self.apply_game_packet(sample, None, pixels_changed);
+    }
+    pub(in crate::tray) fn apply_game_packet(
+        &self,
+        sample: Option<gaming_snapshot::Snapshot>,
+        tile: Option<std::sync::Arc<gaming_icon::Tile>>,
+        pixels_changed: bool,
+    ) {
+        let prior_tile = self.data.game_tile.replace(tile);
+        let mut removed = false;
+        let icon_changed = {
+            let current = self.data.game_tile.borrow();
+            match (prior_tile.as_deref(), current.as_deref()) {
+                (Some(a), Some(b)) => !std::ptr::eq(a, b) && a.pbgra != b.pbgra,
+                (None, None) => false,
+                (Some(_), None) => {
+                    removed = true;
+                    true
+                }
+                _ => true,
+            }
+        };
         let prior = self.data.live_gaming.replace(sample);
         let hide = sample
             .and_then(|s| s.project(gaming_snapshot::now()))
@@ -3338,12 +3467,17 @@ impl Island {
         if self.data.game_chart_axis.get().is_some()
             && paint::visible_game(&self.data).is_none_or(|v| v.chart.is_none())
         {
+            self.data.game_chart_details.set(false);
             self.data.game_chart_axis.set(None);
             self.data.drawn.set(None);
         }
-        if pixels_changed || (prior.is_some() && sample.is_none()) {
+        if pixels_changed || icon_changed || (prior.is_some() && sample.is_none()) {
             self.data.prepared.borrow_mut().take();
             self.data.redraw();
+            if removed {
+                self.data
+                    .force_clipboard_privacy_paint(self.data.window.get());
+            }
         }
     }
     pub(in crate::tray) fn hide_for_game(&self, value: bool) {
@@ -3642,6 +3776,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             0x02b1 => {
                 // WTS session notifications; fail closed on any disconnect/lock/logoff
                 if matches!(a, 2 | 4 | 6 | 7 | 9 | 10 | 11) {
+                    d.clear_game_tile(true);
                     d.leave_route_keyboard(w, true);
                     d.cancel_compact_press();
                     #[cfg(feature = "gsmtc-media")]
@@ -3787,7 +3922,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x0218 => {
                 match a {
-                    4 => d.suspended.set(true),
+                    4 => {
+                        d.suspended.set(true);
+                        d.clear_game_tile(true);
+                    }
                     7 | 18 => d.suspended.set(false),
                     _ => {}
                 };
@@ -3808,6 +3946,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                d.clear_game_tile(true);
+                if d.game_icon_wts.replace(false) {
+                    session_notice::release(w);
+                }
                 d.stop_home_system();
                 d.stop_load();
                 #[cfg(feature = "gsmtc-media")]

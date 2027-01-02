@@ -1,7 +1,7 @@
 # Fresh hosted image only. No UI enumeration outside the one newly started Studio HWND.
 [CmdletBinding()]param([string]$Studio,[string]$Target)
 $ErrorActionPreference='Stop'
-if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cne 'refs/heads/feature/gaming-hub-v12-clean-prefix' -or $env:GITHUB_EVENT_NAME -cne 'push'){throw 'Not a hosted E12 image'}
+if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/gaming-hub-v12-clean-prefix','refs/heads/feature/gaming-hub-v1-1-physical-visual') -or $env:GITHUB_EVENT_NAME -cne 'push'){throw 'Not a hosted E12 image'}
 if($env:NEXORA_GAMING_PROFILE_LEASE_PROOF -or $env:NEXORA_ISOLATED_CLIPBOARD_QA -or $env:NexoraPresentMonLongQa){throw 'Ordinary UI must not inherit capture-fixture flags'}
 if((Get-Item -LiteralPath $Studio).FullName -ine "$env:RUNNER_TEMP\gh10-final\Nexora.exe" -or (Get-Item -LiteralPath $Target).FullName -ine "$env:RUNNER_TEMP\NX-Gaming-Profile-QA\NexoraSyntheticPresent.exe"){throw 'Wrong paired image or synthetic target'}
 $dir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'NEXORA'

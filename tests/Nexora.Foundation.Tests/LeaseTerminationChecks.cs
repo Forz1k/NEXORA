@@ -20,6 +20,14 @@ internal static class LeaseTerminationChecks
             At([off],[b],false)==LeaseSignal.Denied&&At([off],[b],true,false)==LeaseSignal.Denied&&At([off],[b],true,true,false)==LeaseSignal.Denied,"no inference/revocation");
         N(At([],[absent,a with{Profile=new("Other",@"D:\Other.exe"){RecordSessions=true}}])==LeaseSignal.Denied&&
             At([v],[a with{Focus=GameFocusState.Unknown}])==LeaseSignal.Denied&&At([v],[a with{Profile=p with{RecordSessions=false}}])==LeaseSignal.Denied,"ambiguity across profiles, unknown focus and no grant");
+        N(GamingLeaseTermination.ForegroundCloseWaitMs==250&&
+            GamingLeaseTermination.ResolveForegroundClose(true,0)==LeaseSignal.Exited&&
+            GamingLeaseTermination.ResolveForegroundClose(true,258)==LeaseSignal.Background&&
+            GamingLeaseTermination.ResolveForegroundClose(true,uint.MaxValue)==LeaseSignal.Denied&&
+            GamingLeaseTermination.ResolveForegroundClose(true,0x80)==LeaseSignal.Denied&&
+            GamingLeaseTermination.ResolveForegroundClose(false,0)==LeaseSignal.Denied&&
+            GamingLeaseTermination.ResolveForegroundClose(false,258)==LeaseSignal.Denied,
+            "held process exit can disambiguate only an exact generation during the bounded cleanup");
         foreach(var first in new[]{LeaseSignal.Background,LeaseSignal.Exited,LeaseSignal.Deadline}){
             var s=new GamingLeaseTermination();s.Signal(first,100);s.Signal(LeaseSignal.Continue,120);
             s.Signal(LeaseSignal.Exited,1100);N(s.Pending?.Signal==first&&s.Clean(8600)&&!s.Clean(8601)&&!s.Clean(99),"bounded no renewal");

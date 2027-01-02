@@ -124,8 +124,19 @@ internal static partial class PresentMonGameCapture
                         // Immediately clear the screen. Stop authorizing rows at the last genuine preceding
                         // foreground observation: raw packets delivered while draining cannot extend coverage.
                         Revoke();
+                        watch.RequestStop();
+                        if(grant!=null && reason=="foreground-ended"){
+                            // Clear first and request trace shutdown before disambiguating the
+                            // window teardown race. No further foreground samples are added.
+                            // Only the still-held, already pinned generation may prove exit.
+                            uint heldEnd=WaitForSingleObject(target,GamingLeaseTermination.ForegroundCloseWaitMs);
+                            bool exact=!target.IsInvalid && GetProcessTimes(target,out long created,out _,out _,out _) &&
+                                created==gen.CreationFileTime;
+                            var resolved=GamingLeaseTermination.ResolveForegroundClose(exact,heldEnd);
+                            if(resolved==LeaseSignal.Exited)reason="target-exited";
+                            else if(resolved==LeaseSignal.Denied){reason="held-target-unknown";ordered=false;}
+                        }
                         if(!child.Exited){
-                            watch.RequestStop();
                             for(int i=0;i<15 && !child.Exited;i++)await Task.Delay(100).ConfigureAwait(false);
                         }
                         bool natural=child.Exited && child.Code==0;

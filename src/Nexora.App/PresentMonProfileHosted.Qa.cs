@@ -13,7 +13,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     internal async Task VerifyProfileWindowHosted(string output){
-        bool race=Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v12-clean-prefix" && Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="race";
+        bool race=(Environment.GetEnvironmentVariable("GITHUB_REF") is "refs/heads/feature/gaming-hub-v12-clean-prefix" or "refs/heads/feature/gaming-hub-v1-1-physical-visual") && Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="race";
         bool history=Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/feature/gaming-hub-v11-hardware-and-reports" && Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_ARM")=="history";
         if(IsHitTestVisible||ShowActivated||CanEditGames||Environment.GetEnvironmentVariable("NEXORA_GAMING_PROFILE_LEASE_PROOF")!="1"||
            (!race&&!history&&Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/gaming-hub-v10-foreground-lease")||

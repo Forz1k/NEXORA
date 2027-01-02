@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   push:
-    branches: [main, feature/v22-installer-validation, feature/gaming-hub-v14-integration-qualification]
+    branches: [main, feature/v22-installer-validation, feature/gaming-hub-v14-integration-qualification, feature/gaming-hub-v1-1-physical-visual]
   workflow_dispatch:
 
 permissions:
@@ -66,12 +66,19 @@ jobs:
 
       - name: Parse Windows 10 and prepared physical acceptance scripts
         run: |
-          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1','setup/physical-v19/Start-NexoraV19DesktopQA.ps1','setup/physical-v19/Get-NexoraV19DesktopSnapshot.ps1','setup/physical-v20/Measure-NexoraV20Desktop.ps1','setup/physical-v20/Start-NexoraV20DesktopQA.ps1')) {
+          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1','setup/physical-v19/Start-NexoraV19DesktopQA.ps1','setup/physical-v19/Get-NexoraV19DesktopSnapshot.ps1','setup/physical-v20/Measure-NexoraV20Desktop.ps1','setup/physical-v20/Start-NexoraV20DesktopQA.ps1','setup/gaming_hub_preflight_v11.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count -gt 0) { $errors | Out-Host; throw "Acceptance script did not parse: $script" }
           }
+
+      - name: Read-only V1.1 hosted preflight schema (not physical)
+        if: github.ref == 'refs/heads/feature/gaming-hub-v1-1-physical-visual' && github.event_name == 'push'
+        run: |
+          $j = ./setup/gaming_hub_preflight_v11.ps1 | ConvertFrom-Json
+          if($j.schema -ne 1 -or $j.environment -cne 'HOSTED_NOT_OWNER_PC' -or $j.actual_etw -cne 'NOT_RUN' -or $j.actual_nvml -cne 'NOT_RUN' -or $j.physical_gameplay -cne 'NOT_RUN'){throw 'Preflight scope or marker wrong'}
+          Write-Host ('PREFLIGHT_V11_READONLY=' + ($j | ConvertTo-Json -Depth 7 -Compress))
 
       - name: Build, test, install, launch and uninstall
         env:

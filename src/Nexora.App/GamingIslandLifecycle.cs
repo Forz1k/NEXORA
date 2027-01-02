@@ -25,7 +25,7 @@ public partial class MainWindow
         foreach(var c in new[]{shareLifecycle,shareCatalogue}){c.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");panel.Children.Add(c);}
         summaryAutoHide.MaxWidth=280;summaryAutoHide.HorizontalAlignment=HorizontalAlignment.Left;summaryAutoHide.Margin=new(0,2,0,6);panel.Children.Add(summaryAutoHide);
         shareLifecycle.ToolTip="Только будущие подтверждённые переходы. По умолчанию название игры скрыто. Активация Boost отмечается только если NEXORA действительно переключила свой режим.";
-        shareCatalogue.ToolTip="Названия профилей, пути, значки файлов и оконные заголовки не передаются. Неизвестная игра подписывается «Игра».";
+        shareCatalogue.ToolTip="Названия профилей, пути и оконные заголовки не передаются. Значки EXE требуют отдельного разрешения. Неизвестная игра подписывается «Игра».";
         summaryAutoHide.ToolTip="Наведение приостанавливает отсчёт. При отзыве, потере канала или истечении минуты карточка скрывается.";
         shareLifecycle.Click+=(_,_)=>{if(shareLifecycle.IsChecked!=true)shareCatalogue.IsChecked=false;RevokeIslandLifecycle();RefreshLifecycleControls();PublishGamingIslandContext();};
         shareCatalogue.Click+=(_,_)=>PublishGamingIslandContext();summaryAutoHide.SelectionChanged+=(_,_)=>{RevokeIslandLifecycle();};

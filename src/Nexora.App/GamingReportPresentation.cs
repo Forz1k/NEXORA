@@ -42,7 +42,7 @@ public partial class MainWindow
         reportGrid.SizeChanged+=(_,_)=>Reflow();StudioRoot.SizeChanged+=(_,_)=>Reflow();
         chartLabel.FontWeight=FontWeights.SemiBold;chartLabel.Margin=new(0,5,0,0);reportCoverage.FontSize=12;
         reportCoverage.SetResourceReference(TextBlock.ForegroundProperty,"Muted");
-        var compare=new StackPanel();compare.Children.Add(ReportLabel("Сравнение замеров",13,"Ink",true));compare.Children.Add(reportComparisonText);
+        var compare=new StackPanel();compare.Children.Add(ReportLabel("Сравнение замеров",13,"Ink",true));compare.Children.Add(reportComparisonText);compare.Children.Add(sameConditions);
         reportComparison.Child=compare;reportComparison.SetResourceReference(Border.BackgroundProperty,"Elevated");
         foreach(var c in new FrameworkElement[]{reportText,reportSub,reportWindowChoice,reportGrid,chartLabel,reportChart,reportCoverage,longDetails,eventList,hardwareReceipt,comparePrevious,reportComparison})target.Children.Add(c);
         InstallGamingInsights(target);

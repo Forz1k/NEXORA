@@ -49,26 +49,27 @@ fn mark(dc: Raw, x: i32, y: i32, s: i32, accent: u32) {
         rgb(0x463c5b),
         rgb(0x272435),
     );
+    // Fictional Orbita gallery tile: never presented as an installed game's extracted icon.
     let paths = vec![
         vec![
-            p(0.19, 0.62),
-            p(0.26, 0.39),
-            p(0.34, 0.34),
-            p(0.66, 0.34),
-            p(0.74, 0.39),
-            p(0.81, 0.62),
-            p(0.77, 0.68),
-            p(0.69, 0.66),
-            p(0.62, 0.56),
-            p(0.38, 0.56),
-            p(0.31, 0.66),
-            p(0.23, 0.68),
-            p(0.19, 0.62),
+            p(0.20, 0.64),
+            p(0.26, 0.48),
+            p(0.44, 0.32),
+            p(0.64, 0.24),
+            p(0.77, 0.28),
+            p(0.80, 0.40),
+            p(0.68, 0.59),
+            p(0.47, 0.73),
+            p(0.30, 0.76),
+            p(0.20, 0.64),
         ],
-        vec![p(0.34, 0.42), p(0.34, 0.51)],
-        vec![p(0.29, 0.465), p(0.39, 0.465)],
-        vec![p(0.64, 0.435), p(0.65, 0.435)],
-        vec![p(0.70, 0.49), p(0.71, 0.49)],
+        vec![
+            p(0.42, 0.55),
+            p(0.53, 0.42),
+            p(0.61, 0.52),
+            p(0.50, 0.63),
+            p(0.42, 0.55),
+        ],
     ];
     glass::lines(dc, &paths, 1.7, rgb(accent));
 }
@@ -162,46 +163,65 @@ fn draw(dc: Raw, id: u8) -> bool {
     glass::contour(dc, body, radius, 1., behavior, 0.17 + p * 0.38, p, 19, None);
     if id == 1 || id == 3 || (id >= 9 && h < 104) {
         mark(dc, 23, (h - 32) / 2, 32, accent);
+        let mid = h / 2;
         text(
             dc,
-            if id == 3 {
-                "В фоне"
-            } else {
-                "Игровой режим"
-            },
-            r(66, h / 2 - 19, 180, h / 2 + 1),
-            13,
+            if id == 3 { "Alt + Tab" } else { "Орбита" },
+            r(65, mid - 17, 132, mid + 1),
+            14,
             650,
             INK,
         );
-        text(dc, "ДЕМО", r(66, h / 2, 125, h / 2 + 17), 10, 650, 0xc0aee1);
+        text(dc, "ДЕМО", r(65, mid + 1, 125, mid + 18), 10, 650, 0xc0aee1);
         if id == 3 {
             text(
                 dc,
-                "Сессия не завершена",
-                r(180, h / 2 - 12, w - 25, h / 2 + 13),
-                13,
-                500,
+                "Игра в фоне",
+                r(145, mid - 18, w - 20, mid + 2),
+                15,
+                600,
                 SECOND,
             );
-        } else {
-            label_right(
+            text(
                 dc,
-                "184 FPS",
-                r(160, h / 2 - 12, w - 113, h / 2 + 13),
-                16,
-                650,
-                rgb(INK),
-            );
-            fill(dc, r(w - 103, h / 2 - 8, w - 102, h / 2 + 8), rgb(0x50495e));
-            label_right(
-                dc,
-                "32 мс",
-                r(w - 98, h / 2 - 12, w - 30, h / 2 + 13),
-                14,
+                "Сессия продолжается",
+                r(145, mid, w - 20, mid + 19),
+                11,
                 500,
-                rgb(SECOND),
+                DIM,
             );
+        } else {
+            // Fixed independent numeric lanes even during morph; no fabricated live RTT.
+            for (i, (value, unit)) in [
+                ("184", "Present FPS"),
+                ("32", "Пинг · мс"),
+                ("64", "GPU · °C"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let col = (w - 164) / 3;
+                let x = 145 + i as i32 * col;
+                label_center(
+                    dc,
+                    value,
+                    r(x, mid - 19, x + col - 1, mid + 4),
+                    18,
+                    650,
+                    rgb(INK),
+                );
+                label_center(
+                    dc,
+                    unit,
+                    r(x, mid + 3, x + col - 1, mid + 18),
+                    10,
+                    500,
+                    rgb(SECOND),
+                );
+                if i > 0 {
+                    fill(dc, r(x, mid - 1, x + 1, mid + 2), rgb(DIM));
+                }
+            }
         }
         return true;
     }
