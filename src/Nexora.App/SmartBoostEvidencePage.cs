@@ -51,6 +51,7 @@ public partial class MainWindow
         smartBoostScan.IsEnabled = MayMeasureSmartBoost && smartBoostTicket == null && backgroundChoice.Items.Count > 0;
         SyncSmartBoostProposal();
         SyncCpuScheduler();
+        SyncAdaptivePower();
     }
 
     private async Task MeasureSmartBoostAsync()

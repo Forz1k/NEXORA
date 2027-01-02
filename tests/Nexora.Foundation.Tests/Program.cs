@@ -477,6 +477,8 @@ var tests = new (string Name, Action<string> Run)[]
     ("Smart Boost Balance: sustained system pressure and bounded recommendation freshness", SmartBoostBalanceChecks.Run),
     ("CPU Scheduler: topology ABI, experimental plans and profile persistence", CpuSchedulerChecks.Run),
     ("CPU Scheduler: owned native thread smoke (reports availability separately)", CpuSchedulerChecks.RunNative),
+    ("Adaptive Power: stable snapshots, conservative comparison and advice", AdaptivePowerChecks.Run),
+    ("Adaptive Power: hosted native read-only smoke (availability separately)", AdaptivePowerChecks.RunNative),
     ("Gaming Hub V1.1: local catalog, identity exclusions, fallback semantics and qualified matched reports",GamingCatalogV11Checks.Run),
     ("Gaming Hub V1.1B: bounded PBGRA envelope, consent epochs, exact primary and lifecycle negative cases",GamingIconV10Checks.Run),
     ("Gaming Hub compact board slots: source timestamps, independent consent, nullable values and legacy compatibility",GamingBoardSlotsChecks.Run),
