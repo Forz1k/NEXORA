@@ -50,6 +50,8 @@ internal static class NetworkRouteNative
                 if (adapter.OperationalStatus != OperationalStatus.Up || string.IsNullOrWhiteSpace(adapter.Id)) continue;
                 try
                 {
+                    if (!adapter.Supports(ip.AddressFamily == AddressFamily.InterNetwork
+                        ? NetworkInterfaceComponent.IPv4 : NetworkInterfaceComponent.IPv6)) continue;
                     var props = adapter.GetIPProperties();
                     int? candidate = ip.AddressFamily == AddressFamily.InterNetwork
                         ? props.GetIPv4Properties()?.Index : props.GetIPv6Properties()?.Index;

@@ -104,7 +104,7 @@ public partial class MainWindow
             monitorButton.Click += MonitorClick;
             networkAdapter.SelectionChanged += (_, _) =>
             {
-                monitoring?.Cancel(); ClearNetworkBaseline(); UpdateNetworkControls();
+                monitoring?.Cancel(); networkMeasurement?.Cancel(); ClearNetworkBaseline(); UpdateNetworkControls();
             };
             MonitorOptionalNetwork.Children.Add(bitsButton);
             MonitorOptionalNetwork.Children.Add(bitsReport);
@@ -127,11 +127,11 @@ public partial class MainWindow
             probePanel.Children.Insert(probePanel.Children.IndexOf(NetworkResult), networkSamePath);
         NetworkTargetAddress.TextChanged += (_, _) =>
         {
-            ClearNetworkBaseline(); UpdateNetworkControls();
+            networkMeasurement?.Cancel(); ClearNetworkBaseline(); UpdateNetworkControls();
         };
         NetworkScope.SelectionChanged += (_, _) =>
         {
-            ClearNetworkBaseline(); UpdateNetworkControls();
+            networkMeasurement?.Cancel(); ClearNetworkBaseline(); UpdateNetworkControls();
         };
         NetworkCondition.SelectionChanged += (_, _) => networkSamePath.IsChecked = false;
         MonitorNetworkPane.IsVisibleChanged += (_, _) => UpdateNetworkControls();
@@ -154,7 +154,7 @@ public partial class MainWindow
     }
     private void UpdateNetworkControls()
     {
-        if (NetworkMeasure is null) return;
+        if (NetworkMeasure is null || NetworkResult is null) return;
         bool allow = canMeasureNetwork;
         bitsButton.IsEnabled=allow && bitsRead==null;
         readTcpTraffic.IsEnabled = allow && !tcpHistoryRunning && tcpRead is not { IsCancellationRequested: true };
@@ -576,6 +576,12 @@ public partial class MainWindow
                 if (traffic is { } current && idleTraffic is { } baseline && baseline.AdapterId == current.AdapterId &&
                     comparison is not null && route.Stable && route.Before?.AdapterId == current.AdapterId)
                     summary += $"\nТот же адаптер в контрольном замере: {Rates(baseline)}.";
+            }
+            if (idle != null && (!route.Stable || !NetworkCenter.SameInterface(idleRoute?.Before,route.Before) ||
+                ended < idleTick || ended-idleTick > 600_000))
+            {
+                ClearNetworkBaseline();
+                summary += "\nКонтрольный замер сброшен: привязка не подтверждена или истёк срок.";
             }
             NetworkResult.Text = summary;
             if (condition == ReportedNetworkCondition.Idle)

@@ -9,3 +9,5 @@ A local Windows IP Helper GetBestInterfaceEx read for the entered literal is bra
 Tests exercise order, unavailable attempts, mismatched receipts, monotonic bounds, route/family/adapter identity, consent, and sockaddr ABI. The hosted native smoke reads the IPv4 loopback route table only, logs NETWORK_CENTER_ROUTE=VerifiedLocalTable family=IPv4 stable=true or NOT_AVAILABLE/NOT_RUN; no external probe or game/VPN measurement is implied. Owner-PC and separate visual acceptance remain open.
 
 API: https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getbestinterfaceex
+
+Route reads are synchronous OS metadata requests executed off the UI thread; cancellation stops subsequent echo work and publication, but is not a guarantee of immediate interruption of an in-flight OS query. Incompatible protocol adapters are skipped; an observed route mismatch/unknown or expired baseline invalidates that baseline rather than reviving it after a later reconnection.
