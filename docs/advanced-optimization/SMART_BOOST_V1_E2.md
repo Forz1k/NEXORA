@@ -1,0 +1,9 @@
+# Smart Boost V1 E2 — pressure-aware review
+
+Development candidate stacked on E1 at 435cc3055a1b8fe86eaa2f089844e3a64ed3d914. No main merge or release.
+
+The existing explicit bounded E1 scan now also reads three uncached same-source local GetSystemTimes snapshots, only on a single processor group. Two valid consecutive 1–4 s intervals must each show at least 85% system CPU; a candidate must satisfy E1 sustained CPU criteria, have recent aligned timestamps, and still pass the existing selection eligibility checks. Ranking remains by minimum CPU share, not inferred impact on FPS. Unknown, stale, misaligned, counter reset, unsupported CPU group, or transient pressure never produces a recommendation.
+
+A recommendation is volatile, single-use, expires within 15 seconds of the older last sample, and only selects a currently listed process after rechecking its identity and eligibility. The existing separate manual priority action still requires its own normal guard, signature, foreground, ownership, journal and restore checks. A recommendation is not permission, and it does not prove that the target is safe to throttle (calls, media and downloads may be active). No automatic mutation, no new process priority mechanism, no polling of OS counters in the background. A UI-only one-second expiry timer runs solely while a proposal exists. Scope loss, rediscovery, new scan, end of boost or closing clear it; the button rechecks the deadline and scope before selection. Manual selection remains a separate existing feature.
+
+Foundation tests cover system CPU thresholds, reset, invalid intervals, freshness, nonfinite evidence and sample alignment. Windows PR CI and physical client testing remain separate gates. No measured improvement in FPS or physical compatibility is claimed. Next step after physical evidence: evaluate hysteresis and opt-in per-app rules; do not broaden existing lease permissions by default.

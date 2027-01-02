@@ -28,6 +28,16 @@ internal static class ReadOnlySystemCounters
 
     internal static bool SupportsWholeSystemCpu => GetActiveProcessorGroupCount() == 1;
 
+    // A bounded explicit Smart Boost scan needs distinct uncached, same-source snapshots.
+    internal static SmartBoostSystemSample? CaptureSmartBoostCpu()
+    {
+        var before = System.Diagnostics.Stopwatch.GetElapsedTime(0);
+        var counters = ReadCpu();
+        var after = System.Diagnostics.Stopwatch.GetElapsedTime(0);
+        return counters is { } value && after >= before && after - before <= TimeSpan.FromMilliseconds(100)
+            ? new(value, after) : null;
+    }
+
     private static SystemCpuCounters? ReadCpu() =>
         // GetSystemTimes cannot give a whole-system measurement across processor groups.
         SupportsWholeSystemCpu && GetSystemTimes(out var idle, out var kernel, out var user)
