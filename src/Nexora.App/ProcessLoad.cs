@@ -17,21 +17,8 @@ internal sealed class ProcessLoad
     private struct Io { public ulong Reads, Writes, Other, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint rights, bool inherit, int pid);
     [DllImport("kernel32.dll")] private static extern bool GetProcessIoCounters(Microsoft.Win32.SafeHandles.SafeProcessHandle process, out Io data);
-    [DllImport("powrprof.dll")] private static extern uint PowerGetActiveScheme(IntPtr key, out IntPtr scheme);
-    [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr pointer);
-
-    private static string Power()
-    {
-        if (PowerGetActiveScheme(IntPtr.Zero, out var ptr) != 0 || ptr == IntPtr.Zero) return "—";
-        try
-        {
-            return Marshal.PtrToStructure<Guid>(ptr).ToString("N")[..8] switch
-            {
-                "381b4222" => "баланс", "8c5e7fda" => "производительность", "a1841308" => "экономия", _ => "другая схема"
-            };
-        }
-        finally { LocalFree(ptr); }
-    }
+    private static string Power() => AdaptivePowerNative.ReadActiveScheme() is Guid scheme
+        ? AdaptivePowerPolicy.SchemeLabel(scheme) : "—";
 
     // The local Studio snapshot reuses the process identity sampler, without I/O, network,
     // power or GPU reads. The existing game sampler keeps its original full set of fields.

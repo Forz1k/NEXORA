@@ -322,6 +322,7 @@ public partial class MainWindow
         limits.Children.Add(new TextBlock { Text="Отпускание фокуса подтверждается повторным замером, поэтому переключение окна не меняет режим сразу. Другие игры с авто-режимом могут удерживать режим.", TextWrapping=TextWrapping.Wrap });
         GameRuleContents.Children.Add(limits);
         InstallCpuScheduler(GameRuleContents);
+        InstallAdaptivePower(GameRuleContents);
         pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions; foregroundOnlyProfile.Click+=EditProfileRestrictions; cpuRamProfile.Click+=EditProfileRestrictions;
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
@@ -374,6 +375,7 @@ public partial class MainWindow
             UpdateAlternateGameControls();
             SyncGameIdentityEditor(game);
             SyncCpuScheduler();
+            SyncAdaptivePower();
             pauseProfileSampler.IsEnabled=ownOnlyProfile.IsEnabled=foregroundOnlyProfile.IsEnabled=cpuRamProfile.IsEnabled=CanEditGames && valid;
             pauseProfileSampler.IsChecked=game?.PauseDetailedSampler==true;
             ownOnlyProfile.IsChecked=game?.OwnResourcesOnly==true;

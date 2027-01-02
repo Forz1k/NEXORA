@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -13,20 +12,7 @@ internal static class ReadOnlySystemPower
 
     internal static WidgetResourceObservation<WidgetPowerReading?> Get() => Shared.Get();
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePowerStatus
-    {
-        internal byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag;
-        internal uint BatteryLifeTime, BatteryFullLifeTime;
-    }
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetSystemPowerStatus(out NativePowerStatus status);
-
-    private static WidgetPowerReading? Read() => GetSystemPowerStatus(out var state)
-        ? new(state.ACLineStatus, state.BatteryFlag, state.BatteryLifePercent) : null;
+    private static WidgetPowerReading? Read() => AdaptivePowerNative.ReadSource();
 }
 
 public partial class MainWindow
