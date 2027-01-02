@@ -282,64 +282,64 @@ public partial class App
                     }
                     if (hosted)
                     {
-                        phase = "gaming-profile-restrictions";
+                        phase = "gaming-profile-restrictions"; proof.Write("local_features_begin_" + phase);
                         window.VerifyHostedGameProfileRestrictions();
                         proof.Write("gaming_profile_restrictions_hosted_verified");
-                        phase = "desktop-worker-gaming";
+                        phase = "desktop-worker-gaming"; proof.Write("local_features_begin_" + phase);
                         await DesktopGameObserverV19Qa.Verify(target);
                         proof.Write("desktop_worker_game_watcher_and_manual_release_verified");
-                        phase = "desktop-widget-position-keys";
+                        phase = "desktop-widget-position-keys"; proof.Write("local_features_begin_" + phase);
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
-                        phase="widget-canvas";
+                        phase = "widget-canvas"; proof.Write("local_features_begin_" + phase);
                         try{window.VerifyDesktopCanvasHosted(target,guard);}
                         catch(Exception ex){File.WriteAllText(Path.Combine(target,"widget-canvas-error.txt"),ex.ToString());throw;}
                         proof.Write("studio_widget_canvas_hosted_verified");
-                        phase = "wallpaper-and-widget-v9";
+                        phase = "wallpaper-and-widget-v9"; proof.Write("local_features_begin_" + phase);
                         await window.VerifyV9StudioWorkflows(target);
                         proof.Write("studio_v9_collections_editor_verified");
-                        phase = "network-monitor-v9";
+                        phase = "network-monitor-v9"; proof.Write("local_features_begin_" + phase);
                         await window.VerifyNetworkMonitorV9Async(target);
                         proof.Write(File.Exists(Path.Combine(target, "network-v9-monitor.png"))
                             ? "network_monitor_v9_hosted_verified" : "network_monitor_v9_hosted_unavailable");
 
                         proof.Write("studio_v10_rename_network_editor_verified");
-                        phase = "desktop-widget-displays";
+                        phase = "desktop-widget-displays"; proof.Write("local_features_begin_" + phase);
                         window.VerifyDesktopWidgetDisplayChanges();
                         proof.Write("desktop_widget_display_choices_verified");
-                        phase = "desktop-widget-layout";
+                        phase = "desktop-widget-layout"; proof.Write("local_features_begin_" + phase);
                         window.VerifyDesktopWidgetLayoutFiles();
                         proof.Write("desktop_widget_layout_verified");
-                        phase = "desktop-widget-commit";
+                        phase = "desktop-widget-commit"; proof.Write("local_features_begin_" + phase);
                         window.VerifyDesktopWidgetCommit();
                         proof.Write("desktop_widget_commit_verified");
-                        phase = "desktop-widget-child-windows";
+                        phase = "desktop-widget-child-windows"; proof.Write("local_features_begin_" + phase);
                         DesktopWidgetHost.VerifyHostedChildWindows(window);
                         proof.Write("desktop_widget_child_windows_verified");
-                        phase = "v19-owned-widget-worker";
+                        phase = "v19-owned-widget-worker"; proof.Write("local_features_begin_" + phase);
                         DesktopWorkerWidgetQa.Verify(window, target);
                         proof.Write("v19_widget_worker_owned_surface_holds_and_config_verified");
-                        phase = "studio-design";
+                        phase = "studio-design"; proof.Write("local_features_begin_" + phase);
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");
-                        phase = "appearance-sequence";
+                        phase = "appearance-sequence"; proof.Write("local_features_begin_" + phase);
                         window.VerifyAppearanceSequenceHosted(target,guard);
                         proof.Write("appearance_sequence_hosted_verified");
-                        phase = "studio-checklist";
+                        phase = "studio-checklist"; proof.Write("local_features_begin_" + phase);
                         window.VerifyChecklistHosted(target,guard);
                         proof.Write("studio_checklist_hosted_verified");
-                        phase = "studio-task-progress";
+                        phase = "studio-task-progress"; proof.Write("local_features_begin_" + phase);
                         window.VerifyTaskProgressHosted(target,guard);
                         proof.Write("studio_task_progress_hosted_verified");
-                        phase = "studio-photo";
+                        phase = "studio-photo"; proof.Write("local_features_begin_" + phase);
                         await window.VerifyDesktopPhotoHostedAsync(target,guard);
                         proof.Write("studio_photo_hosted_verified");
                     }
-                    window.VerifyLocalFeaturesQa(guard, step => phase = step);
+                    window.VerifyLocalFeaturesQa(guard, step => { phase = step; if (hosted) proof.Write("local_features_begin_" + phase); });
                     if (hosted)
                     {
                         proof.Write("browser_appearance_import_preview_hosted_verified");
-                        phase = "rgb-loopback";
+                        phase = "rgb-loopback"; proof.Write("local_features_begin_" + phase);
                         await window.VerifyHostedRgbLoopbackAsync();
                         proof.Write("rgb_hosted_readonly_verified");
                     }

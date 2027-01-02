@@ -215,7 +215,17 @@ try {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
             $localFixture = Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-local-features-' + [Guid]::NewGuid().ToString('N'))
             try {
-                Invoke-CheckedProcess $exe ('--qa-local-features-hosted --data-dir "{0}"' -f $localFixture) 35
+                # This aggregate installed UI suite is not a 35-second performance benchmark.
+                # E6 run 53274456496 completed appearance-sequence at ~34 s and was killed
+                # before the remaining checklist/task/photo/browser/RGB scenarios. Keep every
+                # receipt and exit-code assertion, with a bounded 75 s aggregate deadline.
+                $localFeaturesWatch = [System.Diagnostics.Stopwatch]::StartNew()
+                try {
+                    Invoke-CheckedProcess $exe ('--qa-local-features-hosted --data-dir "{0}"' -f $localFixture) 75
+                } finally {
+                    $localFeaturesWatch.Stop()
+                    Write-Host ("Installed local features elapsed: {0:F2} seconds (deadline 75 s)." -f $localFeaturesWatch.Elapsed.TotalSeconds)
+                }
                 $localLog = Join-Path $localFixture 'nexora.log'
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' gaming_profile_restrictions_hosted_verified$')) {
                     throw 'No installed per-game sampler and external action gate proof.'
