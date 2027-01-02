@@ -327,7 +327,7 @@ public partial class MainWindow
         var row=new WrapPanel();
         var find=new Button { Content="Найти процессы", Margin=new(6,0,6,0), IsEnabled=!safeMode&&!readOnly };
         row.Children.Add(backgroundChoice);row.Children.Add(find);row.Children.Add(leaseButton);
-        card.Children.Add(row);card.Children.Add(leaseStatus);card.Children.Add(leaseRows);
+        card.Children.Add(row);InstallSmartBoostEvidence(card,find);card.Children.Add(leaseStatus);card.Children.Add(leaseRows);
         var tile=new Border { Child=card,CornerRadius=new(12),Padding=new(14),Margin=new(0,10,0,6) };
         tile.SetResourceReference(Border.BackgroundProperty,"Ground"); panel.Children.Add(tile);
         find.Click+=(_,_)=>{
@@ -485,6 +485,7 @@ public partial class MainWindow
             leaseStatus.Text="Ограничение авто-профиля снято. Снижение приоритета требует нового выбора процесса.";
         backgroundChoice.IsEnabled=!safeMode&&!readOnly&&!profileRestrictions.OwnResourcesOnly;
         leaseButton.IsEnabled=backgroundChoice.SelectedItem is ProcessLease.Choice choice && MayStart(choice);
+        SyncSmartBoostEvidence();
     }
     private void RequestEnd(RunningPriority item)
     {
@@ -493,5 +494,5 @@ public partial class MainWindow
         catch (Exception e) when (e is IOException or InvalidOperationException) { log.Write("gaming_priority_pipe_closed"); }
     }
     private void EndLease()
-    { foreach (var item in priorityGuards.Values.ToArray()) RequestEnd(item); if (!leaseClosing) RenderLeaseRows(); }
+    { ClearSmartBoostEvidence(); foreach (var item in priorityGuards.Values.ToArray()) RequestEnd(item); if (!leaseClosing) RenderLeaseRows(); }
 }
