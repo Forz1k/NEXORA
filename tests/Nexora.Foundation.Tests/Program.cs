@@ -479,6 +479,8 @@ var tests = new (string Name, Action<string> Run)[]
     ("CPU Scheduler: owned native thread smoke (reports availability separately)", CpuSchedulerChecks.RunNative),
     ("Adaptive Power: stable snapshots, conservative comparison and advice", AdaptivePowerChecks.Run),
     ("Adaptive Power: hosted native read-only smoke (availability separately)", AdaptivePowerChecks.RunNative),
+    ("Benchmark Lab: explicit A/B retained-window quality and metric comparison", BenchmarkLabChecks.Run),
+    ("Benchmark Lab: hardware coverage and unavailable sensor handling", BenchmarkLabChecks.RunMachine),
     ("Gaming Hub V1.1: local catalog, identity exclusions, fallback semantics and qualified matched reports",GamingCatalogV11Checks.Run),
     ("Gaming Hub V1.1B: bounded PBGRA envelope, consent epochs, exact primary and lifecycle negative cases",GamingIconV10Checks.Run),
     ("Gaming Hub compact board slots: source timestamps, independent consent, nullable values and legacy compatibility",GamingBoardSlotsChecks.Run),
