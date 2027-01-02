@@ -39,7 +39,7 @@ internal static class BenchmarkLabChecks
         Require(new BenchmarkMetric(0,10).Percent == null,"zero denominator");
         Require(BenchmarkLab.Compare(l,r with { Scope=Guid.NewGuid() },true).Block == BenchmarkBlock.Scope,"same name not scope");
         Require(BenchmarkLab.Compare(r,l,true).Block == BenchmarkBlock.Order && BenchmarkLab.Compare(l,l,true).Block == BenchmarkBlock.Order,"same/reversed session");
-        Require(BenchmarkLab.Compare(l,r with { Record=b with { StartUtc=a.StartUtc.AddSeconds(100) } },true).Block == BenchmarkBlock.Order,"overlapping sessions");
+        Require(BenchmarkLab.Compare(l,r with { Record=b with { StartUtc=a.StartUtc.AddSeconds(100) }, Window=y with { EndUtc=a.StartUtc.AddSeconds(220) } },true).Block == BenchmarkBlock.Order,"overlapping sessions");
         Require(BenchmarkLab.Compare(l,r with { Window=y with { Seconds=26 } },true).Block == BenchmarkBlock.Duration,"duration tolerance");
         Require(BenchmarkLab.Compare(l,r with { Window=y with { Seconds=27 } },true).Block == BenchmarkBlock.None,"inclusive duration tolerance");
         Require(BenchmarkLab.Compare(l,r with { Window=y with { Low1=null } },true).Pair?.Low1 == null,"missing low stays missing");
